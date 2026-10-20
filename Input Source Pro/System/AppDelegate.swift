@@ -128,7 +128,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     private func requestPreferencesOpen() {
         guard shouldRunApplication,
-              !InputSourceSwitcher.isHandlingTemporaryInputWindowActivation
+              !InputSourceSwitcher.isHandlingTemporaryInputWindowActivation,
+              NSApp.modalWindow == nil,
+              !NSApp.windows.contains(where: { $0.attachedSheet != nil })
         else { return }
 
         // `open <url>` activates the app a beat *before* it delivers the URL
@@ -138,8 +140,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // grace window; a URL action that lands in the meantime records its
         // timestamp and cancels the Preferences open.
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.urlActivationGrace) { [weak self] in
+            // A save panel, alert, or sheet may have appeared during the grace
+            // period. Never raise Settings over an interaction already in progress.
             guard let self, self.shouldRunApplication, self.isReadyForURLs,
-                  !InputSourceSwitcher.isHandlingTemporaryInputWindowActivation
+                  !InputSourceSwitcher.isHandlingTemporaryInputWindowActivation,
+                  NSApp.modalWindow == nil,
+                  !NSApp.windows.contains(where: { $0.attachedSheet != nil })
             else { return }
             if Self.shouldSuppressPreferences(lastURLActionAt: self.lastURLActionAt, now: Date()) {
                 return
