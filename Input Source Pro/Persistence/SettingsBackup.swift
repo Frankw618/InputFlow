@@ -103,8 +103,6 @@ struct SettingsBackupApp: Codable {
 struct SettingsBackupPreferences: Codable {
     var isLaunchAtLogin: Bool?
     var isEnhancedModeEnabled: Bool?
-    var isCJKVFixEnabled: Bool?
-    var cJKVFixStrategy: CJKVFixStrategy?
     var isRestorePreviouslyUsedInputSource: Bool?
     var systemWideDefaultKeyboardId: String?
     var browserAddressDefaultKeyboardId: String?
@@ -132,8 +130,6 @@ struct SettingsBackupPreferences: Codable {
     init(_ preferences: Preferences) {
         isLaunchAtLogin = preferences.isLaunchAtLogin
         isEnhancedModeEnabled = preferences.isEnhancedModeEnabled
-        isCJKVFixEnabled = preferences.isCJKVFixEnabled
-        cJKVFixStrategy = preferences.cJKVFixStrategy
         isRestorePreviouslyUsedInputSource = preferences.isRestorePreviouslyUsedInputSource
         systemWideDefaultKeyboardId = preferences.systemWideDefaultKeyboardId
         browserAddressDefaultKeyboardId = preferences.browserAddressDefaultKeyboardId
@@ -160,8 +156,6 @@ struct SettingsBackupPreferences: Codable {
     func apply(to preferences: inout Preferences) {
         if let isLaunchAtLogin { preferences.isLaunchAtLogin = isLaunchAtLogin }
         if let isEnhancedModeEnabled { preferences.isEnhancedModeEnabled = isEnhancedModeEnabled }
-        if let isCJKVFixEnabled { preferences.isCJKVFixEnabled = isCJKVFixEnabled }
-        if let cJKVFixStrategy { preferences.cJKVFixStrategy = cJKVFixStrategy }
         if let isRestorePreviouslyUsedInputSource {
             preferences.isRestorePreviouslyUsedInputSource = isRestorePreviouslyUsedInputSource
         }

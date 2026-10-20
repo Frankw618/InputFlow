@@ -68,6 +68,81 @@ final class SourceReconciliationTests: XCTestCase {
         XCTAssertTrue(harness.selected.isEmpty)
     }
 
+    func testFailedRuleSelectionReconcilesRepeatedActualSource() {
+        let harness = Harness(context: browserContext(path: "before"))
+        harness.observe()
+        harness.rule = ("FR", .specified)
+
+        // A selection can fail while macOS continues reporting the same source
+        // it reported before the request. That repeated observation must repair
+        // the optimistic state and cache rather than being filtered upstream.
+        harness.actions.send(.appChanged(browserContext(path: "after")))
+        XCTAssertEqual(harness.state.inputSource, "FR")
+        harness.observe()
+
+        XCTAssertEqual(harness.published.map(\.inputSource), ["EN", "FR", "EN"])
+        XCTAssertEqual(harness.state.inputSourceChangeReason, .system)
+        XCTAssertEqual(harness.selected, ["FR"])
+        XCTAssertEqual(harness.cached, ["FR", "EN"])
+    }
+
+    func testManualSourceObservationUpdatesCacheWithoutSelectingAgain() {
+        let harness = Harness(context: browserContext(path: "before"))
+        harness.observe()
+
+        harness.actual = "ZH"
+        harness.observe()
+        harness.observe()
+
+        XCTAssertEqual(harness.state.inputSource, "ZH")
+        XCTAssertEqual(harness.state.inputSourceChangeReason, .system)
+        XCTAssertEqual(harness.cached, ["ZH"])
+        XCTAssertTrue(harness.selected.isEmpty)
+    }
+
+    func testAppNavigationRestoresTheManuallyChosenSource() {
+        let actions = SourceReconciliationCore.SerializedActionRelay<SourceReconciliationCore.Action<String, String>>(
+            onFault: { XCTFail("Unexpected action relay fault: \($0)") }
+        )
+        var actual = "EN"
+        var history = ["A": "EN", "B": "FR"]
+        var selected: [String] = []
+        var current = SourceReconciliationCore.Snapshot(
+            appKind: "A", inputSource: "EN", inputSourceChangeReason: Reason.noChanges
+        )
+        let subscription = SourceReconciliationCore.states(
+            actions: actions.publisher,
+            initial: current,
+            dependencies: {
+                SourceReconciliationCore.Dependencies(
+                    readActual: { actual },
+                    rule: { context in history[context].map { ($0, Reason.specified) } },
+                    select: { source, _ in
+                        actual = source
+                        selected.append(source)
+                    },
+                    cache: { context, source in history[context] = source },
+                    noChanges: Reason.noChanges,
+                    system: Reason.system
+                )
+            },
+            sameContext: ==
+        )
+        .sink { current = $0 }
+        defer { subscription.cancel() }
+
+        actions.send(.start)
+        actual = "ZH"
+        actions.send(.inputSourceChanged(actual))
+        actions.send(.appChanged("B"))
+        actions.send(.appChanged("A"))
+
+        XCTAssertEqual(selected, ["FR", "ZH"])
+        XCTAssertEqual(history, ["A": "ZH", "B": "FR"])
+        XCTAssertEqual(current.appKind, "A")
+        XCTAssertEqual(current.inputSource, "ZH")
+    }
+
     func testPublishedFeedbackWaitsUntilCurrentAssignmentFinishes() {
         let harness = Harness(context: browserContext(path: "before"))
         var callbacks: [String] = []
@@ -115,6 +190,8 @@ final class SourceReconciliationTests: XCTestCase {
         var cached: [String] = []
         var published: [Snapshot] = []
         @Published private(set) var state: Snapshot
+        private let tokens = PassthroughSubject<Void, Never>()
+        private var observations: AnyCancellable?
 
         init(context: AppKind) {
             state = Snapshot(appKind: context, inputSource: "EN", inputSourceChangeReason: .noChanges)
@@ -136,7 +213,17 @@ final class SourceReconciliationTests: XCTestCase {
             )
             .handleEvents(receiveOutput: { [weak self] in self?.published.append($0) })
             .assign(to: &$state)
+            observations = SourceReconciliationCore.observations(
+                tokens: tokens.eraseToAnyPublisher(),
+                readActual: { [unowned self] in self.actual },
+                observed: { _ in }
+            )
+            .sink { [weak self] in _ = self?.actions.send(.inputSourceChanged($0)) }
             actions.send(.start)
+        }
+
+        func observe() {
+            tokens.send(())
         }
     }
 }

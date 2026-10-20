@@ -58,9 +58,6 @@ extension ApplicationVM {
                 else { return frontmost }
                 return NSRunningApplication(processIdentifier: pid)
             }
-            .filter { app in
-                !InputSourceSwitcher.isTemporaryInputWindowApplicationActivation(app)
-            }
             .removeDuplicates()
             .flatMapLatest { [weak self] (app: NSRunningApplication) -> AnyPublisher<AppKind, Never> in
                 guard let preferencesVM = self?.preferencesVM
@@ -100,9 +97,6 @@ extension ApplicationVM {
                 guard let self = self else { return nil }
                 let app = self.appKind?.getApp() ?? NSWorkspace.shared.frontmostApplication
                 return AppKind.from(app, preferencesVM: self.preferencesVM)
-            }
-            .filter { appKind in
-                !InputSourceSwitcher.isTemporaryInputWindowApplicationActivation(appKind.getApp())
             }
             .sink { [weak self] in self?.appKind = $0 }
             .store(in: cancelBag)

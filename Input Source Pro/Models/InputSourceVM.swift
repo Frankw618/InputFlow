@@ -1,5 +1,4 @@
 import AppKit
-import AXSwift
 import Carbon
 import Combine
 import Foundation
@@ -7,27 +6,18 @@ import CombineExt
 
 @MainActor
 class InputSourceVM: ObservableObject {
-    private struct SelectionRequest {
-        let inputSource: InputSource
-        let app: NSRunningApplication?
-    }
-
-    let preferencesVM: PreferencesVM
-
     private var cancelBag = CancelBag()
 
-    private let selectInputSourceSubject = PassthroughSubject<SelectionRequest, Never>()
+    private let selectInputSourceSubject = PassthroughSubject<InputSource, Never>()
 
     private let inputSourceChangesSubject = PassthroughSubject<Void, Never>()
 
     let inputSourceChangesPublisher: AnyPublisher<InputSource, Never>
 
-    init(preferencesVM: PreferencesVM) {
-        self.preferencesVM = preferencesVM
-        
+    init() {
         inputSourceChangesPublisher = SourceReconciliationCore.observations(
             tokens: inputSourceChangesSubject.eraseToAnyPublisher(),
-            readActual: { InputSourceSwitcher.inputSourceForReconciliation() },
+            readActual: { InputSource.getCurrentInputSource() },
             observed: { InputSourceDiagnostics.record("inputSource.observed source=\($0.persistentIdentifier)") }
         )
 
@@ -35,10 +25,7 @@ class InputSourceVM: ObservableObject {
 
         // Requests perform selection; they never reset the read-only heartbeat.
         selectInputSourceSubject
-            .sink { [weak self] request in
-                guard let self else { return }
-                request.inputSource.select(cJKVFixStrategy: self.preferencesVM.activeCJKVFixStrategy(for: request.app))
-            }
+            .sink { $0.select() }
             .store(in: cancelBag)
 
         SourceReconciliationCore.connectHeartbeat(
@@ -54,7 +41,7 @@ class InputSourceVM: ObservableObject {
 
     func select(inputSource: InputSource, app: NSRunningApplication? = nil) {
         InputSourceDiagnostics.record("inputSource.select source=\(inputSource.persistentIdentifier) pid=\(app?.processIdentifier ?? 0)")
-        selectInputSourceSubject.send(SelectionRequest(inputSource: inputSource, app: app))
+        selectInputSourceSubject.send(inputSource)
     }
 
     private func watchSystemNotification() {

@@ -89,7 +89,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         applicationVM = ApplicationVM(preferencesVM: preferencesVM)
-        inputSourceVM = InputSourceVM(preferencesVM: preferencesVM)
+        inputSourceVM = InputSourceVM()
         inputSourceCoordinator = InputSourceCoordinator(
             preferencesVM: preferencesVM,
             applicationVM: applicationVM,
@@ -128,7 +128,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     private func requestPreferencesOpen() {
         guard shouldRunApplication,
-              !InputSourceSwitcher.isHandlingTemporaryInputWindowActivation,
               NSApp.modalWindow == nil,
               !NSApp.windows.contains(where: { $0.attachedSheet != nil })
         else { return }
@@ -143,7 +142,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             // A save panel, alert, or sheet may have appeared during the grace
             // period. Never raise Settings over an interaction already in progress.
             guard let self, self.shouldRunApplication, self.isReadyForURLs,
-                  !InputSourceSwitcher.isHandlingTemporaryInputWindowActivation,
                   NSApp.modalWindow == nil,
                   !NSApp.windows.contains(where: { $0.attachedSheet != nil })
             else { return }

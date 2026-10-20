@@ -93,7 +93,6 @@
 		D57334262A84B40B00C8438F /* IconMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = D57334252A84B40B00C8438F /* IconMap.swift */; };
 		D57925902A1AB1DA003B83EA /* NSRunningApplication+FloatingApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D579258F2A1AB1DA003B83EA /* NSRunningApplication+FloatingApp.swift */; };
 		D57925922A1ACA0B003B83EA /* AppKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = D57925912A1ACA0B003B83EA /* AppKind.swift */; };
-		D58168D328957C5300E84058 /* CJKVFixEnableFailedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D58168D228957C5300E84058 /* CJKVFixEnableFailedView.swift */; };
 		D58C184428A6ABBC00F52845 /* NSRunningApplication+FocusedElement.swift in Sources */ = {isa = PBXBuildFile; fileRef = D58C184328A6ABBC00F52845 /* NSRunningApplication+FocusedElement.swift */; };
 		D58C184628A6B2DE00F52845 /* ISPLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = D58C184528A6B2DE00F52845 /* ISPLogger.swift */; };
 		D58C184828A808F000F52845 /* KeyboardRestoreStrategy.swift in Sources */ = {isa = PBXBuildFile; fileRef = D58C184728A808F000F52845 /* KeyboardRestoreStrategy.swift */; };
@@ -113,7 +112,6 @@
 		D60000322F20000000000032 /* BrowserRuleValidationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60000312F20000000000031 /* BrowserRuleValidationTests.swift */; };
 		D60000522F20000000000052 /* InputSourceDeduplicationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60000512F20000000000051 /* InputSourceDeduplicationTests.swift */; };
 		A14600020000000000000002 /* SourceReconciliationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A14600010000000000000001 /* SourceReconciliationTests.swift */; };
-		A14600040000000000000004 /* CJKVSourceReconciliationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A14600030000000000000003 /* CJKVSourceReconciliationTests.swift */; };
 		D60000622F20000000000062 /* AppURLAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60000612F20000000000061 /* AppURLAction.swift */; };
 		D60000722F20000000000072 /* AppURLActionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60000712F20000000000071 /* AppURLActionTests.swift */; };
 		D60000822F20000000000082 /* URLActivationSuppressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60000812F20000000000081 /* URLActivationSuppressionTests.swift */; };
@@ -124,6 +122,9 @@
 		FA2000000000000000000003 /* LegacyRuleMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA1000000000000000000003 /* LegacyRuleMigration.swift */; };
 		FA2000000000000000000004 /* LegacyRuleMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA1000000000000000000004 /* LegacyRuleMigrationTests.swift */; };
 		FA2000000000000000000005 /* InputFlow.icon in Resources */ = {isa = PBXBuildFile; fileRef = FA1000000000000000000005 /* InputFlow.icon */; };
+		FA2000000000000000000006 /* CursorLagFixModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA1000000000000000000006 /* CursorLagFixModel.swift */; };
+		FA2000000000000000000007 /* CursorLagFixView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA1000000000000000000007 /* CursorLagFixView.swift */; };
+		FA2000000000000000000008 /* CursorLagFixTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA1000000000000000000008 /* CursorLagFixTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -225,7 +226,6 @@
 		D57334252A84B40B00C8438F /* IconMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconMap.swift; sourceTree = "<group>"; };
 		D579258F2A1AB1DA003B83EA /* NSRunningApplication+FloatingApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NSRunningApplication+FloatingApp.swift"; sourceTree = "<group>"; };
 		D57925912A1ACA0B003B83EA /* AppKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppKind.swift; sourceTree = "<group>"; };
-		D58168D228957C5300E84058 /* CJKVFixEnableFailedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CJKVFixEnableFailedView.swift; sourceTree = "<group>"; };
 		D58C184328A6ABBC00F52845 /* NSRunningApplication+FocusedElement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NSRunningApplication+FocusedElement.swift"; sourceTree = "<group>"; };
 		D58C184528A6B2DE00F52845 /* ISPLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ISPLogger.swift; sourceTree = "<group>"; };
 		D58C184728A808F000F52845 /* KeyboardRestoreStrategy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardRestoreStrategy.swift; sourceTree = "<group>"; };
@@ -247,7 +247,6 @@
 		D60000312F20000000000031 /* BrowserRuleValidationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserRuleValidationTests.swift; sourceTree = "<group>"; };
 		D60000512F20000000000051 /* InputSourceDeduplicationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputSourceDeduplicationTests.swift; sourceTree = "<group>"; };
 		A14600010000000000000001 /* SourceReconciliationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceReconciliationTests.swift; sourceTree = "<group>"; };
-		A14600030000000000000003 /* CJKVSourceReconciliationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CJKVSourceReconciliationTests.swift; sourceTree = "<group>"; };
 		D60000612F20000000000061 /* AppURLAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppURLAction.swift; sourceTree = "<group>"; };
 		D60000712F20000000000071 /* AppURLActionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppURLActionTests.swift; sourceTree = "<group>"; };
 		D60000812F20000000000081 /* URLActivationSuppressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLActivationSuppressionTests.swift; sourceTree = "<group>"; };
@@ -258,6 +257,9 @@
 		FA1000000000000000000003 /* LegacyRuleMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyRuleMigration.swift; sourceTree = "<group>"; };
 		FA1000000000000000000004 /* LegacyRuleMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyRuleMigrationTests.swift; sourceTree = "<group>"; };
 		FA1000000000000000000005 /* InputFlow.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = InputFlow.icon; sourceTree = "<group>"; };
+		FA1000000000000000000006 /* CursorLagFixModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorLagFixModel.swift; sourceTree = "<group>"; };
+		FA1000000000000000000007 /* CursorLagFixView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorLagFixView.swift; sourceTree = "<group>"; };
+		FA1000000000000000000008 /* CursorLagFixTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorLagFixTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -383,6 +385,7 @@
 		4A2A1770280BA7FA00E13249 /* Models */ = {
 			isa = PBXGroup;
 			children = (
+				FA1000000000000000000006 /* CursorLagFixModel.swift */,
 				FA1000000000000000000001 /* InputSourceCoordinator.swift */,
 				4A2A1774280BA7FA00E13249 /* PreferencesVM.swift */,
 				4A2A1771280BA7FA00E13249 /* PreferencesVM+AppCustomization.swift */,
@@ -423,6 +426,7 @@
 		4A2A177A280BA7FA00E13249 /* Components */ = {
 			isa = PBXGroup;
 			children = (
+				FA1000000000000000000007 /* CursorLagFixView.swift */,
 				4AC450BE281D841300DA0329 /* PreferenceSection.swift */,
 				D5115A152A32FD3900D94E51 /* SettingsSection.swift */,
 				D5115A1D2A33D57A00D94E51 /* ItemSection.swift */,
@@ -436,7 +440,6 @@
 				4A093076285EE58000232089 /* RulesApplicationDetail.swift */,
 				D5F1A1B23A4B5C6D7E8F9012 /* RuleSettingIcon.swift */,
 				4A093078285EE63D00232089 /* RunningApplicationsPicker.swift */,
-				D58168D228957C5300E84058 /* CJKVFixEnableFailedView.swift */,
 				D52E2C56293D31E00017CB7E /* FocusAwareTextField.swift */,
 				D50821F129FE29C40078ADEC /* EnhancedModeToggle.swift */,
 				D5CC44952A33F485007FF839 /* EnhancedModeRequiredBadge.swift */,
@@ -548,12 +551,12 @@
 		D60000042F20000000000004 /* Tests */ = {
 			isa = PBXGroup;
 			children = (
+				FA1000000000000000000008 /* CursorLagFixTests.swift */,
 				FA1000000000000000000004 /* LegacyRuleMigrationTests.swift */,
 				FA1000000000000000000002 /* SettingsBackupTests.swift */,
 				D60001012F20000000000101 /* AppKindComparisonTests.swift */,
 				D60000512F20000000000051 /* InputSourceDeduplicationTests.swift */,
 				A14600010000000000000001 /* SourceReconciliationTests.swift */,
-				A14600030000000000000003 /* CJKVSourceReconciliationTests.swift */,
 				D60000112F20000000000011 /* BrowserRuleSelectionTests.swift */,
 				D60000312F20000000000031 /* BrowserRuleValidationTests.swift */,
 				D60000212F20000000000021 /* RuntimeRuleChangeNotifierTests.swift */,
@@ -710,6 +713,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FA2000000000000000000007 /* CursorLagFixView.swift in Sources */,
+				FA2000000000000000000006 /* CursorLagFixModel.swift in Sources */,
 				FA2000000000000000000003 /* LegacyRuleMigration.swift in Sources */,
 				FA2000000000000000000001 /* InputSourceCoordinator.swift in Sources */,
 				D57925902A1AB1DA003B83EA /* NSRunningApplication+FloatingApp.swift in Sources */,
@@ -728,7 +733,6 @@
 				4A881A9A2F14C62000B76498 /* SettingsBackup.swift in Sources */,
 				4A4167302813CAE600CCC28C /* PreferencesVM+BrowserRule.swift in Sources */,
 				4A9B8A1D2881AE94007D23BB /* ButtonStyle.swift in Sources */,
-				D58168D328957C5300E84058 /* CJKVFixEnableFailedView.swift in Sources */,
 				4A2A1797280BA7FA00E13249 /* PreferencesVM+AppCustomization.swift in Sources */,
 				D5CC44962A33F485007FF839 /* EnhancedModeRequiredBadge.swift in Sources */,
 				4A2A178A280BA7FA00E13249 /* UserDefault.swift in Sources */,
@@ -810,12 +814,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FA2000000000000000000008 /* CursorLagFixTests.swift in Sources */,
 				FA2000000000000000000004 /* LegacyRuleMigrationTests.swift in Sources */,
 				FA2000000000000000000002 /* SettingsBackupTests.swift in Sources */,
 				D60001022F20000000000102 /* AppKindComparisonTests.swift in Sources */,
 				D60000522F20000000000052 /* InputSourceDeduplicationTests.swift in Sources */,
 				A14600020000000000000002 /* SourceReconciliationTests.swift in Sources */,
-				A14600040000000000000004 /* CJKVSourceReconciliationTests.swift in Sources */,
 				D60000122F20000000000012 /* BrowserRuleSelectionTests.swift in Sources */,
 				D60000322F20000000000032 /* BrowserRuleValidationTests.swift in Sources */,
 				D60000222F20000000000022 /* RuntimeRuleChangeNotifierTests.swift in Sources */,
@@ -981,7 +985,7 @@
 				CODE_SIGN_ENTITLEMENTS = "Input Source Pro/Resources/Signing.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Input Source Pro/Preview Content\"";
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -1017,7 +1021,7 @@
 				CODE_SIGN_ENTITLEMENTS = "Input Source Pro/Resources/Signing.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Input Source Pro/Preview Content\"";
 				ENABLE_HARDENED_RUNTIME = YES;

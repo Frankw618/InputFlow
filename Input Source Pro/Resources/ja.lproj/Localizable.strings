@@ -25,16 +25,6 @@
 
 "Troubleshooting" = "トラブルシューティング";
 "Enhanced Mode Required" = "エンハンスモードが必要です";
-"Enabled CJKV Fix" = "入力ソースの切り替え問題を修正";
-"Enabled CJKV Fix Description" = "この機能を有効にすると、入力ソースのアイコンが変わったのに、入力中にシステムが前の入力ソースを使い続ける問題を修正できます。";
-"Enabled CJKV Fix Shortcut Img" = "CJKVFixEnableShortcut-EN";
-"CJKV Fix Method" = "修正方法";
-"CJKV Fix Method Switching Focus" = "フォーカス切り替え";
-"CJKV Fix Method Switching Focus Description" = "一時的にフォーカスを切り替えて、macOS に選択した入力ソースを反映させます。この方法は macOS 26 でより効果的ですが、フローティングアプリでは動作しません。";
-"CJKV Fix Method Shortcut Simulation" = "ショートカットのシミュレーション";
-"CJKV Fix Method Shortcut Simulation Description" = "システムの「前の入力ソースを選択」ショートカットをシミュレートします。macOS 26 より前ではうまく動作しますが、macOS 26 では予期しないシステム動作を引き起こす場合があります。";
-"CJKV Fix Shortcut Method Failed Desc" = "ショートカットのシミュレーション方式を使用するには、システムの「前の入力ソースを選択」ショートカットを有効にする必要があります。";
-"Open Keyboard Settings" = "キーボード設定を開く";
 
 "%@ App(s) Selected" = "%@個のアプリが選択されました";
 "System-Wide" = "システム全体";
@@ -94,3 +84,16 @@
 // Independent rule migration
 "Unable to Open Rules" = "ルールを開けません";
 "InputFlow could not open or migrate your rules. Existing Input Source Pro data has not been changed." = "InputFlow はルールを開くか移行できませんでした。既存の Input Source Pro データは変更されていません。";
+
+// System cursor compatibility
+"Cursor Lag Fix" = "入力・カーソル遅延の修正";
+"Cursor Fix Description" = "macOS の新しいテキストカーソルを無効にし、入力やカーソルの停止を軽減します。システム全体に適用され、管理者の認証と再起動が必要です。効果は macOS のバージョンに依存します。";
+"Cursor Fix Restore Description" = "オフにすると、InputFlow で修正を有効にする前に保存した値に戻します。";
+"Cursor Fix External Setting" = "この設定は InputFlow の外で無効にされています。オフにすると上書き値を削除し、システムの既定動作に戻します。";
+"Cursor Fix Restart Required" = "再起動が必要";
+"Cursor Fix Refresh" = "状態を更新";
+"Cursor Fix Invalid File" = "システム設定ファイルまたはカーソルフラグの形式に対応していません。変更は行われていません。";
+"Cursor Fix Invalid Snapshot" = "保存した元の設定を読み取れません。変更は行われていません。";
+"Cursor Fix Authorization Cancelled" = "管理者の認証がキャンセルされました。変更は適用されていません。";
+"Cursor Fix Verification Failed" = "変更後の設定を確認できません。状態を更新してから再試行してください。";
+"Cursor Fix Command Failed" = "システム設定を変更できませんでした。";

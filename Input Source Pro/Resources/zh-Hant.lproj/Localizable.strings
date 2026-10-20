@@ -26,16 +26,6 @@
 
 "Troubleshooting" = "故障排除";
 "Enhanced Mode Required" = "需要增強模式";
-"Enabled CJKV Fix" = "修復輸入法切換問題";
-"Enabled CJKV Fix Description" = "啟用此功能可以解決輸入法圖示已更改，但在打字時系統仍使用前一個輸入法的問題。";
-"Enabled CJKV Fix Shortcut Img" = "CJKVFixEnableShortcut-CN";
-"CJKV Fix Method" = "修復方式";
-"CJKV Fix Method Switching Focus" = "切換焦點";
-"CJKV Fix Method Switching Focus Description" = "短暫切換焦點，以促使 macOS 確認所選輸入法。此方法在 macOS 26 上效果更好，但不適用於懸浮類 App。";
-"CJKV Fix Method Shortcut Simulation" = "模擬快速鍵";
-"CJKV Fix Method Shortcut Simulation Description" = "模擬系統的「選擇上一個輸入法」快速鍵。它在 macOS 26 之前表現穩定，但在 macOS 26 可能引發其他意外的系統行為。";
-"CJKV Fix Shortcut Method Failed Desc" = "「模擬快速鍵」方式需要啟用系統的「選擇上一個輸入法」快速鍵。";
-"Open Keyboard Settings" = "打開「鍵盤」設定";
 
 "Enhanced" = "實驗性功能";
 
@@ -97,3 +87,16 @@
 // Independent rule migration
 "Unable to Open Rules" = "無法開啟規則";
 "InputFlow could not open or migrate your rules. Existing Input Source Pro data has not been changed." = "InputFlow 無法開啟或移轉規則。原 Input Source Pro 資料未被更改。";
+
+// System cursor compatibility
+"Cursor Lag Fix" = "修復輸入／游標延遲";
+"Cursor Fix Description" = "關閉 macOS 新版文字游標，以緩解輸入或游標卡頓。此更改影響整個系統，需要管理員授權和重新啟動 Mac；效果取決於 macOS 版本。";
+"Cursor Fix Restore Description" = "關閉後會恢復 InputFlow 啟用此修復前儲存的原值。";
+"Cursor Fix External Setting" = "此設定已被 InputFlow 以外的操作關閉。關閉此修復會移除覆寫值，恢復系統預設行為。";
+"Cursor Fix Restart Required" = "需要重新啟動";
+"Cursor Fix Refresh" = "重新整理狀態";
+"Cursor Fix Invalid File" = "系統設定檔案或游標旗標的格式不受支援，未進行更改。";
+"Cursor Fix Invalid Snapshot" = "無法讀取儲存的原始設定，未進行更改。";
+"Cursor Fix Authorization Cancelled" = "已取消管理員授權，未套用此次更改。";
+"Cursor Fix Verification Failed" = "無法確認更新後的設定。請重新整理狀態後再試。";
+"Cursor Fix Command Failed" = "無法更改系統設定。";

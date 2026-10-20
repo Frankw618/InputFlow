@@ -25,16 +25,6 @@
 
 "Troubleshooting" = "문제 해결";
 "Enhanced Mode Required" = "고급 모드 필요";
-"Enabled CJKV Fix" = "입력 소스 전환 문제 수정";
-"Enabled CJKV Fix Description" = "이 기능을 활성화하면 입력 소스 아이콘이 변경되었지만, 입력 중에는 시스템이 이전 입력 소스를 계속 사용하는 문제를 수정할 수 있습니다.";
-"Enabled CJKV Fix Shortcut Img" = "CJKVFixEnableShortcut-EN";
-"CJKV Fix Method" = "수정 방법";
-"CJKV Fix Method Switching Focus" = "포커스 전환";
-"CJKV Fix Method Switching Focus Description" = "잠시 포커스를 전환해 macOS가 선택한 입력 소스를 확정하도록 합니다. 이 방법은 macOS 26에서 더 잘 작동하지만 플로팅 앱에서는 작동하지 않습니다.";
-"CJKV Fix Method Shortcut Simulation" = "단축키 시뮬레이션";
-"CJKV Fix Method Shortcut Simulation Description" = "시스템의 \"이전 입력 소스 선택\" 단축키를 시뮬레이션합니다. macOS 26 이전 버전에서는 잘 작동하지만 macOS 26에서는 예상치 못한 시스템 동작이 발생할 수 있습니다.";
-"CJKV Fix Shortcut Method Failed Desc" = "단축키 시뮬레이션 방식을 사용하려면 시스템의 \"이전 입력 소스 선택\" 단축키를 활성화해야 합니다.";
-"Open Keyboard Settings" = "키보드 설정 열기";
 
 "%@ App(s) Selected" = "%@개 앱 선택됨";
 "System-Wide" = "시스템 전체";
@@ -94,3 +84,16 @@
 // Independent rule migration
 "Unable to Open Rules" = "규칙을 열 수 없음";
 "InputFlow could not open or migrate your rules. Existing Input Source Pro data has not been changed." = "InputFlow에서 규칙을 열거나 마이그레이션할 수 없습니다. 기존 Input Source Pro 데이터는 변경되지 않았습니다.";
+
+// System cursor compatibility
+"Cursor Lag Fix" = "입력/커서 지연 수정";
+"Cursor Fix Description" = "macOS의 새로운 텍스트 커서를 끄고 입력이나 커서의 멈춤 현상을 완화합니다. 시스템 전체에 적용되며 관리자 인증과 재시동이 필요합니다. 효과는 macOS 버전에 따라 다릅니다.";
+"Cursor Fix Restore Description" = "끄면 InputFlow에서 이 수정을 켜기 전에 저장한 원래 값으로 복원합니다.";
+"Cursor Fix External Setting" = "이 설정은 InputFlow 외부에서 비활성화되었습니다. 끄면 재정의 값을 제거하고 시스템 기본 동작으로 복원합니다.";
+"Cursor Fix Restart Required" = "재시동 필요";
+"Cursor Fix Refresh" = "상태 새로 고침";
+"Cursor Fix Invalid File" = "시스템 설정 파일 또는 커서 플래그의 형식이 지원되지 않습니다. 변경하지 않았습니다.";
+"Cursor Fix Invalid Snapshot" = "저장된 원래 설정을 읽을 수 없습니다. 변경하지 않았습니다.";
+"Cursor Fix Authorization Cancelled" = "관리자 인증이 취소되었습니다. 요청한 변경을 적용하지 않았습니다.";
+"Cursor Fix Verification Failed" = "변경된 설정을 확인할 수 없습니다. 상태를 새로 고친 후 다시 시도하십시오.";
+"Cursor Fix Command Failed" = "시스템 설정을 변경할 수 없습니다.";

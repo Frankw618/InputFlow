@@ -71,7 +71,7 @@ final class InputSourceCoordinator {
                 let preferencesVM = self.preferencesVM
                 let inputSourceVM = self.inputSourceVM
                 return SourceReconciliationCore.Dependencies(
-                    readActual: { InputSourceSwitcher.inputSourceForReconciliation() },
+                    readActual: { InputSource.getCurrentInputSource() },
                     rule: { app in
                         guard let status = preferencesVM.getAppAutoSwitchKeyboard(app) else { return nil }
                         return (status.inputSource, .appSpecified(status))

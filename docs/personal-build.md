@@ -46,6 +46,21 @@ The native `InputFlow.icon` is compiled by Xcode's Icon Composer pipeline. Keep 
 SVG layers and icon.json in source; system-generated icon renditions are build
 artifacts. The original indicator resources and updater frameworks are absent.
 
+## Troubleshooting
+
+The optional typing/cursor-lag workaround controls macOS's machine-wide
+`redesigned_text_cursor.Enabled` feature flag. Enabling it requires administrator
+authorization and a restart; its effect depends on the macOS version. InputFlow
+does not change the flag on launch or during tests. Disabling the workaround
+restores the value recorded before enabling it, or removes the override when no
+earlier value is known. The restoration snapshot stays in local InputFlow
+preferences and is excluded from settings exports.
+
+Input-source switching uses the normal system selection API. The separate CJKV
+workarounds, synthetic shortcut events, and temporary focus window are removed.
+Existing backups may contain their old preference keys; importing them does not
+reactivate those features.
+
 ## Private delivery
 
 No push, public fork, release or notarization workflow is used. Preserve source

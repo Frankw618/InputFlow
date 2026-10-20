@@ -62,7 +62,6 @@ final class PreferencesVM: ObservableObject {
             .sink { LaunchAtLogin.isEnabled = $0 }
             .store(in: cancelBag)
 
-        update { $0.migrateCJKVFixStrategyIfNeed() }
     }
 
     func update(_ change: (inout Preferences) -> Void) {
@@ -93,33 +92,6 @@ final class PreferencesVM: ObservableObject {
                 print("saveAppCustomization error: \(error.localizedDescription)")
                 return false
             }
-        }
-    }
-}
-
-enum CJKVFixStrategy: String, CaseIterable, Codable, Equatable, Identifiable {
-    case previousInputSourceShortcut
-    case temporaryInputWindow // Adapted from https://github.com/laishulu/macism
-
-    var id: String { rawValue }
-
-    static let defaultStrategy: CJKVFixStrategy = .previousInputSourceShortcut
-
-    var name: String {
-        switch self {
-        case .temporaryInputWindow:
-            return "CJKV Fix Method Switching Focus".i18n()
-        case .previousInputSourceShortcut:
-            return "CJKV Fix Method Shortcut Simulation".i18n()
-        }
-    }
-
-    var explanation: String {
-        switch self {
-        case .temporaryInputWindow:
-            return "CJKV Fix Method Switching Focus Description".i18n()
-        case .previousInputSourceShortcut:
-            return "CJKV Fix Method Shortcut Simulation Description".i18n()
         }
     }
 }
@@ -200,8 +172,6 @@ struct Preferences {
         static let prevInstalledBuildVersion = "prevInstalledBuildVersion"
         static let isLaunchAtLogin = "isLaunchAtLogin"
         static let isEnhancedModeEnabled = "isDetectSpotlightLikeApp"
-        static let isCJKVFixEnabled = "isCJKVFixEnabled"
-        static let cJKVFixStrategy = "cJKVFixStrategy"
         static let isRestorePreviouslyUsedInputSource = "isRestorePreviouslyUsedInputSource"
         static let systemWideDefaultKeyboardId = "systemWideDefaultKeyboardId"
         static let browserAddressDefaultKeyboardId = "browserAddressDefaultKeyboardId"
@@ -236,17 +206,6 @@ struct Preferences {
 
     @UserDefault(Preferences.Key.isEnhancedModeEnabled)
     var isEnhancedModeEnabled = false
-
-    @UserDefault(Preferences.Key.isCJKVFixEnabled)
-    var isCJKVFixEnabled = false
-
-    @UserDefault(Preferences.Key.cJKVFixStrategy)
-    private var cJKVFixStrategyRaw = CJKVFixStrategy.defaultStrategy.rawValue
-
-    var cJKVFixStrategy: CJKVFixStrategy {
-        get { CJKVFixStrategy(rawValue: cJKVFixStrategyRaw) ?? CJKVFixStrategy.defaultStrategy }
-        set { cJKVFixStrategyRaw = newValue.rawValue }
-    }
 
     @UserDefault(Preferences.Key.isRestorePreviouslyUsedInputSource)
     var isRestorePreviouslyUsedInputSource = false
@@ -318,24 +277,6 @@ extension Preferences {
     var buildVersion: Int { Bundle.main.buildVersion }
 }
 
-extension Preferences {
-    mutating func migrateCJKVFixStrategyIfNeed() {
-        guard isCJKVFixEnabled,
-              !Self.hasPersistentValue(forKey: Key.cJKVFixStrategy)
-        else { return }
-
-        cJKVFixStrategy = CJKVFixStrategy.defaultStrategy
-    }
-
-    private static func hasPersistentValue(forKey key: String) -> Bool {
-        guard let bundleIdentifier = Bundle.main.bundleIdentifier,
-              let domain = UserDefaults.standard.persistentDomain(forName: bundleIdentifier)
-        else { return false }
-
-        return domain[key] != nil
-    }
-}
-
 extension PreferencesVM {
     var systemWideDefaultKeyboard: InputSource? {
         return InputSource.resolvePersistedIdentifier(preferences.systemWideDefaultKeyboardId)
@@ -347,22 +288,6 @@ extension PreferencesVM {
 }
 
 extension PreferencesVM {
-    func activeCJKVFixStrategy(for app: NSRunningApplication? = nil) -> CJKVFixStrategy? {
-        guard preferences.isEnhancedModeEnabled,
-              preferences.isCJKVFixEnabled
-        else { return nil }
-
-        let strategy = preferences.cJKVFixStrategy
-
-        if strategy == .temporaryInputWindow,
-           NSApplication.isFloatingApp(app?.bundleIdentifier)
-        {
-            return nil
-        }
-
-        return strategy
-    }
-
     func needDisplayEnhancedModePrompt(bundleIdentifier: String?) -> Bool {
         NSApplication.isFloatingApp(bundleIdentifier) && !preferences.isEnhancedModeEnabled
     }

@@ -33,7 +33,8 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertEqual((json["hotKeyGroups"] as? [Any])?.count, 0)
         XCTAssertEqual((json["keyboardShortcuts"] as? [String: Any])?.count, 0)
         for key in ["indicatorInfo", "indicatorPosition", "isEnableAlwaysOnIndicator",
-                    "shortcutTriggerMode", "isFunctionKeysEnabled", "isShowIconInMenuBar"] {
+                    "shortcutTriggerMode", "isFunctionKeysEnabled", "isShowIconInMenuBar",
+                    "isCJKVFixEnabled", "cJKVFixStrategy"] {
             XCTAssertNil(preferences[key], key)
         }
         for key in ["hideIndicator", "forceEnglishPunctuation", "functionKeyModeRaw"] {
@@ -49,7 +50,6 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertEqual(roundTrip.browserRules.first?.keyboardRestoreStrategyRaw,
                        KeyboardRestoreStrategy.UseDefaultKeyboardInstead.rawValue)
         XCTAssertEqual(roundTrip.browserRules.first?.typeValue, BrowserRuleType.domainSuffix.rawValue)
-        XCTAssertEqual(roundTrip.preferences.cJKVFixStrategy, .temporaryInputWindow)
     }
 
     func testUnsupportedSchemaFailsBeforeImport() {
@@ -174,8 +174,8 @@ final class SettingsBackupTests: XCTestCase {
         "isRestorePreviouslyUsedInputSource": true,
         "systemWideDefaultKeyboardId": "com.apple.keylayout.ABC",
         "browserAddressDefaultKeyboardId": "com.apple.keylayout.US",
-        "isCJKVFixEnabled": true,
-        "cJKVFixStrategy": "temporaryInputWindow",
+        "isCJKVFixEnabled": {"retired": true},
+        "cJKVFixStrategy": ["unsupported-retired-strategy"],
         "indicatorInfo": "unsupported-retired-enum",
         "indicatorPosition": {"malformed": true},
         "isEnableAlwaysOnIndicator": true,

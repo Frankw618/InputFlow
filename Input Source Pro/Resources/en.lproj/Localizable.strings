@@ -25,16 +25,6 @@
 
 "Troubleshooting" = "Troubleshooting";
 "Enhanced Mode Required" = "Enhanced Mode Required";
-"Enabled CJKV Fix" = "Fix Input Sources Switching Problem";
-"Enabled CJKV Fix Description" = "Enabling this feature could fix the problem where the input source icon has changed, but the system still uses the previous input source while typing.";
-"Enabled CJKV Fix Shortcut Img" = "CJKVFixEnableShortcut-EN";
-"CJKV Fix Method" = "Fix Method";
-"CJKV Fix Method Switching Focus" = "Switching Focus";
-"CJKV Fix Method Switching Focus Description" = "Briefly switches focus to force macOS to settle the selected input source. This method works better on macOS 26, but does not work for floating apps.";
-"CJKV Fix Method Shortcut Simulation" = "Shortcut Simulation";
-"CJKV Fix Method Shortcut Simulation Description" = "Simulates the system's “Select the previous input source” shortcut. This works well before macOS 26, but on macOS 26 it may cause unexpected system behavior.";
-"CJKV Fix Shortcut Method Failed Desc" = "Shortcut Simulation requires the system's “Select the previous input source” shortcut to be enabled.";
-"Open Keyboard Settings" = "Open Keyboard Settings";
 
 "%@ App(s) Selected" = "%@ App(s) Selected";
 "System-Wide" = "System-Wide";
@@ -94,3 +84,16 @@
 // Independent rule migration
 "Unable to Open Rules" = "Unable to Open Rules";
 "InputFlow could not open or migrate your rules. Existing Input Source Pro data has not been changed." = "InputFlow could not open or migrate your rules. Existing Input Source Pro data has not been changed.";
+
+// System cursor compatibility
+"Cursor Lag Fix" = "Fix Typing/Cursor Lag";
+"Cursor Fix Description" = "Turns off macOS’s redesigned text cursor to help with typing/cursor freezes. Applies system-wide and requires administrator authorization and a restart. Effect depends on your macOS version.";
+"Cursor Fix Restore Description" = "Turning this off restores the value saved before InputFlow enabled the fix.";
+"Cursor Fix External Setting" = "This setting was disabled outside InputFlow. Turning this off restores the system default by removing the override.";
+"Cursor Fix Restart Required" = "Restart Required";
+"Cursor Fix Refresh" = "Refresh Status";
+"Cursor Fix Invalid File" = "The system settings file or its cursor flag has an unsupported format. No change was made.";
+"Cursor Fix Invalid Snapshot" = "The saved original setting could not be read. No change was made.";
+"Cursor Fix Authorization Cancelled" = "Administrator authorization was cancelled. The requested change was not applied.";
+"Cursor Fix Verification Failed" = "The updated setting could not be confirmed. Refresh the status before trying again.";
+"Cursor Fix Command Failed" = "The system setting could not be changed.";

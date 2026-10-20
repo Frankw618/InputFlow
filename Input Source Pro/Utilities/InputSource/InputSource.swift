@@ -25,12 +25,6 @@ class InputSource {
         return id
     }
 
-    var isCJKVR: Bool {
-        guard let lang = tisInputSource.sourceLanguages.first else { return false }
-
-        return lang == "ru" || lang == "ko" || lang == "ja" || lang == "vi" || lang.hasPrefix("zh")
-    }
-
     // Unchanged reconciliation samples do not need icon decoding or copies.
     private(set) lazy var icon: NSImage? = { () -> NSImage? in
         if let imgName = Self.iconMap[String(self.tisInputSource.id.sha256().prefix(8))],
@@ -70,8 +64,8 @@ class InputSource {
         self.tisInputSource = tisInputSource
     }
 
-    func select(cJKVFixStrategy: CJKVFixStrategy?) {
-        InputSourceSwitcher.switchToInputSource(self, cJKVFixStrategy: cJKVFixStrategy)
+    func select() {
+        InputSourceSwitcher.switchToInputSource(self)
     }
 
     private var normalizedInputModeID: String? {
@@ -183,14 +177,6 @@ extension InputSource {
     static func deduplicatedByPersistentIdentifier(_ sources: [InputSource]) -> [InputSource] {
         var seen = Set<String>()
         return sources.filter { seen.insert($0.persistentIdentifier).inserted }
-    }
-
-    static func nonCJKVSource() -> InputSource? {
-        return sources.first(where: { !$0.isCJKVR })
-    }
-
-    static func anotherCJKVSource(current: InputSource) -> InputSource? {
-        return sources.first(where: { $0 != current && $0.isCJKVR })
     }
 
     private static func splitPersistedIdentifier(_ persistedIdentifier: String) -> (sourceID: String, inputModeID: String?) {
