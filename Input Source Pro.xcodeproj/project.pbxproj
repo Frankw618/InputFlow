@@ -93,10 +93,6 @@
 		D57334262A84B40B00C8438F /* IconMap.swift in Sources */ = {isa = PBXBuildFile; fileRef = D57334252A84B40B00C8438F /* IconMap.swift */; };
 		D57925902A1AB1DA003B83EA /* NSRunningApplication+FloatingApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D579258F2A1AB1DA003B83EA /* NSRunningApplication+FloatingApp.swift */; };
 		D57925922A1ACA0B003B83EA /* AppKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = D57925912A1ACA0B003B83EA /* AppKind.swift */; };
-		D58168CA28943A5400E84058 /* Indicator-Near-Cursor-Demo-Dark.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = D58168C828943A5300E84058 /* Indicator-Near-Cursor-Demo-Dark.mp4 */; };
-		D58168CB28943A5400E84058 /* Indicator-Near-Cursor-Demo-Light.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = D58168C928943A5300E84058 /* Indicator-Near-Cursor-Demo-Light.mp4 */; };
-		D58168CE2894408200E84058 /* Always-On-Indicator-Demo-Dark.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = D58168CC2894408200E84058 /* Always-On-Indicator-Demo-Dark.mp4 */; };
-		D58168CF2894408200E84058 /* Always-On-Indicator-Demo-Light.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = D58168CD2894408200E84058 /* Always-On-Indicator-Demo-Light.mp4 */; };
 		D58168D328957C5300E84058 /* CJKVFixEnableFailedView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D58168D228957C5300E84058 /* CJKVFixEnableFailedView.swift */; };
 		D58C184428A6ABBC00F52845 /* NSRunningApplication+FocusedElement.swift in Sources */ = {isa = PBXBuildFile; fileRef = D58C184328A6ABBC00F52845 /* NSRunningApplication+FocusedElement.swift */; };
 		D58C184628A6B2DE00F52845 /* ISPLogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = D58C184528A6B2DE00F52845 /* ISPLogger.swift */; };
@@ -226,10 +222,6 @@
 		D57334252A84B40B00C8438F /* IconMap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconMap.swift; sourceTree = "<group>"; };
 		D579258F2A1AB1DA003B83EA /* NSRunningApplication+FloatingApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NSRunningApplication+FloatingApp.swift"; sourceTree = "<group>"; };
 		D57925912A1ACA0B003B83EA /* AppKind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppKind.swift; sourceTree = "<group>"; };
-		D58168C828943A5300E84058 /* Indicator-Near-Cursor-Demo-Dark.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Indicator-Near-Cursor-Demo-Dark.mp4"; sourceTree = "<group>"; };
-		D58168C928943A5300E84058 /* Indicator-Near-Cursor-Demo-Light.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Indicator-Near-Cursor-Demo-Light.mp4"; sourceTree = "<group>"; };
-		D58168CC2894408200E84058 /* Always-On-Indicator-Demo-Dark.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Always-On-Indicator-Demo-Dark.mp4"; sourceTree = "<group>"; };
-		D58168CD2894408200E84058 /* Always-On-Indicator-Demo-Light.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Always-On-Indicator-Demo-Light.mp4"; sourceTree = "<group>"; };
 		D58168D228957C5300E84058 /* CJKVFixEnableFailedView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CJKVFixEnableFailedView.swift; sourceTree = "<group>"; };
 		D58C184328A6ABBC00F52845 /* NSRunningApplication+FocusedElement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "NSRunningApplication+FocusedElement.swift"; sourceTree = "<group>"; };
 		D58C184528A6B2DE00F52845 /* ISPLogger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ISPLogger.swift; sourceTree = "<group>"; };
@@ -287,17 +279,6 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		4A20AD682892993F00620D14 /* Videos */ = {
-			isa = PBXGroup;
-			children = (
-				D58168CC2894408200E84058 /* Always-On-Indicator-Demo-Dark.mp4 */,
-				D58168CD2894408200E84058 /* Always-On-Indicator-Demo-Light.mp4 */,
-				D58168C828943A5300E84058 /* Indicator-Near-Cursor-Demo-Dark.mp4 */,
-				D58168C928943A5300E84058 /* Indicator-Near-Cursor-Demo-Light.mp4 */,
-			);
-			path = Videos;
-			sourceTree = "<group>";
-		};
 		4A2A1722280BA6A500E13249 = {
 			isa = PBXGroup;
 			children = (
@@ -460,7 +441,6 @@
 		4A2AACC9280BABD200CA8124 /* Resources */ = {
 			isa = PBXGroup;
 			children = (
-				4A20AD682892993F00620D14 /* Videos */,
 				4A2A1732280BA6A800E13249 /* Assets.xcassets */,
 				4A2AACCA280BAD3700CA8124 /* Info.plist */,
 				4A5BABE92830A720009F42D7 /* Localizable.strings */,
@@ -678,12 +658,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				D58168CF2894408200E84058 /* Always-On-Indicator-Demo-Light.mp4 in Resources */,
-				D58168CE2894408200E84058 /* Always-On-Indicator-Demo-Dark.mp4 in Resources */,
 				4A2A1736280BA6A800E13249 /* Preview Assets.xcassets in Resources */,
 				4A5BABE72830A720009F42D7 /* Localizable.strings in Resources */,
-				D58168CA28943A5400E84058 /* Indicator-Near-Cursor-Demo-Dark.mp4 in Resources */,
-				D58168CB28943A5400E84058 /* Indicator-Near-Cursor-Demo-Light.mp4 in Resources */,
 				4A2A1733280BA6A800E13249 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -715,7 +691,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "\"${BUILT_PRODUCTS_DIR}/LaunchAtLogin_LaunchAtLogin.bundle/Contents/Resources/copy-helper-swiftpm.sh\"\n";
+			shellScript = "\"$SRCROOT/scripts/embed-login-helper.sh\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
