@@ -1,9 +1,9 @@
 import Cocoa
 
 let delegate = AppDelegate()
-let menu = AppMenu()
-
 NSApplication.shared.delegate = delegate
-NSApplication.shared.mainMenu = menu
+if !AppDelegate.isRunningTests {
+    NSApplication.shared.mainMenu = AppMenu()
+}
 
 _ = NSApplicationMain(CommandLine.argc, CommandLine.unsafeArgv)

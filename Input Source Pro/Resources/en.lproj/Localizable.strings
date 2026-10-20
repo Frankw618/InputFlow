@@ -1,51 +1,28 @@
 "Input Source Pro" = "Input Source Pro";
 "Preferences" = "Settings";
-"Changelog" = "Changelog";
-"Check for Updates" = "Check for Updates";
-"Buy me a bubble tea" = "Buy Me a Bubble Tea";
-"Join Our Community" = "Join Our Community";
 "Quit" = "Quit";
 "Default Keyboard for %@" = "Default Keyboard for %@";
 "Current App" = "Current App";
 "Default Keyboard Tooltip" = "Leave blank (default) and Input Source Pro won't switch keyboards";
 "Default" = "Default";
 
-"Promotion" = "Input Source Pro is 100% free — no ads, no in-app purchases, and fully open source. If you enjoy the app, here are some ways to support its future development :)";
-"Star on GitHub" = "Star on GitHub";
-"Sponsor" = "Sponsor";
-"Share with friends" = "Share with friends";
-"Also by Runju" = "Also by Runju";
-"An AI-powered grammar checker that runs 100% locally" = "An AI-powered grammar checker that runs 100% locally";
-
 "General" = "General";
 "Rules" = "Rules";
 "App Rules" = "App Rules";
 "Browser Rules" = "Browser Rules";
-"Hot Keys" = "Hot Keys";
 "Others" = "Others";
 "About" = "About";
 
 "System" = "System";
 "Launch at Login" = "Launch at Login";
-"Display Icon in Menu Bar" = "Display Icon in Menu Bar";
 "Enhanced Mode" = "Enhanced Mode";
-"Enhanced Mode Description" = "Enabling Enhanced Mode allows for more accurate prompt locations and better support for Spotlight-like apps";
+"Enhanced Mode Description" = "Uses Accessibility to detect websites and support apps such as Spotlight.";
 "Enhanced Mode Permission Description" = "Input Source Pro needs Accessibility permission to enable **Enhanced Mode**.";
-"Enhanced Mode Required Tips" = "This feature requires \"Enhanced Mode\" to be enabled.";
 "Open Accessibility Preferences" = "Open Accessibility Preferences";
 
 "For All Apps and Websites" = "For All Apps and Websites";
 "When Switching Back to the App or Website" = "When Switching Back to the App or Website";
 
-"Tooltip" = "Indicator";
-"Indicator Triggers" = "Indicator Triggers";
-"isActiveWhenFocusedElementChanges" = "Display When Focused Input Field Changes";
-"isActiveWhenSwitchApp" = "Display When Switch Apps";
-"isActiveWhenSwitchInputSource" = "Display When Switch Keyboard";
-"isActiveWhenLongpressLeftMouse" = "Display When Longpress Left Mouse";
-"isHideWhenSwitchAppWithForceKeyboard" = "Hide When Default Keyboard Rule Is Applied";
-
-"Advanced" = "Advanced";
 "Troubleshooting" = "Troubleshooting";
 "Enhanced Mode Required" = "Enhanced Mode Required";
 "Enabled CJKV Fix" = "Fix Input Sources Switching Problem";
@@ -59,86 +36,13 @@
 "CJKV Fix Shortcut Method Failed Desc" = "Shortcut Simulation requires the system's “Select the previous input source” shortcut to be enabled.";
 "Open Keyboard Settings" = "Open Keyboard Settings";
 
-"Customize Keyboard" = "Customize";
-"Keyboard Indicator Style" = "Tooltip";
-"Always-On Indicator Style" = "Always-On Indicator";
-"Reset" = "Reset";
-
-"tryToDisplayIndicatorNearCursor" = "Display the Default Indicator Near the Input Cursor if Available";
-"isEnableAlwaysOnIndicator" = "Display Always-On Indicator Near the Input Cursor";
-"alwaysOnIndicatorTips" = "The always-on indicator follows the input cursor independently of the default indicator’s position and triggers. Enhanced Mode is required.";
-"isAlwaysDisplayIndicatorNearMouse" = "Always Display Indicator Near the Mouse Cursor";
-"alwaysDisplayIndicatorNearMouseTips" = "The indicator stays visible and follows the mouse cursor. With \"Display Always-On Indicator Near the Input Cursor\" enabled, it stays next to the input cursor while a text field is focused and follows the mouse otherwise.";
-"Customize Styles" = "Customize Styles";
-
-"Show" = "Show";
-"Keyboard Label" = "Keyboard Label";
-
-"Position" = "Position";
-"Follow Mouse" = "Follow Mouse";
-"Relative to App" = "Relative to App";
-"Relative to Screen" = "Relative to Screen";
-"Spacing" = "Spacing";
-"Nope" = "Nope";
-"XS" = "XS";
-"S" = "S";
-"M" = "M";
-"L" = "L";
-"XL" = "XL";
-"Alignment" = "Alignment";
-"Top-Left Corner" = "Top-Left Corner";
-"Top-Center" = "Top-Center";
-"Top-Right Corner" = "Top-Right Corner";
-"Center-Left" = "Center-Left";
-"Center" = "Center";
-"Center-Right" = "Center-Right";
-"Bottom-Left Corner" = "Bottom-Left Corner";
-"Bottom-Center" = "Bottom-Center";
-"Bottom-Right Corner" = "Bottom-Right Corner";
-
-"Appearance" = "Appearance";
-"Indicator Info" = "Indicator Info";
-"Icon and Title" = "Icon and Title";
-"Icon" = "Icon";
-"Title" = "Title";
-"Indicator Size" = "Indicator Size";
-"Small" = "Small";
-"Medium" = "Medium";
-"Large" = "Large";
-"Color Scheme" = "Color Scheme";
-"In Dark Mode" = "In Dark Mode";
-"In Light Mode" = "In Light Mode";
-"Sync with OS" = "Sync with OS";
-
-"Color" = "Color";
-"Background" = "Background";
-"Reset Colors" = "Reset Colors";
-
 "%@ App(s) Selected" = "%@ App(s) Selected";
 "System-Wide" = "System-Wide";
 "Default Keyboard" = "Default Input Source";
-"Default Function Keys" = "Default Function Keys";
-"Function Keys" = "Function Keys";
-"Media Keys" = "Media Keys";
 "Keyboard Restore Strategy" = "Input Source Restore Strategy";
 "Restore Previously Used Keyboard" = "Restore Previously Used Keyboard";
 "Use Default Keyboard Instead" = "Use Default Input Source";
 "Restore Previously Used One" = "Restore Previously Used One";
-"Indicator" = "Indicator";
-"Hide Indicator" = "Hide Indicator";
-"Punctuation" = "Punctuation";
-"ASCII Punctuation" = "ASCII Punctuation";
-"Force English Punctuation" = "Force English Punctuation";
-"Use Function Keys" = "Use Function Keys (F1, F2, etc.)";
-"Use Media Keys" = "Use Media Keys (brightness, volume, etc.)";
-"Use Global Setting" = "Use Global Setting";
-"Function Keys Description" = "Use F1, F2, etc. as standard function keys instead of media keys";
-"Toggle Function Keys" = "Toggle Function Keys";
-"Toggle Function Keys Description" = "Switch between standard function keys (F1, F2…) and media keys (brightness, volume…) with a shortcut.";
-"Input Sources" = "Input Sources";
-"Input Monitoring Required" = "Input Monitoring Required";
-"This feature requires input monitoring permission to work" = "This feature requires input monitoring permission to work";
-"Open Permission Settings" = "Open Permission Settings";
 "Add Running Apps" = "Add Running Apps";
 "(unknown)" = "(unknown)";
 
@@ -154,7 +58,6 @@
 "Restore Strategy" = "Restore Strategy";
 "Keyboard" = "Keyboard";
 "Cancel" = "Cancel";
-"Add" = "Add";
 "Save" = "Save";
 "Close" = "Close";
 
@@ -165,77 +68,14 @@
 "Default Keyboard for Address Bar" = "Default Keyboard for Address Bar";
 
 "Version" = "Version";
-"Check Updates" = "Check Updates";
-"Automatically Check for Updates" = "Automatically Check for Updates";
 
-"Support" = "Support";
-"Website" = "Website";
-"Email" = "Email";
 "Copy" = "Copy";
-"Twitter" = "Twitter";
-
-"Privacy" = "Privacy";
-"Privacy Content" = "We only collect startup and crash data which does not include any personal information.";
-
-"Find Us" = "Find Us";
-"Right click each section to copy link" = "right click each section to copy link";
-
-"Send Feedback" = "Send Feedback";
-"FeedbackTips" = "We'd love to hear how we can make Input Source Pro better. Fill out the form and we'll get back to you. 🥰";
-"FeedbackMessageTitle" = "Message";
-"FeedbackMessagePlaceholder" = "Found a bug or missing a feature you really want to see?";
-"FeedbackEmailTitle" = "Email(Optional)";
-"FeedbackSuccessTips" = "Thank you for taking the time to share your thoughts with us! ❤️";
 
 "Delete" = "Delete";
-"Select Input Sources" = "Select Input Sources";
-"Add Switch Group" = "Add Switch Group";
-"Add a switch group to allow switching between multiple input sources using the same hotkey. Select at least two input sources." = "Add a switch group to allow switching between multiple input sources using the same hotkey. Select at least two input sources.";
-
-"System Reboot Required" = "Changes will apply after restarting your Mac";
-"Cursor Lag Fix" = "Fix Typing/Cursor Lag";
-"Cursor Lag Fix Description" = "macOS 14 Sonoma introduces an experimental text-cursor that shows a small tooltip under the insertion point (e.g. Caps Lock, input-source changes). On some Macs this feature can make CursorUIViewService freeze, causing typing and cursor lag. If you ever encounter this issue, you might try turning on this option to disable the experimental cursor and restore the classic I-beam.";
-
-"Shortcut Mode" = "Shortcut Mode";
-"Shortcut Type" = "Shortcut Type";
-"Shortcut" = "Shortcut";
-"Modifier" = "Modifier";
-"Choose modifier combination" = "Choose modifier combination";
-"Trigger" = "Trigger";
-"Keyboard Shortcuts" = "Keyboard Shortcuts";
-"Single Modifier" = "Single Modifier";
-"Modifier Combination" = "Modifier Combination";
-"Modifier Trigger" = "Modifier Trigger";
-"Press Once" = "Press Once";
-"Press Twice" = "Press Twice";
-"None" = "None";
-"Left Shift" = "Left Shift";
-"Right Shift" = "Right Shift";
-"Left Control" = "Left Control";
-"Right Control" = "Right Control";
-"Left Option" = "Left Option";
-"Right Option" = "Right Option";
-"Left Command" = "Left Command";
-"Right Command" = "Right Command";
-"Single Modifier shortcuts require additional permissions to work reliably." = "Single Modifier shortcuts require additional permissions to work reliably.";
-"Modifier shortcuts require additional permissions to work reliably." = "Modifier shortcuts require additional permissions to work reliably.";
-"Accessibility" = "Accessibility";
-"Open Accessibility Settings" = "Open Accessibility Settings";
-"Open Accessibility Settings, find \"Input Source Pro\" in the list and enable the toggle." = "Open Accessibility Settings, find \"Input Source Pro\" in the list and enable the toggle.";
-"Input Monitoring" = "Input Monitoring";
-"Open Input Monitoring Settings" = "Open Input Monitoring Settings";
-"Open Input Monitoring Settings, click the \"+\" button and add \"Input Source Pro\" to the list." = "Open Input Monitoring Settings, click the \"+\" button and add \"Input Source Pro\" to the list.";
-"Disabled until permissions are granted" = "Disabled until permissions are granted";
-"Conflicts with the %@ shortcut" = "Conflicts with the %@ shortcut";
 
 "Settings Backup" = "Settings Backup";
 "Export Settings" = "Export Settings";
 "Import Settings" = "Import Settings";
-"Scriptable Import Entry" = "Restore from the command line";
-"Scriptable Import Title" = "Import settings with one command";
-"Scriptable Import Summary" = "Restore Input Source Pro on a new Mac.";
-"Scriptable Import Silent" = "Hide the success message";
-"Done" = "Done";
 "Settings Exported" = "Settings Exported";
 "Settings Exported Message" = "Your settings backup was exported successfully.";
 "Settings Imported" = "Settings Imported";
@@ -244,15 +84,8 @@
 "Import Settings Failed" = "Import Settings Failed";
 "No valid file path was provided. Use an absolute path, e.g. inputsourcepro://import?path=/path/to/settings.json" = "No valid file path was provided. Use an absolute path, e.g. inputsourcepro://import?path=/path/to/settings.json";
 "Replace Current Settings?" = "Replace Current Settings?";
-"Import Settings Confirmation Message" = "Importing this file will replace your current supported settings, rules, color configs, hot key groups, and recorded shortcuts.";
+"Import Settings Confirmation Message" = "Importing this file will replace your automatic-switching settings and app/website rules.";
 "Unsupported settings backup version %@" = "Unsupported settings backup version %@.";
 "Unable to save imported settings." = "Unable to save imported settings.";
 
-// Caps Lock
-"Caps Lock" = "Caps Lock";
-"Display When Caps Lock Changes" = "Display When Caps Lock Changes";
-"Display the input source when Caps Lock changes, with a symbol while it is on." = "Display the input source when Caps Lock changes, with a symbol while it is on.";
-"Caps Lock On" = "Caps Lock On";
-
-"Receive beta updates" = "Receive beta updates";
-"Stable updates resume when a newer stable build is available." = "Stable updates resume when a newer stable build is available.";
+"Personal · Based on Beta 1175" = "Personal · Based on Beta 1175";

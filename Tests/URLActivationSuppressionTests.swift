@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import Input_Source_Pro
 
@@ -7,6 +8,32 @@ import XCTest
 final class URLActivationSuppressionTests: XCTestCase {
     private let base = Date(timeIntervalSinceReferenceDate: 1_000_000)
     private let window: TimeInterval = 2
+
+    func testHostedTestDetectionCoversEnvironmentAndLoadedRuntime() {
+        for key in ["XCTestConfigurationFilePath", "XCTestBundlePath", "XCTestSessionIdentifier"] {
+            XCTAssertTrue(AppDelegate.isTestEnvironment(environment: [key: "test"], hasXCTestRuntime: false))
+        }
+        XCTAssertTrue(AppDelegate.isTestEnvironment(environment: [:], hasXCTestRuntime: true))
+        XCTAssertFalse(AppDelegate.isTestEnvironment(environment: [:], hasXCTestRuntime: false))
+    }
+
+    @MainActor
+    func testHostedCallbacksLeaveProductionRuntimeUninitialized() {
+        let delegate = AppDelegate(isTestHost: true)
+
+        delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
+        delegate.applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
+        delegate.application(NSApplication.shared, open: [URL(string: "inputsourcepro://import?path=/tmp/test.json")!])
+        delegate.openPreferencesAtFirstLaunch()
+        delegate.updateInstallVersionInfo()
+
+        XCTAssertNil(delegate.preferencesVM)
+        XCTAssertNil(delegate.permissionsVM)
+        XCTAssertNil(delegate.applicationVM)
+        XCTAssertNil(delegate.inputSourceVM)
+        XCTAssertNil(delegate.inputSourceCoordinator)
+        XCTAssertNil(delegate.statusItemController)
+    }
 
     func testNoRecentURLActionDoesNotSuppress() {
         XCTAssertFalse(AppDelegate.shouldSuppressPreferences(

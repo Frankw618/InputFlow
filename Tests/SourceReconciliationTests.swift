@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class SourceReconciliationTests: XCTestCase {
     private enum Reason: Equatable {
-        case noChanges, system, shortcut, specified
+        case noChanges, system, specified
     }
 
     private typealias Action = SourceReconciliationCore.Action<AppKind, String>
@@ -80,7 +80,8 @@ final class SourceReconciliationTests: XCTestCase {
         }
         defer { subscription.cancel() }
 
-        harness.actions.send(.switchInputSourceByShortcut("RU"))
+        harness.rule = ("RU", .specified)
+        harness.actions.send(.appChanged(browserContext(path: "after")))
 
         XCTAssertEqual(callbacks, ["begin RU", "end RU", "begin UA", "end UA"])
         XCTAssertEqual(harness.published.map(\.inputSource), ["EN", "RU", "UA"])
@@ -128,8 +129,7 @@ final class SourceReconciliationTests: XCTestCase {
                         select: { source, _ in self.selected.append(source) },
                         cache: { _, source in self.cached.append(source) },
                         noChanges: .noChanges,
-                        system: .system,
-                        shortcut: .shortcut
+                        system: .system
                     )
                 },
                 sameContext: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) }

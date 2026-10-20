@@ -1,52 +1,29 @@
 "Input Source Pro" = "Input Source Pro";
 "Preferences" = "設定";
-"Changelog" = "更新紀錄";
-"Check for Updates" = "檢查更新";
-"Buy me a bubble tea" = "請我喝杯珍珠奶茶";
-"Join Our Community" = "加入社群";
 "Quit" = "結束";
 "Default Keyboard for %@" = "為「%@」設定預設輸入法";
 "Current App" = "目前應用程式";
 "Default Keyboard Tooltip" = "選擇空白選項時，Input Source Pro 不會自動切換目前 App 的輸入法";
 "Default" = "預設";
 
-"Promotion" = "Input Source Pro 完全免費 —— 無廣告、無應用內購買，並且完全開源。如果你喜歡這款應用，可以透過以下方式支持其未來的發展 ;)";
-"Star on GitHub" = "在 GitHub 上標星";
-"Sponsor" = "贊助";
-"Share with friends" = "分享給朋友";
-"Also by Runju" = "Runju 的其他作品";
-"An AI-powered grammar checker that runs 100% locally" = "一款由 AI 驅動、100% 在本機運行的語法檢查工具";
-
 "General" = "一般";
 "Rules" = "規則";
 "App Rules" = "應用程式規則";
 "Browser Rules" = "瀏覽器規則";
-"Hot Keys" = "快速鍵";
 "Others" = "其他";
 "About" = "關於";
 
 "System" = "系統";
 "Launch at Login" = "在登入時啟動";
-"Display Icon in Menu Bar" = "在選單列中顯示圖示";
 "Support Spotlight-Like Apps" = "支援 Spotlight 類應用程式";
 "Enhanced Mode" = "增強模式";
-"Enhanced Mode Description" = "啟用增強模式讓輸入法提示位置更為準確，同時為 Spotlight 類應用程式提供更完善的支援";
+"Enhanced Mode Description" = "使用輔助使用權限辨識網頁，並支援 Spotlight 等 App。";
 "Enhanced Mode Permission Description" = "為了啟用「增強模式」，Input Source Pro 需要您為其開啟系統的「輔助功能」權限。";
-"Enhanced Mode Required Tips" = "開啟此功能需先啟用「增強模式」";
 "Open Accessibility Preferences" = "打開「輔助功能」設定";
 
 "For All Apps and Websites" = "適用於所有應用程式和網站";
 "When Switching Back to the App or Website" = "切換回應用程式或網站時";
 
-"Tooltip" = "提示";
-"Indicator Triggers" = "提示觸發規則";
-"isActiveWhenFocusedElementChanges" = "切換輸入焦點時顯示";
-"isActiveWhenSwitchApp" = "切換應用程式時顯示";
-"isActiveWhenSwitchInputSource" = "切換輸入法時顯示";
-"isActiveWhenLongpressLeftMouse" = "長按滑鼠左鍵時顯示";
-"isHideWhenSwitchAppWithForceKeyboard" = "當預設輸入法生效時隱藏";
-
-"Advanced" = "進階設定";
 "Troubleshooting" = "故障排除";
 "Enhanced Mode Required" = "需要增強模式";
 "Enabled CJKV Fix" = "修復輸入法切換問題";
@@ -60,87 +37,15 @@
 "CJKV Fix Shortcut Method Failed Desc" = "「模擬快速鍵」方式需要啟用系統的「選擇上一個輸入法」快速鍵。";
 "Open Keyboard Settings" = "打開「鍵盤」設定";
 
-"Customize Keyboard" = "自訂樣式";
-"Keyboard Indicator Style" = "預設樣式";
-"Always-On Indicator Style" = "常駐樣式";
-"Reset" = "重設";
-
 "Enhanced" = "實驗性功能";
-"tryToDisplayIndicatorNearCursor" = "優先在輸入游標附近顯示預設提示";
-"isEnableAlwaysOnIndicator" = "在輸入游標處顯示常駐提示";
-"alwaysOnIndicatorTips" = "常駐提示跟隨輸入游標，不受預設提示的位置與觸發條件影響。需要啟用增強模式。";
-"isAlwaysDisplayIndicatorNearMouse" = "始終在滑鼠指標附近顯示提示";
-"alwaysDisplayIndicatorNearMouseTips" = "提示不會隱藏，並會跟隨滑鼠指標移動。若已開啟「在輸入游標處顯示常駐提示」，在文字欄位取得焦點時提示會停留在輸入游標旁，其餘情況跟隨滑鼠。";
-"Customize Styles" = "自訂樣式";
-
-"Show" = "顯示";
-"Keyboard Label" = "輸入法標籤";
-
-"Position" = "位置";
-"Follow Mouse" = "隨著滑鼠擺放";
-"Relative to App" = "隨著應用程式擺放";
-"Relative to Screen" = "隨著螢幕擺放";
-"Spacing" = "間隔";
-"Nope" = "無";
-"XS" = "特小";
-"S" = "小";
-"M" = "中";
-"L" = "大";
-"XL" = "特大";
-"Alignment" = "對齊方式";
-"Top-Left Corner" = "左上角";
-"Top-Center" = "上中";
-"Top-Right Corner" = "右上角";
-"Center-Left" = "左中";
-"Center" = "中心";
-"Center-Right" = "右中";
-"Bottom-Left Corner" = "左下角";
-"Bottom-Center" = "下中";
-"Bottom-Right Corner" = "右下角";
-
-"Appearance" = "外觀";
-"Indicator Info" = "指示器資訊";
-"Icon and Title" = "圖示和標題";
-"Icon" = "圖示";
-"Title" = "標題";
-"Indicator Size" = "指示器大小";
-"Small" = "小";
-"Medium" = "中";
-"Large" = "大";
-"Color Scheme" = "色彩樣式";
-"In Dark Mode" = "在深色模式下";
-"In Light Mode" = "在淺色模式下";
-"Sync with OS" = "與作業系統同步";
-
-"Color" = "字體顏色";
-"Background" = "背景顏色";
-"Reset Colors" = "復原預設顏色";
 
 "%@ App(s) Selected" = "已選取 %@ 個應用程式";
 "System-Wide" = "全域";
 "Default Keyboard" = "預設輸入法";
-"Default Function Keys" = "預設功能鍵";
-"Function Keys" = "功能鍵";
-"Media Keys" = "媒體鍵";
 "Keyboard Restore Strategy" = "輸入法復原模式";
 "Restore Previously Used Keyboard" = "自動復原應用程式上次使用的輸入法";
 "Use Default Keyboard Instead" = "總是切換至預設輸入法";
 "Restore Previously Used One" = "復原上次使用的輸入法";
-"Indicator" = "提示";
-"Hide Indicator" = "隱藏輸入法提示";
-"Punctuation" = "標點符號";
-"ASCII Punctuation" = "ASCII 標點符號";
-"Force English Punctuation" = "強制使用英文標點符號";
-"Use Function Keys" = "使用功能鍵 (F1、F2 等)";
-"Use Media Keys" = "使用媒體鍵 (亮度、音量等)";
-"Use Global Setting" = "使用全域設定";
-"Function Keys Description" = "將 F1、F2 等用作標準功能鍵，而不是媒體鍵";
-"Toggle Function Keys" = "切換功能鍵";
-"Toggle Function Keys Description" = "使用快速鍵在標準功能鍵 (F1、F2…) 和媒體鍵 (亮度、音量…) 之間切換。";
-"Input Sources" = "輸入法";
-"Input Monitoring Required" = "需要輸入監控權限";
-"This feature requires input monitoring permission to work" = "此功能需要輸入監控權限才能使用";
-"Open Permission Settings" = "打開權限設定";
 "Add Running Apps" = "加入執行中的 Apps";
 "(unknown)" = "（未知）";
 
@@ -156,7 +61,6 @@
 "Restore Strategy" = "復原模式";
 "Keyboard" = "輸入法";
 "Cancel" = "取消";
-"Add" = "加入";
 "Save" = "儲存";
 "Close" = "關閉";
 
@@ -167,77 +71,14 @@
 "Default Keyboard for Address Bar" = "網址列預設輸入法";
 
 "Version" = "版本";
-"Check Updates" = "檢查更新";
-"Automatically Check for Updates" = "自動檢查更新";
 
-"Support" = "聯絡方式";
-"Website" = "網站";
-"Email" = "電子郵件";
 "Copy" = "複製";
-"Twitter" = "推特";
-
-"Privacy" = "隱私";
-"Privacy Content" = "我們會收集啟動以及當機資料。所有收集的資料均不包括任何個人資訊。";
-
-"Find Us" = "找到我們";
-"Right click each section to copy link" = "右鍵點選各項可以複製連結";
-
-"Send Feedback" = "傳送使用者意見";
-"FeedbackTips" = "👀";
-"FeedbackMessageTitle" = "說點什麼";
-"FeedbackMessagePlaceholder" = "發現了 Bug 或者是少了一個你超想要的功能？";
-"FeedbackEmailTitle" = "回信信箱（可選）";
-"FeedbackSuccessTips" = "感謝回報～我們會盡快回覆你的！❤️";
 
 "Delete" = "刪除";
-"Select Input Sources" = "選擇輸入法";
-"Add Switch Group" = "新增切換群組";
-"Add a switch group to allow switching between multiple input sources using the same hotkey. Select at least two input sources." = "新增切換群組，允許使用相同的快捷鍵在多個輸入法之間切換。請至少選擇兩個輸入法。";
-
-"System Reboot Required" = "重新啟動 Mac 後變更即會生效";
-"Cursor Lag Fix" = "修復輸入／游標延遲";
-"Cursor Lag Fix Description" = "macOS 14 Sonoma 引入了一項實驗性的文字游標功能，會在插入點下方顯示小提示（例如 Caps Lock 狀態、輸入來源切換）。在部分 Mac 上，該功能可能導致 CursorUIViewService 行程凍結，進而造成輸入與游標延遲。若遇到此問題，可嘗試開啟此選項以停用實驗性游標並恢復經典 I-beam 游標。";
-
-"Shortcut Mode" = "快捷鍵模式";
-"Shortcut Type" = "快捷鍵類型";
-"Shortcut" = "快捷鍵";
-"Modifier" = "修飾鍵";
-"Choose modifier combination" = "選擇修飾鍵組合";
-"Trigger" = "觸發";
-"Keyboard Shortcuts" = "鍵盤快捷鍵";
-"Single Modifier" = "單一修飾鍵";
-"Modifier Combination" = "修飾鍵組合";
-"Modifier Trigger" = "修飾鍵觸發";
-"Press Once" = "按一次";
-"Press Twice" = "按兩次";
-"None" = "無";
-"Left Shift" = "左 Shift";
-"Right Shift" = "右 Shift";
-"Left Control" = "左 Control";
-"Right Control" = "右 Control";
-"Left Option" = "左 Option";
-"Right Option" = "右 Option";
-"Left Command" = "左 Command";
-"Right Command" = "右 Command";
-"Single Modifier shortcuts require additional permissions to work reliably." = "單一修飾鍵快捷鍵需要額外權限才能可靠運作。";
-"Modifier shortcuts require additional permissions to work reliably." = "修飾鍵快捷鍵需要額外權限才能可靠運作。";
-"Accessibility" = "輔助功能";
-"Open Accessibility Settings" = "打開「輔助功能」設定";
-"Open Accessibility Settings, find \"Input Source Pro\" in the list and enable the toggle." = "打開「輔助功能」設定，在列表中找到「Input Source Pro」，並開啟開關。";
-"Input Monitoring" = "輸入監控";
-"Open Input Monitoring Settings" = "打開「輸入監控」設定";
-"Open Input Monitoring Settings, click the \"+\" button and add \"Input Source Pro\" to the list." = "打開「輸入監控」設定，點擊「+」按鈕並將「Input Source Pro」加入列表。";
-"Disabled until permissions are granted" = "權限授予前將被停用";
-"Conflicts with the %@ shortcut" = "與%@快捷鍵設定衝突";
 
 "Settings Backup" = "設定備份";
 "Export Settings" = "匯出設定";
 "Import Settings" = "匯入設定";
-"Scriptable Import Entry" = "從命令列還原";
-"Scriptable Import Title" = "用一條命令匯入設定";
-"Scriptable Import Summary" = "在新 Mac 上還原 Input Source Pro。";
-"Scriptable Import Silent" = "隱藏成功提示";
-"Done" = "完成";
 "Settings Exported" = "設定已匯出";
 "Settings Exported Message" = "設定備份已成功匯出。";
 "Settings Imported" = "設定已匯入";
@@ -246,15 +87,8 @@
 "Import Settings Failed" = "匯入設定失敗";
 "No valid file path was provided. Use an absolute path, e.g. inputsourcepro://import?path=/path/to/settings.json" = "未提供有效的檔案路徑。請使用絕對路徑，例如：inputsourcepro://import?path=/path/to/settings.json";
 "Replace Current Settings?" = "取代目前設定？";
-"Import Settings Confirmation Message" = "匯入此檔案將取代目前支援的設定、規則、顏色配置、快捷鍵群組和已記錄的快捷鍵。";
+"Import Settings Confirmation Message" = "匯入此檔案將取代目前的自動切換設定及 App 和網頁規則。";
 "Unsupported settings backup version %@" = "不支援的設定備份版本 %@。";
 "Unable to save imported settings." = "無法儲存匯入的設定。";
 
-// Caps Lock
-"Caps Lock" = "大寫鎖定";
-"Display When Caps Lock Changes" = "大寫鎖定狀態變更時顯示";
-"Display the input source when Caps Lock changes, with a symbol while it is on." = "大寫鎖定狀態變更時顯示輸入法，開啟時附帶大寫鎖定圖示。";
-"Caps Lock On" = "大寫鎖定已開啟";
-
-"Receive beta updates" = "接收測試版更新";
-"Stable updates resume when a newer stable build is available." = "當有更新的穩定版組建可用時，將恢復穩定版更新。";
+"Personal · Based on Beta 1175" = "個人版 · 基於 Beta 1175";

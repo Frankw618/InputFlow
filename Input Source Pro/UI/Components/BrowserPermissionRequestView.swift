@@ -1,4 +1,3 @@
-import Combine
 import SwiftUI
 
 struct BrowserPermissionRequestView: View {
@@ -10,15 +9,6 @@ struct BrowserPermissionRequestView: View {
     @State var isDisableTips: Bool = true
 
     var onSuccess: () -> Void
-
-    let timer = Timer
-        .interval(seconds: 1)
-        .mapToVoid()
-        .ignoreFailure()
-        .eraseToAnyPublisher()
-
-    let fakeTimer = Empty(outputType: Void.self, failureType: Never.self)
-        .eraseToAnyPublisher()
 
     var body: some View {
         VStack {
@@ -89,11 +79,8 @@ struct BrowserPermissionRequestView: View {
         NSWorkspace.shared.openAccessibilityPreferences()
     }
 
-    func openAutomationPreferences() {
-        NSWorkspace.shared.openAutomationPreferences()
-    }
-
     func onAuthorizeSuccess() {
+        guard permissionsVM.isAccessibilityEnabled else { return }
         onSuccess()
         close()
     }

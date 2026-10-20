@@ -4,7 +4,7 @@ struct EnhancedModeToggle: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var permissionsVM: PermissionsVM
 
-    @State var isShowAccessibilityRequest = false
+    @State private var isShowAccessibilityRequest = false
 
     var body: some View {
         let isDetectSpotlightLikeAppBinding = Binding(
@@ -13,10 +13,8 @@ struct EnhancedModeToggle: View {
         )
 
         HStack(alignment: .firstTextBaseline) {
-            Toggle("", isOn: isDetectSpotlightLikeAppBinding)
-                .sheet(isPresented: $isShowAccessibilityRequest) {
-                    AccessibilityPermissionRequestView(isPresented: $isShowAccessibilityRequest)
-                }
+            Toggle("Enhanced Mode".i18n(), isOn: isDetectSpotlightLikeAppBinding)
+                .labelsHidden()
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Enhanced Mode".i18n())
@@ -24,11 +22,24 @@ struct EnhancedModeToggle: View {
                 Text(.init("Enhanced Mode Description".i18n()))
                     .font(.system(size: 12))
                     .opacity(0.8)
+
+                if preferencesVM.preferences.isEnhancedModeEnabled && !permissionsVM.isAccessibilityEnabled {
+                    Text("Permission Required".i18n())
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+
+                    Button("Open Accessibility Preferences".i18n()) {
+                        isShowAccessibilityRequest = true
+                    }
+                }
             }
 
             Spacer()
         }
         .padding()
+        .sheet(isPresented: $isShowAccessibilityRequest) {
+            AccessibilityPermissionRequestView(isPresented: $isShowAccessibilityRequest)
+        }
     }
 
     func onNeedDetectSpotlightLikeApp(_ isDetectSpotlightLikeApp: Bool) {

@@ -7,7 +7,7 @@ final class CJKVSourceReconciliationTests: XCTestCase {
     func testTemporarySourceDoesNotReplaceAppCacheBeforeAnotherSwitchCancelsIt() {
         let harness = Harness(cache: ["A": "EN", "B": "FR"])
         harness.observe()
-        harness.actions.send(.switchInputSourceByShortcut("CH"))
+        harness.applyRule("CH")
 
         harness.observe()
         XCTAssertEqual(harness.state.inputSource, "CH")
@@ -24,7 +24,7 @@ final class CJKVSourceReconciliationTests: XCTestCase {
 
     func testAppChangeReadsPendingTargetInsteadOfTemporarySource() {
         let harness = Harness()
-        harness.actions.send(.switchInputSourceByShortcut("CH"))
+        harness.applyRule("CH")
 
         harness.actions.send(.appChanged("B"))
         harness.observe()
@@ -37,7 +37,7 @@ final class CJKVSourceReconciliationTests: XCTestCase {
 
     func testFailedReturnReconcilesAfterWorkaroundFinishes() {
         let harness = Harness()
-        harness.actions.send(.switchInputSourceByShortcut("CH"))
+        harness.applyRule("CH")
         harness.observe()
 
         harness.finishPendingSelection(actual: "EN")
@@ -50,7 +50,7 @@ final class CJKVSourceReconciliationTests: XCTestCase {
 
     func testCancellationReconcilesActualSourceWithoutWaitingForCompletion() {
         let harness = Harness()
-        harness.actions.send(.switchInputSourceByShortcut("CH"))
+        harness.applyRule("CH")
         harness.observe()
 
         harness.cancelPendingSelection()
@@ -62,7 +62,7 @@ final class CJKVSourceReconciliationTests: XCTestCase {
 
     func testDifferentExternalSourceIsObservedDuringWorkaround() {
         let harness = Harness()
-        harness.actions.send(.switchInputSourceByShortcut("CH"))
+        harness.applyRule("CH")
 
         harness.actual = "FR"
         harness.observe()
@@ -77,7 +77,7 @@ final class CJKVSourceReconciliationTests: XCTestCase {
         harness.observe()
         harness.failedSource = "FR"
 
-        harness.actions.send(.switchInputSourceByShortcut("FR"))
+        harness.applyRule("FR")
         harness.observe()
 
         XCTAssertEqual(harness.state.inputSource, "EN")
@@ -132,8 +132,7 @@ final class CJKVSourceReconciliationTests: XCTestCase {
                         select: { source, _ in self.select(source) },
                         cache: { context, source in self.cache[context] = source },
                         noChanges: "noChanges",
-                        system: "system",
-                        shortcut: "shortcut"
+                        system: "system"
                     )
                 },
                 sameContext: ==
@@ -146,6 +145,15 @@ final class CJKVSourceReconciliationTests: XCTestCase {
             )
             .sink { [weak self] in self?.actions.send(.inputSourceChanged($0)) }
             actions.send(.start)
+        }
+
+        func applyRule(_ source: String) {
+            guard let context = state.appKind else {
+                XCTFail("Expected an active app context")
+                return
+            }
+            cache[context] = source
+            actions.send(.appChanged(context))
         }
 
         func observe() {

@@ -67,36 +67,6 @@ extension PreferencesVM {
         }
     }
 
-    func setHideIndicator(_ appCustomization: AppRule?, _ hideIndicator: Bool) {
-        guard let appCustomization = appCustomization else { return }
-
-        if saveContext({
-            appCustomization.hideIndicator = hideIndicator
-        }) {
-            notifyRuntimeRulesChanged()
-        }
-    }
-
-    func setForceEnglishPunctuation(_ appCustomization: AppRule?, _ forceEnglishPunctuation: Bool) {
-        guard let appCustomization = appCustomization else { return }
-
-        if saveContext({
-            appCustomization.forceEnglishPunctuation = forceEnglishPunctuation
-        }) {
-            notifyRuntimeRulesChanged()
-        }
-    }
-
-    func setFunctionKeyMode(_ appCustomization: AppRule?, _ mode: FKeyMode?) {
-        guard let appCustomization = appCustomization else { return }
-
-        if saveContext({
-            appCustomization.functionKeyMode = mode
-        }) {
-            notifyRuntimeRulesChanged()
-        }
-    }
-
     func getAppCustomization(app: NSRunningApplication) -> AppRule? {
         return getAppCustomization(bundleId: app.bundleId())
     }

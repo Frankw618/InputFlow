@@ -1,51 +1,28 @@
 "Input Source Pro" = "Input Source Pro";
 "Preferences" = "設定";
-"Changelog" = "変更ログ";
-"Check for Updates" = "アップデートを確認";
-"Buy me a bubble tea" = "Buy Me a Bubble Tea";
-"Join Our Community" = "私たちのコミュニティに参加";
 "Quit" = "終了";
 "Default Keyboard for %@" = "%@のデフォルトキーボード";
 "Current App" = "現在のアプリ";
 "Default Keyboard Tooltip" = "空白のまま (デフォルト) にしておくと、Input Source Pro はキーボードを切り替えません";
 "Default" = "デフォルト";
 
-"Promotion" = "Input Source Pro は完全無料です — 広告なし、アプリ内課金なし、そして完全オープンソースです。アプリを気に入っていただけたら、将来の開発を支援する方法をご紹介します ;)";
-"Star on GitHub" = "GitHub でスターを付ける";
-"Sponsor" = "スポンサーになる";
-"Share with friends" = "友達と共有する";
-"Also by Runju" = "Runjuの他のアプリ";
-"An AI-powered grammar checker that runs 100% locally" = "AI搭載の文法チェッカーで、100%ローカルで動作します";
-
 "General" = "一般";
 "Rules" = "ルール";
 "App Rules" = "アプリルール";
 "Browser Rules" = "ブラウザルール";
-"Hot Keys" = "ホットキー";
 "Others" = "その他";
 "About" = "約";
 
 "System" = "システム";
 "Launch at Login" = "ログイン時に起動";
-"Display Icon in Menu Bar" = "メニューバーにアイコンを表示";
 "Enhanced Mode" = "拡張モード";
-"Enhanced Mode Description" = "拡張モードを有効にすると、より正確なプロンプトの位置やSpotlightのようなアプリでのサポートが向上します";
+"Enhanced Mode Description" = "アクセシビリティ権限を使用して Web サイトを検出し、Spotlight などのアプリに対応します。";
 "Enhanced Mode Permission Description" = "Input Source Proは**拡張モード**を有効にするためにアクセシビリティの権限が必要です。";
-"Enhanced Mode Required Tips" = "この機能は「拡張モード」が有効になっている必要があります。";
 "Open Accessibility Preferences" = "アクセシビリティ設定を開く";
 
 "For All Apps and Websites" = "全アプリ・ウェブサイトに";
 "When Switching Back to the App or Website" = "アプリケーションまたはウェブサイトに戻るとき";
 
-"Tooltip" = "ツールチップ";
-"Indicator Triggers" = "ツールチップトリガールール";
-"isActiveWhenFocusedElementChanges" = "フォーカスが変わった際に表示";
-"isActiveWhenSwitchApp" = "アプリ切り替え時に表示";
-"isActiveWhenSwitchInputSource" = "キーボード切り替え時に表示";
-"isActiveWhenLongpressLeftMouse" = "左マウスを長押し時に表示";
-"isHideWhenSwitchAppWithForceKeyboard" = "デフォルトキーボードルールが適用された場合に非表示にする";
-
-"Advanced" = "詳細設定";
 "Troubleshooting" = "トラブルシューティング";
 "Enhanced Mode Required" = "エンハンスモードが必要です";
 "Enabled CJKV Fix" = "入力ソースの切り替え問題を修正";
@@ -59,86 +36,13 @@
 "CJKV Fix Shortcut Method Failed Desc" = "ショートカットのシミュレーション方式を使用するには、システムの「前の入力ソースを選択」ショートカットを有効にする必要があります。";
 "Open Keyboard Settings" = "キーボード設定を開く";
 
-"Customize Keyboard" = "カスタマイズ";
-"Keyboard Indicator Style" = "ツールチップ";
-"Always-On Indicator Style" = "常時表示インジケーター";
-"Reset" = "リセット";
-
-"tryToDisplayIndicatorNearCursor" = "利用可能な場合、通常のインジケーターを入力カーソルの近くに表示";
-"isEnableAlwaysOnIndicator" = "入力カーソルの近くに常時表示インジケーターを表示";
-"alwaysOnIndicatorTips" = "常時表示インジケーターは、通常のインジケーターの位置や表示条件に関係なく入力カーソルに追従します。拡張モードが必要です。";
-"isAlwaysDisplayIndicatorNearMouse" = "マウスカーソルの近くに常にインジケーターを表示";
-"alwaysDisplayIndicatorNearMouseTips" = "インジケーターは非表示にならず、マウスカーソルに追従します。「入力カーソルの近くに常時表示インジケーターを表示」が有効な場合、テキストフィールドにフォーカスがある間は入力カーソルの横に留まり、それ以外ではマウスに追従します。";
-"Customize Styles" = "スタイルのカスタマイズ";
-
-"Show" = "表示";
-"Keyboard Label" = "キーボードラベル";
-
-"Position" = "位置";
-"Follow Mouse" = "マウスに追従";
-"Relative to App" = "アプリに対して相対";
-"Relative to Screen" = "画面に対して相対";
-"Spacing" = "間隔";
-"Nope" = "なし";
-"XS" = "XS";
-"S" = "S";
-"M" = "M";
-"L" = "L";
-"XL" = "XL";
-"Alignment" = "配置";
-"Top-Left Corner" = "左上隅";
-"Top-Center" = "上中央";
-"Top-Right Corner" = "右上隅";
-"Center-Left" = "中央左";
-"Center" = "中央";
-"Center-Right" = "中央右";
-"Bottom-Left Corner" = "左下隅";
-"Bottom-Center" = "下中央";
-"Bottom-Right Corner" = "右下隅";
-
-"Appearance" = "外観";
-"Indicator Info" = "インジケーター情報";
-"Icon and Title" = "アイコンとタイトル";
-"Icon" = "アイコン";
-"Title" = "タイトル";
-"Indicator Size" = "インジケーターサイズ";
-"Small" = "小";
-"Medium" = "中";
-"Large" = "大";
-"Color Scheme" = "カラースキーム";
-"In Dark Mode" = "ダークモードで";
-"In Light Mode" = "ライトモードで";
-"Sync with OS" = "OSと同期";
-
-"Color" = "色";
-"Background" = "背景";
-"Reset Colors" = "色をリセット";
-
 "%@ App(s) Selected" = "%@個のアプリが選択されました";
 "System-Wide" = "システム全体";
 "Default Keyboard" = "デフォルトキーボード";
-"Default Function Keys" = "デフォルトのファンクションキー";
-"Function Keys" = "ファンクションキー";
-"Media Keys" = "メディアキー";
 "Keyboard Restore Strategy" = "キーボード復元戦略";
 "Restore Previously Used Keyboard" = "以前使用していたキーボードを復元";
 "Use Default Keyboard Instead" = "代わりにデフォルトキーボードを使用";
 "Restore Previously Used One" = "以前使用したものを復元";
-"Indicator" = "ツールチップ";
-"Hide Indicator" = "ツールチップを隠す";
-"Punctuation" = "句読点";
-"ASCII Punctuation" = "ASCII 句読点";
-"Force English Punctuation" = "英語句読点を強制使用";
-"Use Function Keys" = "ファンクションキーを使用 (F1、F2 など)";
-"Use Media Keys" = "メディアキーを使用 (明るさ、音量など)";
-"Use Global Setting" = "グローバル設定を使用";
-"Function Keys Description" = "F1、F2 などをメディアキーではなく標準のファンクションキーとして使用します";
-"Toggle Function Keys" = "ファンクションキーを切り替え";
-"Toggle Function Keys Description" = "ショートカットで標準のファンクションキー (F1、F2…) とメディアキー (明るさ、音量…) を切り替えます。";
-"Input Sources" = "入力ソース";
-"Input Monitoring Required" = "入力監視権限が必要";
-"This feature requires input monitoring permission to work" = "この機能を使うには入力監視権限が必要です";
-"Open Permission Settings" = "権限設定を開く";
 "Add Running Apps" = "実行中のアプリを追加";
 "(unknown)" = "（不明）";
 
@@ -154,7 +58,6 @@
 "Restore Strategy" = "復元戦略";
 "Keyboard" = "キーボード";
 "Cancel" = "キャンセル";
-"Add" = "追加";
 "Save" = "保存";
 "Close" = "閉じる";
 
@@ -165,77 +68,14 @@
 "Default Keyboard for Address Bar" = "アドレスバー用のデフォルトキーボード";
 
 "Version" = "バージョン";
-"Check Updates" = "アップデートを確認";
-"Automatically Check for Updates" = "自動的にアップデートを確認";
 
-"Support" = "サポート";
-"Website" = "ウェブサイト";
-"Email" = "メール";
 "Copy" = "コピー";
-"Twitter" = "ツイッター";
-
-"Privacy" = "プライバシー";
-"Privacy Content" = "個人情報を含まない、起動時およびクラッシュ時のデータのみを収集します。";
-
-"Find Us" = "私たちを見つける";
-"Right click each section to copy link" = "各セクションを右クリックしてリンクをコピー";
-
-"Send Feedback" = "フィードバックを送信";
-"FeedbackTips" = "Input Source Proをより良いものにする方法についてお聞かせいただけると嬉しいです。フォームに記入していただければ、こちらからご連絡いたします🥰。";
-"FeedbackMessageTitle" = "メッセージ";
-"FeedbackMessagePlaceholder" = "バグが見つかったり、ぜひ実現してほしい機能があったりしますか？";
-"FeedbackEmailTitle" = "メール（任意）";
-"FeedbackSuccessTips" = "ご意見をお寄せいただき、ありがとうございます！❤️";
 
 "Delete" = "削除";
-"Select Input Sources" = "入力ソースを選択";
-"Add Switch Group" = "スイッチグループを追加";
-"Add a switch group to allow switching between multiple input sources using the same hotkey. Select at least two input sources." = "同じホットキーを使用して複数の入力ソースを切り替えられるように、スイッチグループを追加します。少なくとも2つの入力ソースを選択してください。";
-
-"System Reboot Required" = "Mac を再起動すると変更が適用されます";
-"Cursor Lag Fix" = "入力／カーソル遅延を修正";
-"Cursor Lag Fix Description" = "macOS 14 Sonoma では、挿入ポイントの下に小さなツールチップ（例：Caps Lock、入力ソースの変更など）を表示する実験的なテキストカーソルが導入されています。一部の Mac では、この機能により CursorUIViewService プロセスがフリーズし、入力やカーソルの遅延が発生することがあります。問題が発生した場合は、このオプションをオンにして実験的なカーソルを無効にし、従来の I-beam カーソルに戻してください。";
-
-"Shortcut Mode" = "ショートカットモード";
-"Shortcut Type" = "ショートカットの種類";
-"Shortcut" = "ショートカット";
-"Modifier" = "修飾キー";
-"Choose modifier combination" = "修飾キーの組み合わせを選択";
-"Trigger" = "トリガー";
-"Keyboard Shortcuts" = "キーボードショートカット";
-"Single Modifier" = "単一修飾キー";
-"Modifier Combination" = "修飾キーの組み合わせ";
-"Modifier Trigger" = "修飾キーのトリガー";
-"Press Once" = "1回押す";
-"Press Twice" = "2回押す";
-"None" = "なし";
-"Left Shift" = "左 Shift";
-"Right Shift" = "右 Shift";
-"Left Control" = "左 Control";
-"Right Control" = "右 Control";
-"Left Option" = "左 Option";
-"Right Option" = "右 Option";
-"Left Command" = "左 Command";
-"Right Command" = "右 Command";
-"Single Modifier shortcuts require additional permissions to work reliably." = "単一修飾キーのショートカットを安定して動作させるには追加の権限が必要です。";
-"Modifier shortcuts require additional permissions to work reliably." = "修飾キーのショートカットを安定して動作させるには追加の権限が必要です。";
-"Accessibility" = "アクセシビリティ";
-"Open Accessibility Settings" = "アクセシビリティ設定を開く";
-"Open Accessibility Settings, find \"Input Source Pro\" in the list and enable the toggle." = "アクセシビリティ設定を開き、一覧で「Input Source Pro」を探してトグルを有効にしてください。";
-"Input Monitoring" = "入力監視";
-"Open Input Monitoring Settings" = "入力監視設定を開く";
-"Open Input Monitoring Settings, click the \"+\" button and add \"Input Source Pro\" to the list." = "入力監視設定を開き、「+」ボタンをクリックして一覧に「Input Source Pro」を追加してください。";
-"Disabled until permissions are granted" = "権限が付与されるまで無効";
-"Conflicts with the %@ shortcut" = "%@のショートカット設定と競合しています";
 
 "Settings Backup" = "設定バックアップ";
 "Export Settings" = "設定を書き出す";
 "Import Settings" = "設定を読み込む";
-"Scriptable Import Entry" = "コマンドラインから復元";
-"Scriptable Import Title" = "1 つのコマンドで設定を読み込む";
-"Scriptable Import Summary" = "新しい Mac で Input Source Pro を復元します。";
-"Scriptable Import Silent" = "成功メッセージを表示しない";
-"Done" = "完了";
 "Settings Exported" = "設定を書き出しました";
 "Settings Exported Message" = "設定バックアップを正常に書き出しました。";
 "Settings Imported" = "設定を読み込みました";
@@ -244,15 +84,8 @@
 "Import Settings Failed" = "設定の読み込みに失敗しました";
 "No valid file path was provided. Use an absolute path, e.g. inputsourcepro://import?path=/path/to/settings.json" = "有効なファイルパスが指定されていません。絶対パスを使用してください。例: inputsourcepro://import?path=/path/to/settings.json";
 "Replace Current Settings?" = "現在の設定を置き換えますか？";
-"Import Settings Confirmation Message" = "このファイルを読み込むと、現在サポートされている設定、ルール、カラー設定、ホットキーグループ、記録済みショートカットが置き換えられます。";
+"Import Settings Confirmation Message" = "このファイルを読み込むと、自動切り替え設定とアプリ・Web サイトのルールが置き換わります。";
 "Unsupported settings backup version %@" = "サポートされていない設定バックアップバージョン %@ です。";
 "Unable to save imported settings." = "読み込んだ設定を保存できません。";
 
-// Caps Lock
-"Caps Lock" = "Caps Lock";
-"Display When Caps Lock Changes" = "Caps Lock の切り替え時に表示";
-"Display the input source when Caps Lock changes, with a symbol while it is on." = "Caps Lock の切り替え時に入力ソースを表示し、オンの間はマークを添えます。";
-"Caps Lock On" = "Caps Lock オン";
-
-"Receive beta updates" = "ベータ版のアップデートを受け取る";
-"Stable updates resume when a newer stable build is available." = "より新しい安定版のビルドが公開されると、安定版の更新が再開されます。";
+"Personal · Based on Beta 1175" = "個人用 · Beta 1175 ベース";

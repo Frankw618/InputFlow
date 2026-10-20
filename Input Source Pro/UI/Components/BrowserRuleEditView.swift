@@ -1,14 +1,13 @@
 import SwiftUI
 
 struct BrowserRuleEditView: View {
-    @State var value: String = ""
-    @State var sampleValue: String = ""
-    @State var ruleType = BrowserRuleType.domainSuffix
-    @State var inputSourceItem = PickerItem.empty
-    @State var restoreStrategyItem = PickerItem.empty
-    @State var hideIndicator = false
+    @State private var value: String = ""
+    @State private var sampleValue: String = ""
+    @State private var ruleType = BrowserRuleType.domainSuffix
+    @State private var inputSourceItem = PickerItem.empty
+    @State private var restoreStrategyItem = PickerItem.empty
 
-    @State var isPopover = false
+    @State private var isPopover = false
 
     @State private var width = CGFloat.zero
 
@@ -56,7 +55,7 @@ struct BrowserRuleEditView: View {
                     HStack {
                         Text("Sample URL".i18n() + ":")
                             .alignedView(width: $width, alignment: .trailing)
-                        TextField("https://www.twitter.com/runjuuu", text: $sampleValue)
+                        TextField("https://example.com/page", text: $sampleValue)
                     }
 
                     HStack {
@@ -95,7 +94,7 @@ struct BrowserRuleEditView: View {
                         Text("Domain".i18n() + ":")
                             .alignedView(width: $width, alignment: .trailing)
                         HStack {
-                            TextField("twitter.com", text: $value)
+                            TextField("example.com", text: $value)
                             if let url = sampleURL, !value.isEmpty {
                                 if BrowserRule.validate(type: ruleType, url: url, value: value) {
                                     Image(systemName: "checkmark.circle.fill")
@@ -153,33 +152,6 @@ struct BrowserRuleEditView: View {
                 .padding(.bottom)
             }
 
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Tooltip".i18n().uppercased())
-                    .font(.footnote)
-                    .fontWeight(.medium)
-                    .opacity(0.5)
-
-                VStack {
-                    HStack {
-                        HStack(spacing: 4) {
-                            Image(systemName: "eye.slash.circle.fill")
-                                .foregroundColor(.gray)
-                            Text("Hide Indicator".i18n() + ":")
-                        }
-                        .alignedView(width: $width, alignment: .trailing)
-
-                        Toggle("", isOn: $hideIndicator)
-                            .toggleStyle(.switch)
-
-                        Spacer()
-                    }
-                }
-                .padding()
-                .background(Color.gray.opacity(0.1))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .padding(.bottom)
-            }
-
             HStack {
                 Spacer()
 
@@ -198,7 +170,6 @@ struct BrowserRuleEditView: View {
             value = rule?.value ?? ""
             sampleValue = rule?.sample ?? ""
             ruleType = rule?.type ?? .domainSuffix
-            hideIndicator = rule?.hideIndicator ?? false
 
             if let inputSource = rule?.forcedKeyboard {
                 inputSourceItem = PickerItem(
@@ -246,7 +217,6 @@ struct BrowserRuleEditView: View {
                 value: value,
                 sample: sampleValue,
                 inputSourceId: inputSourceItem.id,
-                hideIndicator: hideIndicator,
                 keyboardRestoreStrategy: keyboardRestoreStrategy
             )
         } else {
@@ -255,7 +225,6 @@ struct BrowserRuleEditView: View {
                 value: value,
                 sample: sampleValue,
                 inputSourceId: inputSourceItem.id,
-                hideIndicator: hideIndicator,
                 keyboardRestoreStrategy: keyboardRestoreStrategy
             )
         }

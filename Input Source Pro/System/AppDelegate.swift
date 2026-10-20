@@ -1,19 +1,40 @@
 import Cocoa
-import Combine
-import SwiftUI
-import Alamofire
 import LaunchAtLogin
 
 class AppDelegate: NSObject, NSApplicationDelegate {
     var navigationVM: NavigationVM!
-    var indicatorVM: IndicatorVM!
+    var inputSourceCoordinator: InputSourceCoordinator!
     var preferencesVM: PreferencesVM!
     var permissionsVM: PermissionsVM!
     var applicationVM: ApplicationVM!
     var inputSourceVM: InputSourceVM!
-    var feedbackVM: FeedbackVM!
-    var indicatorWindowController: IndicatorWindowController!
     var statusItemController: StatusItemController!
+
+    private let isTestHost: Bool
+
+    private var shouldRunApplication: Bool {
+        !isTestHost && !Self.isRunningTests
+    }
+
+    static var isRunningTests: Bool {
+        isTestEnvironment(
+            environment: ProcessInfo.processInfo.environment,
+            hasXCTestRuntime: NSClassFromString("XCTestCase") != nil
+        )
+    }
+
+    static func isTestEnvironment(environment: [String: String], hasXCTestRuntime: Bool) -> Bool {
+        hasXCTestRuntime || [
+            "XCTestConfigurationFilePath",
+            "XCTestBundlePath",
+            "XCTestSessionIdentifier",
+        ].contains { environment[$0] != nil }
+    }
+
+    init(isTestHost: Bool = AppDelegate.isRunningTests) {
+        self.isTestHost = isTestHost
+        super.init()
+    }
 
     /// `false` until the view models are ready in `applicationDidFinishLaunching`.
     /// URLs that arrive before then are queued in `pendingURLs` and drained once.
@@ -50,19 +71,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_: Notification) {
-        feedbackVM = FeedbackVM()
+        // Hosted tests must not open the user's store, switch input sources,
+        // register login items, or display production windows.
+        guard shouldRunApplication else { return }
         navigationVM = NavigationVM()
         permissionsVM = PermissionsVM()
         preferencesVM = PreferencesVM(permissionsVM: permissionsVM)
-        CaretHelperManager.shared.configure(preferences: preferencesVM, permissions: permissionsVM)
         applicationVM = ApplicationVM(preferencesVM: preferencesVM)
         inputSourceVM = InputSourceVM(preferencesVM: preferencesVM)
-        indicatorVM = IndicatorVM(permissionsVM: permissionsVM, preferencesVM: preferencesVM, applicationVM: applicationVM, inputSourceVM: inputSourceVM)
-
-        indicatorWindowController = IndicatorWindowController(
-            permissionsVM: permissionsVM,
+        inputSourceCoordinator = InputSourceCoordinator(
             preferencesVM: preferencesVM,
-            indicatorVM: indicatorVM,
             applicationVM: applicationVM,
             inputSourceVM: inputSourceVM
         )
@@ -72,14 +90,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             permissionsVM: permissionsVM,
             preferencesVM: preferencesVM,
             applicationVM: applicationVM,
-            indicatorVM: indicatorVM,
-            feedbackVM: feedbackVM,
             inputSourceVM: inputSourceVM
         )
         
         LaunchAtLogin.migrateIfNeeded()
         openPreferencesAtFirstLaunch()
-        sendLaunchPing()
         updateInstallVersionInfo()
 
         isReadyForURLs = true
@@ -89,7 +104,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_: Notification) {
-        guard !InputSourceSwitcher.isHandlingTemporaryInputWindowActivation else { return }
+        guard shouldRunApplication, isReadyForURLs,
+              !InputSourceSwitcher.isHandlingTemporaryInputWindowActivation
+        else { return }
 
         // `open <url>` activates the app a beat *before* it delivers the URL
         // (measured: AppKit calls this ~10–200ms ahead of `application(open:)`),
@@ -98,7 +115,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // grace window; a URL action that lands in the meantime records its
         // timestamp and cancels the Preferences open.
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.urlActivationGrace) { [weak self] in
-            guard let self else { return }
+            guard let self, self.shouldRunApplication, self.isReadyForURLs else { return }
             if Self.shouldSuppressPreferences(lastURLActionAt: self.lastURLActionAt, now: Date()) {
                 return
             }
@@ -110,11 +127,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// config import). AppKit calls this on the main thread for both already-running
     /// and freshly-launched instances.
     func application(_: NSApplication, open urls: [URL]) {
+        guard shouldRunApplication else { return }
         urls.forEach(handleIncomingURL)
     }
 
     @MainActor
     func openPreferencesAtFirstLaunch() {
+        guard shouldRunApplication, preferencesVM != nil, statusItemController != nil else { return }
         if preferencesVM.preferences.prevInstalledBuildVersion != preferencesVM.preferences.buildVersion {
             statusItemController.openPreferences()
         }
@@ -122,37 +141,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @MainActor
     func updateInstallVersionInfo() {
+        guard shouldRunApplication, preferencesVM != nil else { return }
         preferencesVM.preferences.prevInstalledBuildVersion = preferencesVM.preferences.buildVersion
-    }
-    
-    @MainActor
-    func sendLaunchPing() {
-        let url = "https://inputsource.pro/api/launch"
-        let launchData: [String: String] = [
-            "prevInstalledBuildVersion": "\(preferencesVM.preferences.prevInstalledBuildVersion)",
-            "shortVersion": Bundle.main.shortVersion,
-            "buildVersion": "\(Bundle.main.buildVersion)",
-            "osVersion": ProcessInfo.processInfo.operatingSystemVersionString
-        ]
-        
-        AF.request(
-            url,
-            method: .post,
-            parameters: launchData,
-            encoding: JSONEncoding.default
-        )
-        .response { response in
-            switch response.result {
-            case .success:
-                print("Launch ping sent successfully.")
-            case let .failure(error):
-                print("Failed to send launch ping:", error)
-            }
-        }
     }
 
     @MainActor
     private func handleIncomingURL(_ url: URL) {
+        guard shouldRunApplication else { return }
         let action = AppURLAction(url: url)
         guard action != .unsupported else { return }
 
@@ -192,7 +187,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let backup = try preferencesVM.readSettingsBackup(from: fileURL)
             backUpCurrentSettings()
             try preferencesVM.importSettingsBackup(backup)
-            indicatorVM.refreshShortcut()
             guard !silent else { return }
             presentResultAlert(
                 title: "Settings Imported".i18n(),

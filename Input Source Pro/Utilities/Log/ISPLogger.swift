@@ -23,15 +23,15 @@ class ISPLogger {
     }
 }
 
-/// Geometry and event diagnostics only: never pass editor text, URLs or AX values.
+/// Input-source event diagnostics only: never pass editor text, URLs or AX values.
 /// File work stays off the UI thread; keep the current and previous 5 MiB segments.
-enum IndicatorDiagnostics {
+enum InputSourceDiagnostics {
     static let isEnabled: Bool = {
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return false }
-        if let value = ProcessInfo.processInfo.environment["ISP_INDICATOR_DIAGNOSTICS"] {
+        if let value = ProcessInfo.processInfo.environment["ISP_INPUT_SOURCE_DIAGNOSTICS"] {
             return value == "1"
         }
-        if let value = UserDefaults.standard.object(forKey: "IndicatorDiagnosticsEnabled") as? Bool {
+        if let value = UserDefaults.standard.object(forKey: "InputSourceDiagnosticsEnabled") as? Bool {
             return value
         }
         #if DEBUG
@@ -52,7 +52,7 @@ enum IndicatorDiagnostics {
     }
 
     private final class Writer: @unchecked Sendable {
-        private let queue = DispatchQueue(label: "dev.inputsourcepro.indicator-diagnostics", qos: .utility)
+        private let queue = DispatchQueue(label: "dev.inputsourcepro.input-source-diagnostics", qos: .utility)
         private var handle: FileHandle?
         private var byteCount: UInt64 = 0
         private var failed = false
@@ -69,26 +69,26 @@ enum IndicatorDiagnostics {
                     if byteCount >= limit {
                         try handle?.close()
                         handle = nil
-                        let previous = directory.appendingPathComponent("indicator-previous.log")
+                        let previous = directory.appendingPathComponent("input-source-previous.log")
                         if FileManager.default.fileExists(atPath: previous.path) {
                             try FileManager.default.removeItem(at: previous)
                         }
                         try FileManager.default.moveItem(
-                            at: directory.appendingPathComponent("indicator.log"), to: previous
+                            at: directory.appendingPathComponent("input-source.log"), to: previous
                         )
                         try open()
                     }
                     try write(line + "\n")
                 } catch {
                     failed = true
-                    NSLog("Indicator diagnostics could not write log: %@", error.localizedDescription)
+                    NSLog("Input-source diagnostics could not write log: %@", error.localizedDescription)
                 }
             }
         }
 
         private func open() throws {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let url = directory.appendingPathComponent("indicator.log")
+            let url = directory.appendingPathComponent("input-source.log")
             if !FileManager.default.fileExists(atPath: url.path) {
                 guard FileManager.default.createFile(atPath: url.path, contents: nil,
                                                      attributes: [.posixPermissions: 0o600]) else {

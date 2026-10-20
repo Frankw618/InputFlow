@@ -80,26 +80,6 @@ enum InputSourceSwitcher {
         return application.bundleIdentifier == Bundle.main.bundleIdentifier
     }
 
-    /// End time for the synthetic event suppression window.
-    /// ShortcutTriggerManager checks this to ignore flagsChanged events generated
-    /// by synthetic keyboard events during CJKV input source fix.
-    static var syntheticEventEndTime: TimeInterval = 0
-
-    static var isSuppressingSyntheticEvents: Bool {
-        ProcessInfo.processInfo.systemUptime < syntheticEventEndTime
-    }
-
-    static func isSyntheticEvent(_ event: CGEvent?) -> Bool {
-        guard let event else { return false }
-
-        if event.getIntegerValueField(.eventSourceUserData) == syntheticEventUserData {
-            return true
-        }
-
-        let eventPID = event.getIntegerValueField(.eventSourceUnixProcessID)
-        return isSuppressingSyntheticEvents && eventPID == Int64(ProcessInfo.processInfo.processIdentifier)
-    }
-
     static func discoverInputSources() -> [Descriptor] {
         return inputSourceList().map { source in
             Descriptor(
@@ -195,7 +175,7 @@ enum InputSourceSwitcher {
         tisTarget: TISInputSource,
         cJKVFixStrategy: CJKVFixStrategy?
     ) {
-        IndicatorDiagnostics.record("switch.target source=\(target.sourceID) mode=\(target.inputModeID ?? "nil") strategy=\(String(describing: cJKVFixStrategy))")
+        InputSourceDiagnostics.record("switch.target source=\(target.sourceID) mode=\(target.inputModeID ?? "nil") strategy=\(String(describing: cJKVFixStrategy))")
         guard target.isCJKV,
               let cJKVFixStrategy
         else {
@@ -239,10 +219,6 @@ enum InputSourceSwitcher {
             return
         }
 
-        // Suppress modifier event processing in ShortcutTriggerManager for the duration
-        // of the CJKV fix sequence (~300ms) to prevent synthetic keyboard events from
-        // corrupting modifier tracking state and blocking subsequent shortcut triggers.
-        syntheticEventEndTime = ProcessInfo.processInfo.systemUptime + 0.35
         logger.debug { "Applying CJKV fix using previous input source shortcut" }
         // The non-CJKV bounce is an implementation detail, not the user's choice
         // to remember for the active app while the shortcut finishes.
@@ -266,7 +242,7 @@ enum InputSourceSwitcher {
     @discardableResult
     private static func selectInputSource(_ source: TISInputSource, reason: String) -> OSStatus {
         let status = TISSelectInputSource(source)
-        IndicatorDiagnostics.record("switch.TISSelect source=\(source.id) reason=\(reason) status=\(status)")
+        InputSourceDiagnostics.record("switch.TISSelect source=\(source.id) reason=\(reason) status=\(status)")
         if status != noErr {
             logger.debug { "TISSelectInputSource failed (\(reason)) with status \(status)" }
         }
@@ -319,7 +295,6 @@ enum InputSourceSwitcher {
 
     private static func cancelPendingWorkItems() {
         temporarySelection.cancel()
-        syntheticEventEndTime = 0
         closeTemporaryInputWindow(restorePreviousApplication: true)
         guard !pendingWorkItems.isEmpty else { return }
         pendingWorkItems.forEach { $0.cancel() }
@@ -385,7 +360,7 @@ enum InputSourceSwitcher {
         temporaryInputWindow = window
         suppressTemporaryInputWindowActivation()
         isShowingTemporaryInputWindow = true
-        IndicatorDiagnostics.record("switch.temporaryWindow show previousPID=\(temporaryInputWindowPreviousApplication?.processIdentifier ?? 0) frame=\(window.frame)")
+        InputSourceDiagnostics.record("switch.temporaryWindow show previousPID=\(temporaryInputWindowPreviousApplication?.processIdentifier ?? 0) frame=\(window.frame)")
 
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -403,7 +378,7 @@ enum InputSourceSwitcher {
             return
         }
 
-        IndicatorDiagnostics.record("switch.temporaryWindow close restore=\(restorePreviousApplication) previousPID=\(temporaryInputWindowPreviousApplication?.processIdentifier ?? 0)")
+        InputSourceDiagnostics.record("switch.temporaryWindow close restore=\(restorePreviousApplication) previousPID=\(temporaryInputWindowPreviousApplication?.processIdentifier ?? 0)")
         temporaryInputWindow = nil
         window.orderOut(nil)
         window.close()

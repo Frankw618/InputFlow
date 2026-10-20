@@ -118,7 +118,6 @@ extension ApplicationVM {
         $appKind
             .compactMap { $0 }
             .filter { [weak self] _ in self?.preferencesVM.preferences.isEnhancedModeEnabled == true }
-            .filter { [weak self] in self?.preferencesVM.isHideIndicator($0) != true }
             .sink { $0.getApp().activateAccessibilities() }
             .store(in: cancelBag)
     }

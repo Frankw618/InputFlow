@@ -6,7 +6,10 @@ extension Bundle {
     }
 
     var displayVersion: String {
-        isBetaBuild ? "Beta" : shortVersion
+        if infoDictionary?["ISPReleaseChannel"] as? String == "personal" {
+            return "Personal"
+        }
+        return isBetaBuild ? "Beta" : shortVersion
     }
 
     var shortVersion: String {

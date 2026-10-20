@@ -14,7 +14,6 @@ enum SourceReconciliationCore {
     enum Action<Context, Source> {
         case start
         case appChanged(Context)
-        case switchInputSourceByShortcut(Source)
         case inputSourceChanged(Source)
     }
 
@@ -130,7 +129,6 @@ enum SourceReconciliationCore {
         let cache: (Context, Source) -> Void
         let noChanges: Reason
         let system: Reason
-        let shortcut: Reason
     }
 
     /// Precisely mirrors R3 equality: source identity always matters, even at nil context.
@@ -147,7 +145,7 @@ enum SourceReconciliationCore {
         }
     }
 
-    /// R3's *single* reducer. No test-side copy of app/shortcut/poll branches.
+    /// The single reducer shared by runtime switching and its tests.
     /// Effects deliberately retain R3 order: optional select, cache, output.
     static func reduce<Context, Source: Equatable, Reason>(
         _ state: Snapshot<Context, Source, Reason>,
@@ -177,9 +175,6 @@ enum SourceReconciliationCore {
         case let .inputSourceChanged(source):
             guard source != state.inputSource else { return state }
             return update(state.appKind, source, deps.system)
-        case let .switchInputSourceByShortcut(source):
-            deps.select(source, state.appKind)
-            return update(state.appKind, source, deps.shortcut)
         }
     }
 

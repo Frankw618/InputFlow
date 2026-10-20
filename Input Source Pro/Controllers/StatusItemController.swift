@@ -1,5 +1,4 @@
 import Cocoa
-import Combine
 
 @MainActor
 class StatusItemController {
@@ -7,11 +6,7 @@ class StatusItemController {
     let permissionsVM: PermissionsVM
     let preferencesVM: PreferencesVM
     let applicationVM: ApplicationVM
-    let indicatorVM: IndicatorVM
-    let feedbackVM: FeedbackVM
     let inputSourceVM: InputSourceVM
-
-    let cancelBag = CancelBag()
 
     var statusItem: NSStatusItem?
     var hasPreferencesShown = false
@@ -107,24 +102,6 @@ class StatusItemController {
         )
     }
 
-    var changelogMenu: NSMenuItem? {
-        NSMenuItem(
-            title: "Changelog".i18n(),
-            target: self,
-            action: #selector(openChangelog),
-            keyEquivalent: ""
-        )
-    }
-
-    var checkUpdatesMenu: NSMenuItem? {
-        NSMenuItem(
-            title: "Check for Updates".i18n() + "...",
-            target: self,
-            action: #selector(checkForUpdates),
-            keyEquivalent: ""
-        )
-    }
-
     var menu: NSMenu {
         let menu = NSMenu()
 
@@ -132,8 +109,6 @@ class StatusItemController {
             NSMenuItem(title: "Input Source Pro".i18n(), action: nil, keyEquivalent: ""),
             addBrowserRuleMenu ?? addRuleMenu,
             NSMenuItem.separator(),
-            changelogMenu,
-            checkUpdatesMenu,
             settingsMenu,
             NSMenuItem.separator(),
             NSMenuItem(
@@ -152,10 +127,7 @@ class StatusItemController {
     lazy var preferencesWindowController = PreferencesWindowController(
         navigationVM: self.navigationVM,
         permissionsVM: self.permissionsVM,
-        preferencesVM: self.preferencesVM,
-        indicatorVM: self.indicatorVM,
-        feedbackVM: self.feedbackVM,
-        inputSourceVM: self.inputSourceVM
+        preferencesVM: self.preferencesVM
     )
 
     init(
@@ -163,45 +135,20 @@ class StatusItemController {
         permissionsVM: PermissionsVM,
         preferencesVM: PreferencesVM,
         applicationVM: ApplicationVM,
-        indicatorVM: IndicatorVM,
-        feedbackVM: FeedbackVM,
         inputSourceVM: InputSourceVM
     ) {
         self.navigationVM = navigationVM
         self.permissionsVM = permissionsVM
         self.preferencesVM = preferencesVM
         self.applicationVM = applicationVM
-        self.indicatorVM = indicatorVM
-        self.feedbackVM = feedbackVM
         self.inputSourceVM = inputSourceVM
 
-        preferencesVM.$preferences
-            .map(\.isShowIconInMenuBar)
-            .removeDuplicates()
-            .map { isShow -> AnyPublisher<Void, Never> in
-                if isShow {
-                    return AnyPublisher.create { [unowned self] _ in
-                        statusItem = NSStatusBar.system.statusItem(
-                            withLength: NSStatusItem.squareLength
-                        )
-
-                        statusItem?.button?.image = NSImage(named: "MenuBarIcon")
-                        statusItem?.button?.image?.size = NSSize(width: 16, height: 16)
-                        statusItem?.button?.image?.isTemplate = true
-                        statusItem?.button?.target = self
-                        statusItem?.button?.action = #selector(self.displayMenu)
-
-                        return AnyCancellable { [unowned self] in
-                            self.statusItem = nil
-                        }
-                    }
-                } else {
-                    return Empty<Void, Never>().eraseToAnyPublisher()
-                }
-            }
-            .switchToLatest()
-            .sink {}
-            .store(in: cancelBag)
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem?.button?.image = NSImage(named: "MenuBarIcon")
+        statusItem?.button?.image?.size = NSSize(width: 16, height: 16)
+        statusItem?.button?.image?.isTemplate = true
+        statusItem?.button?.target = self
+        statusItem?.button?.action = #selector(displayMenu)
     }
 
     @objc func displayMenu() {
@@ -227,21 +174,5 @@ class StatusItemController {
                 window.makeKeyAndOrderFront(nil)
             }
         }
-    }
-
-    @objc func openChangelog() {
-        if let url = URL(string: "https://inputsource.pro/changelog") {
-            NSWorkspace.shared.open(url)
-        }
-    }
-
-    @objc func checkForUpdates() {
-        preferencesVM.checkUpdates()
-    }
-
-    @objc func openFeedback() {
-        feedbackVM.show()
-        navigationVM.selection = .troubleshooting
-        openPreferences()
     }
 }

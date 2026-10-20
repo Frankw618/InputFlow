@@ -33,22 +33,10 @@
 	<string>public.app-category.productivity</string>
 	<key>LSUIElement</key>
 	<true/>
-	<key>NSAppleEventsUsageDescription</key>
-	<string>Input Source Pro needs to monitor keyboard input to automatically switch between English and Chinese punctuation marks based on your app-specific rules.</string>
-	<key>NSAppleScriptEnabled</key>
-	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string></string>
-	<key>NSAppleEventsUsageDescription</key>
-	<string>Input Source Pro needs to monitor keyboard input to automatically switch between English and Chinese punctuation marks based on your app-specific rules.</string>
-	<key>SUEnableAutomaticChecks</key>
-	<true/>
+	<string>Copyright © Runju Huang and Input Source Pro contributors. GPL-3.0.</string>
 	<key>ISPReleaseChannel</key>
-	<string>$(RELEASE_CHANNEL)</string>
-	<key>SUFeedURL</key>
-	<string>https://inputsource.pro/stable/appcast.xml</string>
-	<key>SUPublicEDKey</key>
-	<string>oVx6o5OjVhhAmgHLxajfyBWZL+aU0C27ncWAaDl1nXI=</string>
+	<string>personal</string>
 	<key>UIDesignRequiresCompatibility</key>
 	<true/>
 </dict>

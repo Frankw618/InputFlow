@@ -57,16 +57,6 @@ private struct ApplicationPickerRow: View {
 
             Spacer()
 
-            if app.hideIndicator {
-                RuleSettingIcon(systemName: "eye.slash.circle.fill", color: .gray)
-                    .opacity(0.7)
-            }
-
-            if app.forceEnglishPunctuation {
-                RuleSettingIcon(text: "Aa", color: .orange)
-                    .opacity(0.7)
-            }
-
             if preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: app.bundleId) {
                 RuleSettingIcon(
                     systemName: "exclamationmark.triangle.fill",
@@ -84,12 +74,6 @@ private struct ApplicationPickerRow: View {
                     RuleSettingIcon(systemName: "arrow.uturn.left.circle.fill", color: isSelected ? .primary : .blue)
                         .opacity(isSelected ? 0.7 : 1.0)
                 }
-            }
-
-            if let functionKeyMode = app.functionKeyMode {
-                let systemName = functionKeyMode == .functionKeys ? "keyboard" : "sun.max"
-                RuleSettingIcon(systemName: systemName)
-                    .opacity(0.7)
             }
 
             if let icon = app.forcedKeyboard?.icon {

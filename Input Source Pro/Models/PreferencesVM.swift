@@ -1,10 +1,8 @@
 import AppKit
 import AXSwift
 import Combine
-import CombineExt
+import CoreData
 import LaunchAtLogin
-import Sparkle
-import SwiftUI
 
 @MainActor
 final class RuntimeRuleChangeNotifier: ObservableObject {
@@ -27,18 +25,7 @@ final class PreferencesVM: ObservableObject {
     @Published
     var preferences = Preferences()
 
-    @Published
-    var keyboardConfigs: [KeyboardConfig] = []
-
     var permissionsVM: PermissionsVM
-
-    private let updateChannel = UpdateChannelSettings()
-
-    @Published var receivesBetaUpdates = false {
-        didSet { updateChannel.receivesBetaUpdates = receivesBetaUpdates }
-    }
-
-    var updaterController: SPUStandardUpdaterController?
 
     var cancelBag = CancelBag()
 
@@ -51,34 +38,17 @@ final class PreferencesVM: ObservableObject {
     }
 
     let container: NSPersistentContainer
-    let mainStorage: MainStorage
 
     let versionStr = Bundle.main.displayVersion
 
     let buildStr = "\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "unknown")"
 
-    @Published
-    var automaticallyChecksForUpdates = false
-
-    @Published
-    var canChecksForUpdates = false
-
     init(permissionsVM: PermissionsVM) {
         self.permissionsVM = permissionsVM
         container = NSPersistentContainer(name: "Main")
-        mainStorage = MainStorage(container: container)
-
-        receivesBetaUpdates = updateChannel.receivesBetaUpdates
-        setupAutoUpdate()
-
-        // TODO: - Move to MainStorage
         container.loadPersistentStores { _, error in
             if let error = error {
                 print("Core Data 'Main' failed to load: \(error.localizedDescription)")
-            } else {
-                self.migrateHotKeyGroupsIfNeed()
-                self.migrateKeyboardConfigIdentifiersIfNeed()
-                self.mainStorage.refresh()
             }
         }
 
@@ -95,9 +65,7 @@ final class PreferencesVM: ObservableObject {
         }
 
         cleanRemovedAppCustomizationIfNeed()
-        migratePreferncesIfNeed()
-        migrateShortcutPreferencesIfNeed()
-        watchKeyboardConfigsChange()
+        update { $0.migrateCJKVFixStrategyIfNeed() }
     }
 
     func update(_ change: (inout Preferences) -> Void) {
@@ -156,42 +124,6 @@ enum CJKVFixStrategy: String, CaseIterable, Codable, Equatable, Identifiable {
         case .previousInputSourceShortcut:
             return "CJKV Fix Method Shortcut Simulation Description".i18n()
         }
-    }
-}
-
-extension PreferencesVM {
-    private func watchKeyboardConfigsChange() {
-        mainStorage.keyboardConfigs
-            .assign(to: &$keyboardConfigs)
-    }
-}
-
-extension PreferencesVM {
-    private func setupAutoUpdate() {
-        updaterController = SPUStandardUpdaterController(
-            startingUpdater: true,
-            updaterDelegate: updateChannel,
-            userDriverDelegate: nil
-        )
-
-        updaterController?.updater
-            .publisher(for: \.automaticallyChecksForUpdates)
-            .removeDuplicates()
-            .assign(to: &$automaticallyChecksForUpdates)
-
-        $automaticallyChecksForUpdates
-            .dropFirst()
-            .sink { [weak self] in self?.updaterController?.updater.automaticallyChecksForUpdates = $0 }
-            .store(in: cancelBag)
-
-        updaterController?.updater
-            .publisher(for: \.canCheckForUpdates)
-            .debounce(for: 0.5, scheduler: DispatchQueue.main)
-            .assign(to: &$canChecksForUpdates)
-    }
-
-    func checkUpdates() {
-        updaterController?.updater.checkForUpdates()
     }
 }
 
@@ -267,31 +199,15 @@ extension PreferencesVM {
 }
 
 struct Preferences {
-    enum AppearanceMode: String, CaseIterable, Codable, Equatable {
-        case dark = "Dark"
-        case light = "Light"
-    }
-
     private enum Key {
         static let prevInstalledBuildVersion = "prevInstalledBuildVersion"
-
         static let isLaunchAtLogin = "isLaunchAtLogin"
-        static let isShowIconInMenuBar = "isShowIconInMenuBar"
         static let isEnhancedModeEnabled = "isDetectSpotlightLikeApp"
         static let isCJKVFixEnabled = "isCJKVFixEnabled"
         static let cJKVFixStrategy = "cJKVFixStrategy"
-
-        static let systemWideDefaultKeyboardId = "systemWideDefaultKeyboardId"
-        static let isFunctionKeysEnabled = "isFunctionKeysEnabled"
-
-        static let browserAddressDefaultKeyboardId = "browserAddressDefaultKeyboardId"
-        static let isActiveWhenLongpressLeftMouse = "isActiveWhenLongpressLeftMouse"
-        static let isActiveWhenFocusedElementChanges = "isActiveWhenFocusedElementChanges"
-        static let isActiveWhenSwitchApp = "isActiveWhenSwitchApp"
-        static let isHideWhenSwitchAppWithForceKeyboard = "isHideWhenSwitchAppWithForceKeyboard"
-        static let isActiveWhenSwitchInputSource = "isActiveWhenSwitchInputSource"
-
         static let isRestorePreviouslyUsedInputSource = "isRestorePreviouslyUsedInputSource"
+        static let systemWideDefaultKeyboardId = "systemWideDefaultKeyboardId"
+        static let browserAddressDefaultKeyboardId = "browserAddressDefaultKeyboardId"
 
         static let isEnableURLSwitchForSafari = "isEnableURLSwitchForSafari"
         static let isEnableURLSwitchForSafariTechnologyPreview = "isEnableURLSwitchForSafariTechnologyPreview"
@@ -311,37 +227,6 @@ struct Preferences {
         static let isEnableURLSwitchForZen = "isEnableURLSwitchForZen"
         static let isEnableURLSwitchForDia = "isEnableURLSwitchForDia"
         static let isEnableURLSwitchForHelium = "isEnableURLSwitchForHelium"
-
-        static let shortcutTriggerMode = "shortcutTriggerMode"
-        static let singleModifierTrigger = "singleModifierTrigger"
-        static let shortcutModeInputSourceMapping = "shortcutModeInputSourceMapping"
-        static let shortcutModeGroupMapping = "shortcutModeGroupMapping"
-        static let singleModifierTriggerInputSourceMapping = "singleModifierTriggerInputSourceMapping"
-        static let singleModifierTriggerGroupMapping = "singleModifierTriggerGroupMapping"
-        static let singleModifierInputSourceMapping = "singleModifierInputSourceMapping"
-        static let singleModifierGroupMapping = "singleModifierGroupMapping"
-
-        static let functionKeysToggleShortcutMode = "functionKeysToggleShortcutMode"
-        static let functionKeysToggleSingleModifierTrigger = "functionKeysToggleSingleModifierTrigger"
-        static let functionKeysToggleModifierCombo = "functionKeysToggleModifierCombo"
-
-        static let isAutoAppearanceMode = "isAutoAppearanceMode"
-        static let appearanceMode = "appearanceMode"
-        static let isShowInputSourcesLabel = "isShowInputSourcesLabel"
-        static let indicatorBackground = "indicatorBackground"
-        static let indicatorForgeground = "indicatorForgeground"
-
-        static let tryToDisplayIndicatorNearCursor = "tryToDisplayIndicatorNearCursor"
-        static let isEnableAlwaysOnIndicator = "isEnableAlwaysOnIndicator"
-        static let isAlwaysDisplayIndicatorNearMouse = "isAlwaysDisplayIndicatorNearMouse"
-
-        static let indicatorPosition = "indicatorPosition"
-        static let indicatorPositionAlignment = "indicatorPositionAlignment"
-        static let indicatorPositionSpacing = "indicatorPositionSpacing"
-
-        static let indicatorSize = "indicatorSize"
-        static let isShowCapsLockStatus = "isShowCapsLockStatus"
-        static let indicatorInfo = "indicatorInfo"
     }
 
     init() {}
@@ -349,13 +234,8 @@ struct Preferences {
     @UserDefault(Preferences.Key.prevInstalledBuildVersion)
     var prevInstalledBuildVersion = 0
 
-    // MARK: - General
-
     @UserDefault(Preferences.Key.isLaunchAtLogin)
     var isLaunchAtLogin = LaunchAtLogin.isEnabled
-
-    @UserDefault(Preferences.Key.isShowIconInMenuBar)
-    var isShowIconInMenuBar = true
 
     @UserDefault(Preferences.Key.isEnhancedModeEnabled)
     var isEnhancedModeEnabled = false
@@ -367,88 +247,15 @@ struct Preferences {
     private var cJKVFixStrategyRaw = CJKVFixStrategy.defaultStrategy.rawValue
 
     var cJKVFixStrategy: CJKVFixStrategy {
-        get {
-            return CJKVFixStrategy(rawValue: cJKVFixStrategyRaw) ?? CJKVFixStrategy.defaultStrategy
-        }
-
-        set {
-            cJKVFixStrategyRaw = newValue.rawValue
-        }
+        get { CJKVFixStrategy(rawValue: cJKVFixStrategyRaw) ?? CJKVFixStrategy.defaultStrategy }
+        set { cJKVFixStrategyRaw = newValue.rawValue }
     }
-
-    // MARK: - Triggers
-
-    @UserDefault(Preferences.Key.isActiveWhenLongpressLeftMouse)
-    var isActiveWhenLongpressLeftMouse = true
-
-    @UserDefault(Preferences.Key.isActiveWhenSwitchApp)
-    var isActiveWhenSwitchApp = true
-
-    @UserDefault(Preferences.Key.isHideWhenSwitchAppWithForceKeyboard)
-    var isHideWhenSwitchAppWithForceKeyboard = false
-
-    @UserDefault(Preferences.Key.isActiveWhenSwitchInputSource)
-    var isActiveWhenSwitchInputSource = true
-
-    @UserDefault(Preferences.Key.isActiveWhenFocusedElementChanges)
-    var isActiveWhenFocusedElementChanges = true
-
-    // MARK: - Input Source
 
     @UserDefault(Preferences.Key.isRestorePreviouslyUsedInputSource)
     var isRestorePreviouslyUsedInputSource = false
 
-    @UserDefault(Preferences.Key.isFunctionKeysEnabled)
-    var isFunctionKeysEnabled = FKeyMode.defaultIsFunctionKeysEnabled()
-
-    var functionKeyMode: FKeyMode {
-        get { FKeyMode(isFunctionKeysEnabled: isFunctionKeysEnabled) }
-        set { isFunctionKeysEnabled = newValue.isFunctionKeysEnabled }
-    }
-
-    // MARK: - Shortcuts
-
-    @CodableUserDefault(Preferences.Key.shortcutTriggerMode)
-    var shortcutTriggerMode = ShortcutTriggerMode.keyboardShortcut
-
-    @CodableUserDefault(Preferences.Key.singleModifierTrigger)
-    var singleModifierTrigger = SingleModifierTrigger.singlePress
-
-    @CodableUserDefault(Preferences.Key.shortcutModeInputSourceMapping)
-    var shortcutModeInputSourceMapping = [String: ShortcutTriggerMode]()
-
-    @CodableUserDefault(Preferences.Key.shortcutModeGroupMapping)
-    var shortcutModeGroupMapping = [String: ShortcutTriggerMode]()
-
-    @CodableUserDefault(Preferences.Key.singleModifierTriggerInputSourceMapping)
-    var singleModifierTriggerInputSourceMapping = [String: SingleModifierTrigger]()
-
-    @CodableUserDefault(Preferences.Key.singleModifierTriggerGroupMapping)
-    var singleModifierTriggerGroupMapping = [String: SingleModifierTrigger]()
-
-    @CodableUserDefault(Preferences.Key.singleModifierInputSourceMapping)
-    var singleModifierInputSourceMapping = [String: ModifierCombo]()
-
-    @CodableUserDefault(Preferences.Key.singleModifierGroupMapping)
-    var singleModifierGroupMapping = [String: ModifierCombo]()
-
-    // MARK: - Function Keys Toggle Shortcut
-
-    @CodableUserDefault(Preferences.Key.functionKeysToggleShortcutMode)
-    var functionKeysToggleShortcutMode = ShortcutTriggerMode.keyboardShortcut
-
-    @CodableUserDefault(Preferences.Key.functionKeysToggleSingleModifierTrigger)
-    var functionKeysToggleSingleModifierTrigger = SingleModifierTrigger.singlePress
-
-    @CodableUserDefault(Preferences.Key.functionKeysToggleModifierCombo)
-    var functionKeysToggleModifierCombo = ModifierCombo(keys: [])
-
-    // MARK: - App Rules
-
     @UserDefault(Preferences.Key.systemWideDefaultKeyboardId)
     var systemWideDefaultKeyboardId = ""
-
-    // MARK: - Browser Rules
 
     @UserDefault(Preferences.Key.browserAddressDefaultKeyboardId)
     var browserAddressDefaultKeyboardId = ""
@@ -506,148 +313,12 @@ struct Preferences {
 
     @UserDefault(Preferences.Key.isEnableURLSwitchForHelium)
     var isEnableURLSwitchForHelium = false
-
-    // MARK: - Appearance
-
-    @available(*, deprecated, message: "Use indicatorInfo instead")
-    @UserDefault(Preferences.Key.isShowInputSourcesLabel)
-    var isShowInputSourcesLabel = true
-
-    @UserDefault(Preferences.Key.isShowCapsLockStatus)
-    var isShowCapsLockStatus = true
-
-    @CodableUserDefault(Preferences.Key.indicatorInfo)
-    var indicatorInfo = IndicatorInfo.iconAndTitle
-
-    @CodableUserDefault(Preferences.Key.indicatorSize)
-    var indicatorSize = IndicatorSize.medium
-
-    @UserDefault(Preferences.Key.isAutoAppearanceMode)
-    var isAutoAppearanceMode = true
-
-    @CodableUserDefault(Preferences.Key.appearanceMode)
-    var appearanceMode = AppearanceMode.dark
-
-    @CodableUserDefault(Preferences.Key.indicatorBackground)
-    var indicatorBackground = IndicatorColor.background
-
-    @CodableUserDefault(Preferences.Key.indicatorForgeground)
-    var indicatorForgeground = IndicatorColor.forgeground
-
-    @UserDefault(Preferences.Key.tryToDisplayIndicatorNearCursor)
-    var tryToDisplayIndicatorNearCursor = true
-
-    @UserDefault(Preferences.Key.isEnableAlwaysOnIndicator)
-    var isEnableAlwaysOnIndicator = false
-
-    @UserDefault(Preferences.Key.isAlwaysDisplayIndicatorNearMouse)
-    var isAlwaysDisplayIndicatorNearMouse = false
-
-    @CodableUserDefault(Preferences.Key.indicatorPosition)
-    var indicatorPosition = IndicatorPosition.nearMouse
-
-    @CodableUserDefault(Preferences.Key.indicatorPositionAlignment)
-    var indicatorPositionAlignment = IndicatorPosition.Alignment.bottomRight
-
-    @CodableUserDefault(Preferences.Key.indicatorPositionSpacing)
-    var indicatorPositionSpacing = IndicatorPosition.Spacing.s
 }
 
 extension Preferences {
-    var shortVersion: String {
-        Bundle.main.shortVersion
-    }
+    var shortVersion: String { Bundle.main.shortVersion }
 
-    var buildVersion: Int {
-        Bundle.main.buildVersion
-    }
-
-    var isActiveWhenFocusedElementChangesEnabled: Bool {
-        return isEnhancedModeEnabled && isActiveWhenFocusedElementChanges
-    }
-
-    var isAlwaysOnIndicatorEnabled: Bool {
-        return isEnhancedModeEnabled && isEnableAlwaysOnIndicator
-    }
-
-    /// The option is a sub-setting of "Follow Mouse", so it only takes effect
-    /// while that position mode is selected.
-    var isAlwaysDisplayIndicatorNearMouseEnabled: Bool {
-        return isAlwaysDisplayIndicatorNearMouse && (indicatorPosition ?? .nearMouse) == .nearMouse
-    }
-
-    var indicatorKind: IndicatorKind {
-        guard let indicatorInfo = indicatorInfo else { return .iconAndTitle }
-
-        switch indicatorInfo {
-        case .iconAndTitle:
-            return .iconAndTitle
-        case .iconOnly:
-            return .icon
-        case .titleOnly:
-            return .title
-        }
-    }
-
-    var indicatorBackgroundColor: Color {
-        get {
-            switch appearanceMode {
-            case .dark?:
-                return indicatorBackground?.dark ?? IndicatorColor.background.dark
-            default:
-                return indicatorBackground?.light ?? IndicatorColor.background.light
-            }
-        }
-
-        set {
-            guard let appearanceMode = appearanceMode,
-                  let indicatorBackground = indicatorBackground
-            else { return }
-
-            switch appearanceMode {
-            case .dark:
-                self.indicatorBackground = IndicatorColor(
-                    light: indicatorBackground.light,
-                    dark: newValue
-                )
-            case .light:
-                self.indicatorBackground = IndicatorColor(
-                    light: newValue,
-                    dark: indicatorBackground.dark
-                )
-            }
-        }
-    }
-
-    var indicatorForgegroundColor: Color {
-        get {
-            switch appearanceMode {
-            case .dark?:
-                return indicatorForgeground?.dark ?? IndicatorColor.forgeground.dark
-            default:
-                return indicatorForgeground?.light ?? IndicatorColor.forgeground.light
-            }
-        }
-
-        set {
-            guard let appearanceMode = appearanceMode,
-                  let indicatorForgeground = indicatorForgeground
-            else { return }
-
-            switch appearanceMode {
-            case .dark:
-                self.indicatorForgeground = IndicatorColor(
-                    light: indicatorForgeground.light,
-                    dark: newValue
-                )
-            case .light:
-                self.indicatorForgeground = IndicatorColor(
-                    light: newValue,
-                    dark: indicatorForgeground.dark
-                )
-            }
-        }
-    }
+    var buildVersion: Int { Bundle.main.buildVersion }
 }
 
 extension Preferences {
@@ -679,16 +350,6 @@ extension PreferencesVM {
 }
 
 extension PreferencesVM {
-    func functionKeyMode(for appKind: AppKind) -> FKeyMode {
-        if let appMode = getAppCustomization(app: appKind.getApp())?.functionKeyMode {
-            return appMode
-        }
-
-        return preferences.functionKeyMode
-    }
-}
-
-extension PreferencesVM {
     func activeCJKVFixStrategy(for app: NSRunningApplication? = nil) -> CJKVFixStrategy? {
         guard preferences.isEnhancedModeEnabled,
               preferences.isCJKVFixEnabled
@@ -705,62 +366,7 @@ extension PreferencesVM {
         return strategy
     }
 
-    func isAbleToQueryLocation(_ app: NSRunningApplication) -> Bool {
-        if app.bundleIdentifier == "com.tencent.WeWorkMac" {
-            return false
-        } else {
-            return true
-        }
-    }
-
-    func needDetectFocusedFieldChanges(app: NSRunningApplication) -> Bool {
-        if preferences.isActiveWhenFocusedElementChangesEnabled,
-           isAbleToQueryLocation(app)
-        {
-            return true
-        } else {
-            return false
-        }
-    }
-
-    func isHideIndicator(_ appKind: AppKind) -> Bool {
-        if let browserRule = appKind.getBrowserInfo()?.rule,
-           browserRule.hideIndicator
-        {
-            return true
-        }
-
-        return getAppCustomization(app: appKind.getApp())?.hideIndicator == true
-    }
-
     func needDisplayEnhancedModePrompt(bundleIdentifier: String?) -> Bool {
         NSApplication.isFloatingApp(bundleIdentifier) && !preferences.isEnhancedModeEnabled
-    }
-}
-
-@MainActor
-final class UpdateChannelSettings: NSObject, SPUUpdaterDelegate {
-    static let preferenceKey = "receivesBetaUpdates"
-    private let defaults: UserDefaults
-
-    init(defaults: UserDefaults = .standard, isBetaBuild: Bool = Bundle.main.isBetaBuild) {
-        self.defaults = defaults
-        super.init()
-        if defaults.object(forKey: Self.preferenceKey) == nil {
-            defaults.set(isBetaBuild, forKey: Self.preferenceKey)
-        }
-    }
-
-    var receivesBetaUpdates: Bool {
-        get { defaults.bool(forKey: Self.preferenceKey) }
-        set { defaults.set(newValue, forKey: Self.preferenceKey) }
-    }
-
-    var feedURL: String {
-        "https://inputsource.pro/\(receivesBetaUpdates ? "beta" : "stable")/appcast.xml"
-    }
-
-    func feedURLString(for updater: SPUUpdater) -> String? {
-        feedURL
     }
 }

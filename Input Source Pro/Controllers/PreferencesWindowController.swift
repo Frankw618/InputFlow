@@ -6,34 +6,22 @@ class PreferencesWindowController: NSWindowController {
     let navigationVM: NavigationVM
     let permissionsVM: PermissionsVM
     let preferencesVM: PreferencesVM
-    let indicatorVM: IndicatorVM
-    let feedbackVM: FeedbackVM
-    let inputSourceVM: InputSourceVM
 
     init(
         navigationVM: NavigationVM,
         permissionsVM: PermissionsVM,
-        preferencesVM: PreferencesVM,
-        indicatorVM: IndicatorVM,
-        feedbackVM: FeedbackVM,
-        inputSourceVM: InputSourceVM
+        preferencesVM: PreferencesVM
     ) {
         self.navigationVM = navigationVM
         self.permissionsVM = permissionsVM
         self.preferencesVM = preferencesVM
-        self.indicatorVM = indicatorVM
-        self.feedbackVM = feedbackVM
-        self.inputSourceVM = inputSourceVM
 
         let window = NSWindow(
             contentViewController: NSHostingController(
                 rootView: PreferencesView()
                     .environmentObject(navigationVM)
                     .environmentObject(preferencesVM)
-                    .environmentObject(indicatorVM)
                     .environmentObject(permissionsVM)
-                    .environmentObject(feedbackVM)
-                    .environmentObject(inputSourceVM)
             )
         )
 

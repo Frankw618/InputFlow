@@ -51,7 +51,6 @@ class BrowserRuleMenuItem: NSMenuItem {
                 value: host,
                 sample: url.absoluteString,
                 inputSourceId: inputSourceId,
-                hideIndicator: browserRule.hideIndicator,
                 keyboardRestoreStrategy: browserRule.keyboardRestoreStrategy
             )
         } else {
@@ -60,7 +59,6 @@ class BrowserRuleMenuItem: NSMenuItem {
                 value: host,
                 sample: url.absoluteString,
                 inputSourceId: inputSourceId,
-                hideIndicator: false,
                 keyboardRestoreStrategy: nil
             )
         }

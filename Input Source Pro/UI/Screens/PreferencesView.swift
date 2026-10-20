@@ -4,7 +4,6 @@ import VisualEffects
 struct PreferencesView: View {
     @EnvironmentObject var navigationVM: NavigationVM
     @EnvironmentObject var preferencesVM: PreferencesVM
-    @EnvironmentObject var indicatorVM: IndicatorVM
 
     @State private var asyncSelection: NavigationVM.Nav = .general
 
@@ -58,9 +57,14 @@ struct PreferencesView: View {
 
                     Spacer()
 
-                    Text(" \(preferencesVM.versionStr) (\(preferencesVM.buildStr))")
-                        .opacity(0.5)
-                        .font(.system(size: 12))
+                    VStack(spacing: 4) {
+                        Text("Personal · Based on Beta 1175".i18n())
+                            .multilineTextAlignment(.center)
+                        Text("\(preferencesVM.versionStr) (\(preferencesVM.buildStr))")
+                    }
+                    .foregroundColor(.secondary)
+                    .font(.system(size: 11))
+                    .padding(.horizontal, 10)
                 }
                 .padding(.top, 40)
                 .padding(.vertical)
@@ -109,7 +113,6 @@ struct PreferencesView: View {
             asyncSelection = navigationVM.selection
         }
         .edgesIgnoringSafeArea(.top)
-        .modifier(FeedbackModal())
     }
 }
 
@@ -125,30 +128,13 @@ extension NavigationVM.Nav {
         case .browserRules:
             return "safari"
 
-        case .position:
-            return "arrow.up.and.down.and.arrow.left.and.right"
-
-        case .appearance:
-            return "paintbrush"
-
-        case .inputSourcesColorScheme:
-            return "paintpalette"
-
-        case .keyboardShortcut:
-            return "command"
-
         case .troubleshooting:
             return "ladybug"
         }
     }
 
     var displayName: String {
-        switch self {
-        case .inputSourcesColorScheme:
-            return "Color Scheme".i18n()
-        default:
-            return rawValue.i18n()
-        }
+        rawValue.i18n()
     }
 
     @ViewBuilder
@@ -162,18 +148,6 @@ extension NavigationVM.Nav {
 
         case .browserRules:
             BrowserRulesSettingsView()
-
-        case .position:
-            PositionSettingsView()
-
-        case .appearance:
-            AppearanceSettingsView()
-
-        case .inputSourcesColorScheme:
-            InputSourcesAppearanceSettingsView()
-
-        case .keyboardShortcut:
-            KeyboardsSettingsView()
 
         case .troubleshooting:
             TroubleshootingSettingsView()

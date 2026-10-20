@@ -1,0 +1,100 @@
+import AppKit
+import Combine
+import CombineExt
+
+/// Owns automatic input-source switching independently of any UI.
+@MainActor
+final class InputSourceCoordinator {
+    enum ChangeReason {
+        case noChanges
+        case system
+        case appSpecified(PreferencesVM.AppAutoSwitchKeyboardStatus)
+    }
+
+    typealias State = SourceReconciliationCore.Snapshot<AppKind, InputSource, ChangeReason>
+    typealias Action = SourceReconciliationCore.Action<AppKind, InputSource>
+
+    @Published private(set) var state: State
+
+    private let applicationVM: ApplicationVM
+    private let preferencesVM: PreferencesVM
+    private let inputSourceVM: InputSourceVM
+    private let cancelBag = CancelBag()
+    private let actions = SourceReconciliationCore.SerializedActionRelay<Action>(
+        onFault: { fault in
+            NSLog("Input Source Pro: input-source action relay TERMINAL FAULT %@; subsequent actions rejected until restart", String(describing: fault))
+        }
+    )
+
+    init(
+        preferencesVM: PreferencesVM,
+        applicationVM: ApplicationVM,
+        inputSourceVM: InputSourceVM
+    ) {
+        self.preferencesVM = preferencesVM
+        self.applicationVM = applicationVM
+        self.inputSourceVM = inputSourceVM
+        state = State(
+            appKind: applicationVM.appKind,
+            inputSource: InputSource.getCurrentInputSource(),
+            inputSourceChangeReason: .system
+        )
+
+        watchCacheLifetime()
+        watchState()
+    }
+
+    private func watchCacheLifetime() {
+        applicationVM.$appsDiff
+            .sink { [weak self] appsDiff in
+                appsDiff.removed
+                    .compactMap(\.bundleIdentifier)
+                    .forEach { self?.preferencesVM.removeKeyboardCacheFor(bundleId: $0) }
+            }
+            .store(in: cancelBag)
+
+        preferencesVM.$preferences
+            .map(\.isRestorePreviouslyUsedInputSource)
+            .filter { !$0 }
+            .sink { [weak self] _ in self?.preferencesVM.clearKeyboardCache() }
+            .store(in: cancelBag)
+    }
+
+    private func watchState() {
+        // Promote the weak owner only while processing one action so the
+        // subscription does not retain its collaborators after teardown.
+        SourceReconciliationCore.states(
+            actions: actions.publisher,
+            initial: state,
+            dependencies: { [weak self] in
+                guard let self else { return nil }
+                let preferencesVM = self.preferencesVM
+                let inputSourceVM = self.inputSourceVM
+                return SourceReconciliationCore.Dependencies(
+                    readActual: { InputSourceSwitcher.inputSourceForReconciliation() },
+                    rule: { app in
+                        guard let status = preferencesVM.getAppAutoSwitchKeyboard(app) else { return nil }
+                        return (status.inputSource, .appSpecified(status))
+                    },
+                    select: { source, app in inputSourceVM.select(inputSource: source, app: app?.getApp()) },
+                    cache: { app, source in preferencesVM.cacheKeyboardFor(app, keyboard: source) },
+                    noChanges: .noChanges,
+                    system: .system
+                )
+            },
+            sameContext: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) }
+        )
+        .assign(to: &$state)
+
+        applicationVM.$appKind
+            .compactMap { $0 }
+            .sink { [weak self] in _ = self?.actions.send(.appChanged($0)) }
+            .store(in: cancelBag)
+
+        inputSourceVM.inputSourceChangesPublisher
+            .sink { [weak self] in _ = self?.actions.send(.inputSourceChanged($0)) }
+            .store(in: cancelBag)
+
+        actions.send(.start)
+    }
+}

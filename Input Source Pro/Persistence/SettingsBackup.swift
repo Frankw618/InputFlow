@@ -1,6 +1,5 @@
 import CoreData
 import Foundation
-import KeyboardShortcuts
 
 enum SettingsBackupError: LocalizedError {
     case unsupportedSchemaVersion(Int)
@@ -25,18 +24,12 @@ struct SettingsBackup: Codable {
     let preferences: SettingsBackupPreferences
     let appRules: [SettingsBackupAppRule]
     let browserRules: [SettingsBackupBrowserRule]
-    let keyboardConfigs: [SettingsBackupKeyboardConfig]
-    let hotKeyGroups: [SettingsBackupHotKeyGroup]
-    let keyboardShortcuts: [String: KeyboardShortcuts.Shortcut]
 
     init(
         app: SettingsBackupApp,
         preferences: SettingsBackupPreferences,
         appRules: [SettingsBackupAppRule],
-        browserRules: [SettingsBackupBrowserRule],
-        keyboardConfigs: [SettingsBackupKeyboardConfig],
-        hotKeyGroups: [SettingsBackupHotKeyGroup],
-        keyboardShortcuts: [String: KeyboardShortcuts.Shortcut]
+        browserRules: [SettingsBackupBrowserRule]
     ) {
         schemaVersion = Self.currentSchemaVersion
         self.app = app
@@ -44,32 +37,46 @@ struct SettingsBackup: Codable {
         self.preferences = preferences
         self.appRules = appRules
         self.browserRules = browserRules
-        self.keyboardConfigs = keyboardConfigs
-        self.hotKeyGroups = hotKeyGroups
-        self.keyboardShortcuts = keyboardShortcuts
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-
         schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        guard schemaVersion == Self.currentSchemaVersion else {
+            throw SettingsBackupError.unsupportedSchemaVersion(schemaVersion)
+        }
         app = try container.decodeIfPresent(SettingsBackupApp.self, forKey: .app) ?? .unknown
         exportedAt = try container.decodeIfPresent(Date.self, forKey: .exportedAt) ?? Date(timeIntervalSince1970: 0)
         preferences = try container.decode(SettingsBackupPreferences.self, forKey: .preferences)
         appRules = try container.decode([SettingsBackupAppRule].self, forKey: .appRules)
         browserRules = try container.decode([SettingsBackupBrowserRule].self, forKey: .browserRules)
-        keyboardConfigs = try container.decode([SettingsBackupKeyboardConfig].self, forKey: .keyboardConfigs)
-        hotKeyGroups = try container.decode([SettingsBackupHotKeyGroup].self, forKey: .hotKeyGroups)
-        keyboardShortcuts = try container.decode(
-            [String: KeyboardShortcuts.Shortcut].self,
-            forKey: .keyboardShortcuts
-        )
+        // Retired collections are intentionally not decoded. Their contents cannot
+        // enable a removed service or prevent importing the remaining rules.
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try container.encode(app, forKey: .app)
+        try container.encode(exportedAt, forKey: .exportedAt)
+        try container.encode(preferences, forKey: .preferences)
+        try container.encode(appRules, forKey: .appRules)
+        try container.encode(browserRules, forKey: .browserRules)
+        // Upstream version 1 readers require these keys, even when unused.
+        try container.encode([String](), forKey: .keyboardConfigs)
+        try container.encode([String](), forKey: .hotKeyGroups)
+        try container.encode([String: String](), forKey: .keyboardShortcuts)
     }
 
     func validate() throws {
         guard schemaVersion == Self.currentSchemaVersion else {
             throw SettingsBackupError.unsupportedSchemaVersion(schemaVersion)
         }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, app, exportedAt, preferences, appRules, browserRules
+        case keyboardConfigs, hotKeyGroups, keyboardShortcuts
     }
 }
 
@@ -95,28 +102,10 @@ struct SettingsBackupApp: Codable {
 
 struct SettingsBackupPreferences: Codable {
     var isLaunchAtLogin: Bool?
-    var isShowIconInMenuBar: Bool?
     var isEnhancedModeEnabled: Bool?
     var isCJKVFixEnabled: Bool?
     var cJKVFixStrategy: CJKVFixStrategy?
-    var isActiveWhenLongpressLeftMouse: Bool?
-    var isActiveWhenSwitchApp: Bool?
-    var isHideWhenSwitchAppWithForceKeyboard: Bool?
-    var isActiveWhenSwitchInputSource: Bool?
-    var isActiveWhenFocusedElementChanges: Bool?
     var isRestorePreviouslyUsedInputSource: Bool?
-    var isFunctionKeysEnabled: Bool?
-    var shortcutTriggerMode: ShortcutTriggerMode?
-    var singleModifierTrigger: SingleModifierTrigger?
-    var shortcutModeInputSourceMapping: [String: ShortcutTriggerMode]?
-    var shortcutModeGroupMapping: [String: ShortcutTriggerMode]?
-    var singleModifierTriggerInputSourceMapping: [String: SingleModifierTrigger]?
-    var singleModifierTriggerGroupMapping: [String: SingleModifierTrigger]?
-    var singleModifierInputSourceMapping: [String: ModifierCombo]?
-    var singleModifierGroupMapping: [String: ModifierCombo]?
-    var functionKeysToggleShortcutMode: ShortcutTriggerMode?
-    var functionKeysToggleSingleModifierTrigger: SingleModifierTrigger?
-    var functionKeysToggleModifierCombo: ModifierCombo?
     var systemWideDefaultKeyboardId: String?
     var browserAddressDefaultKeyboardId: String?
     var isEnableURLSwitchForSafari: Bool?
@@ -137,46 +126,15 @@ struct SettingsBackupPreferences: Codable {
     var isEnableURLSwitchForZen: Bool?
     var isEnableURLSwitchForDia: Bool?
     var isEnableURLSwitchForHelium: Bool?
-    var isShowCapsLockStatus: Bool?
-    var indicatorInfo: IndicatorInfo?
-    var indicatorSize: IndicatorSize?
-    var isAutoAppearanceMode: Bool?
-    var appearanceMode: Preferences.AppearanceMode?
-    var indicatorBackground: IndicatorColor?
-    var indicatorForgeground: IndicatorColor?
-    var tryToDisplayIndicatorNearCursor: Bool?
-    var isEnableAlwaysOnIndicator: Bool?
-    var isAlwaysDisplayIndicatorNearMouse: Bool?
-    var indicatorPosition: IndicatorPosition?
-    var indicatorPositionAlignment: IndicatorPosition.Alignment?
-    var indicatorPositionSpacing: IndicatorPosition.Spacing?
 
     init() {}
 
     init(_ preferences: Preferences) {
         isLaunchAtLogin = preferences.isLaunchAtLogin
-        isShowIconInMenuBar = preferences.isShowIconInMenuBar
         isEnhancedModeEnabled = preferences.isEnhancedModeEnabled
         isCJKVFixEnabled = preferences.isCJKVFixEnabled
         cJKVFixStrategy = preferences.cJKVFixStrategy
-        isActiveWhenLongpressLeftMouse = preferences.isActiveWhenLongpressLeftMouse
-        isActiveWhenSwitchApp = preferences.isActiveWhenSwitchApp
-        isHideWhenSwitchAppWithForceKeyboard = preferences.isHideWhenSwitchAppWithForceKeyboard
-        isActiveWhenSwitchInputSource = preferences.isActiveWhenSwitchInputSource
-        isActiveWhenFocusedElementChanges = preferences.isActiveWhenFocusedElementChanges
         isRestorePreviouslyUsedInputSource = preferences.isRestorePreviouslyUsedInputSource
-        isFunctionKeysEnabled = preferences.isFunctionKeysEnabled
-        shortcutTriggerMode = preferences.shortcutTriggerMode
-        singleModifierTrigger = preferences.singleModifierTrigger
-        shortcutModeInputSourceMapping = preferences.shortcutModeInputSourceMapping
-        shortcutModeGroupMapping = preferences.shortcutModeGroupMapping
-        singleModifierTriggerInputSourceMapping = preferences.singleModifierTriggerInputSourceMapping
-        singleModifierTriggerGroupMapping = preferences.singleModifierTriggerGroupMapping
-        singleModifierInputSourceMapping = preferences.singleModifierInputSourceMapping
-        singleModifierGroupMapping = preferences.singleModifierGroupMapping
-        functionKeysToggleShortcutMode = preferences.functionKeysToggleShortcutMode
-        functionKeysToggleSingleModifierTrigger = preferences.functionKeysToggleSingleModifierTrigger
-        functionKeysToggleModifierCombo = preferences.functionKeysToggleModifierCombo
         systemWideDefaultKeyboardId = preferences.systemWideDefaultKeyboardId
         browserAddressDefaultKeyboardId = preferences.browserAddressDefaultKeyboardId
         isEnableURLSwitchForSafari = preferences.isEnableURLSwitchForSafari
@@ -197,64 +155,15 @@ struct SettingsBackupPreferences: Codable {
         isEnableURLSwitchForZen = preferences.isEnableURLSwitchForZen
         isEnableURLSwitchForDia = preferences.isEnableURLSwitchForDia
         isEnableURLSwitchForHelium = preferences.isEnableURLSwitchForHelium
-        isShowCapsLockStatus = preferences.isShowCapsLockStatus
-        indicatorInfo = preferences.indicatorInfo
-        indicatorSize = preferences.indicatorSize
-        isAutoAppearanceMode = preferences.isAutoAppearanceMode
-        appearanceMode = preferences.appearanceMode
-        indicatorBackground = preferences.indicatorBackground
-        indicatorForgeground = preferences.indicatorForgeground
-        tryToDisplayIndicatorNearCursor = preferences.tryToDisplayIndicatorNearCursor
-        isEnableAlwaysOnIndicator = preferences.isEnableAlwaysOnIndicator
-        isAlwaysDisplayIndicatorNearMouse = preferences.isAlwaysDisplayIndicatorNearMouse
-        indicatorPosition = preferences.indicatorPosition
-        indicatorPositionAlignment = preferences.indicatorPositionAlignment
-        indicatorPositionSpacing = preferences.indicatorPositionSpacing
     }
 
     func apply(to preferences: inout Preferences) {
         if let isLaunchAtLogin { preferences.isLaunchAtLogin = isLaunchAtLogin }
-        if let isShowIconInMenuBar { preferences.isShowIconInMenuBar = isShowIconInMenuBar }
         if let isEnhancedModeEnabled { preferences.isEnhancedModeEnabled = isEnhancedModeEnabled }
         if let isCJKVFixEnabled { preferences.isCJKVFixEnabled = isCJKVFixEnabled }
         if let cJKVFixStrategy { preferences.cJKVFixStrategy = cJKVFixStrategy }
-        if let isActiveWhenLongpressLeftMouse { preferences.isActiveWhenLongpressLeftMouse = isActiveWhenLongpressLeftMouse }
-        if let isActiveWhenSwitchApp { preferences.isActiveWhenSwitchApp = isActiveWhenSwitchApp }
-        if let isHideWhenSwitchAppWithForceKeyboard {
-            preferences.isHideWhenSwitchAppWithForceKeyboard = isHideWhenSwitchAppWithForceKeyboard
-        }
-        if let isActiveWhenSwitchInputSource { preferences.isActiveWhenSwitchInputSource = isActiveWhenSwitchInputSource }
-        if let isActiveWhenFocusedElementChanges {
-            preferences.isActiveWhenFocusedElementChanges = isActiveWhenFocusedElementChanges
-        }
         if let isRestorePreviouslyUsedInputSource {
             preferences.isRestorePreviouslyUsedInputSource = isRestorePreviouslyUsedInputSource
-        }
-        if let isFunctionKeysEnabled { preferences.isFunctionKeysEnabled = isFunctionKeysEnabled }
-        if let shortcutTriggerMode { preferences.shortcutTriggerMode = shortcutTriggerMode }
-        if let singleModifierTrigger { preferences.singleModifierTrigger = singleModifierTrigger }
-        if let shortcutModeInputSourceMapping {
-            preferences.shortcutModeInputSourceMapping = shortcutModeInputSourceMapping
-        }
-        if let shortcutModeGroupMapping { preferences.shortcutModeGroupMapping = shortcutModeGroupMapping }
-        if let singleModifierTriggerInputSourceMapping {
-            preferences.singleModifierTriggerInputSourceMapping = singleModifierTriggerInputSourceMapping
-        }
-        if let singleModifierTriggerGroupMapping {
-            preferences.singleModifierTriggerGroupMapping = singleModifierTriggerGroupMapping
-        }
-        if let singleModifierInputSourceMapping {
-            preferences.singleModifierInputSourceMapping = singleModifierInputSourceMapping
-        }
-        if let singleModifierGroupMapping { preferences.singleModifierGroupMapping = singleModifierGroupMapping }
-        if let functionKeysToggleShortcutMode {
-            preferences.functionKeysToggleShortcutMode = functionKeysToggleShortcutMode
-        }
-        if let functionKeysToggleSingleModifierTrigger {
-            preferences.functionKeysToggleSingleModifierTrigger = functionKeysToggleSingleModifierTrigger
-        }
-        if let functionKeysToggleModifierCombo {
-            preferences.functionKeysToggleModifierCombo = functionKeysToggleModifierCombo
         }
         if let systemWideDefaultKeyboardId { preferences.systemWideDefaultKeyboardId = systemWideDefaultKeyboardId }
         if let browserAddressDefaultKeyboardId {
@@ -286,23 +195,6 @@ struct SettingsBackupPreferences: Codable {
         if let isEnableURLSwitchForZen { preferences.isEnableURLSwitchForZen = isEnableURLSwitchForZen }
         if let isEnableURLSwitchForDia { preferences.isEnableURLSwitchForDia = isEnableURLSwitchForDia }
         if let isEnableURLSwitchForHelium { preferences.isEnableURLSwitchForHelium = isEnableURLSwitchForHelium }
-        if let isShowCapsLockStatus { preferences.isShowCapsLockStatus = isShowCapsLockStatus }
-        if let indicatorInfo { preferences.indicatorInfo = indicatorInfo }
-        if let indicatorSize { preferences.indicatorSize = indicatorSize }
-        if let isAutoAppearanceMode { preferences.isAutoAppearanceMode = isAutoAppearanceMode }
-        if let appearanceMode { preferences.appearanceMode = appearanceMode }
-        if let indicatorBackground { preferences.indicatorBackground = indicatorBackground }
-        if let indicatorForgeground { preferences.indicatorForgeground = indicatorForgeground }
-        if let tryToDisplayIndicatorNearCursor {
-            preferences.tryToDisplayIndicatorNearCursor = tryToDisplayIndicatorNearCursor
-        }
-        if let isEnableAlwaysOnIndicator { preferences.isEnableAlwaysOnIndicator = isEnableAlwaysOnIndicator }
-        if let isAlwaysDisplayIndicatorNearMouse {
-            preferences.isAlwaysDisplayIndicatorNearMouse = isAlwaysDisplayIndicatorNearMouse
-        }
-        if let indicatorPosition { preferences.indicatorPosition = indicatorPosition }
-        if let indicatorPositionAlignment { preferences.indicatorPositionAlignment = indicatorPositionAlignment }
-        if let indicatorPositionSpacing { preferences.indicatorPositionSpacing = indicatorPositionSpacing }
     }
 }
 
@@ -312,9 +204,6 @@ struct SettingsBackupAppRule: Codable {
     let createdAt: Date?
     let doNotRestoreKeyboard: Bool?
     let doRestoreKeyboard: Bool?
-    let forceEnglishPunctuation: Bool?
-    let functionKeyModeRaw: String?
-    let hideIndicator: Bool?
     let inputSourceId: String?
     let removed: Bool?
     let url: URL?
@@ -325,9 +214,6 @@ struct SettingsBackupAppRule: Codable {
         createdAt = rule.createdAt
         doNotRestoreKeyboard = rule.doNotRestoreKeyboard
         doRestoreKeyboard = rule.doRestoreKeyboard
-        forceEnglishPunctuation = rule.forceEnglishPunctuation
-        functionKeyModeRaw = rule.functionKeyModeRaw
-        hideIndicator = rule.hideIndicator
         inputSourceId = rule.inputSourceId
         removed = rule.removed
         url = rule.url
@@ -339,9 +225,6 @@ struct SettingsBackupAppRule: Codable {
         bundleId = try container.decodeIfPresent(String.self, forKey: .bundleId)
         bundleName = try container.decodeIfPresent(String.self, forKey: .bundleName)
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
-        forceEnglishPunctuation = try container.decodeIfPresent(Bool.self, forKey: .forceEnglishPunctuation)
-        functionKeyModeRaw = try container.decodeIfPresent(String.self, forKey: .functionKeyModeRaw)
-        hideIndicator = try container.decodeIfPresent(Bool.self, forKey: .hideIndicator)
         inputSourceId = try container.decodeIfPresent(String.self, forKey: .inputSourceId)
         removed = try container.decodeIfPresent(Bool.self, forKey: .removed)
         url = try container.decodeIfPresent(URL.self, forKey: .url)
@@ -369,22 +252,19 @@ struct SettingsBackupAppRule: Codable {
         try container.encodeIfPresent(createdAt, forKey: .createdAt)
         try container.encodeIfPresent(doNotRestoreKeyboard, forKey: .doNotRestoreKeyboard)
         try container.encodeIfPresent(doRestoreKeyboard, forKey: .doRestoreKeyboard)
-        try container.encodeIfPresent(forceEnglishPunctuation, forKey: .forceEnglishPunctuation)
-        try container.encodeIfPresent(functionKeyModeRaw, forKey: .functionKeyModeRaw)
-        try container.encodeIfPresent(hideIndicator, forKey: .hideIndicator)
         try container.encodeIfPresent(inputSourceId, forKey: .inputSourceId)
         try container.encodeIfPresent(removed, forKey: .removed)
         try container.encodeIfPresent(url, forKey: .url)
     }
 
     func insert(in context: NSManagedObjectContext) {
-        let rule = AppRule(context: context)
+        let rule = NSEntityDescription.insertNewObject(
+            forEntityName: "AppRule",
+            into: context
+        ) as! AppRule
         rule.bundleId = bundleId
         rule.bundleName = bundleName
         rule.createdAt = createdAt
-        rule.forceEnglishPunctuation = forceEnglishPunctuation ?? false
-        rule.functionKeyModeRaw = functionKeyModeRaw
-        rule.hideIndicator = hideIndicator ?? false
         rule.inputSourceId = inputSourceId
         rule.doNotRestoreKeyboard = doNotRestoreKeyboard ?? false
         rule.doRestoreKeyboard = doRestoreKeyboard ?? false
@@ -398,9 +278,6 @@ struct SettingsBackupAppRule: Codable {
         case createdAt
         case doNotRestoreKeyboard
         case doRestoreKeyboard
-        case forceEnglishPunctuation
-        case functionKeyModeRaw
-        case hideIndicator
         case inputSourceId
         case keyboardRestoreStrategy
         case removed
@@ -411,7 +288,6 @@ struct SettingsBackupAppRule: Codable {
 struct SettingsBackupBrowserRule: Codable {
     let createdAt: Date?
     let disabled: Bool?
-    let hideIndicator: Bool?
     let inputSourceId: String?
     let keyboardRestoreStrategyRaw: String?
     let sample: String?
@@ -421,7 +297,6 @@ struct SettingsBackupBrowserRule: Codable {
     init(_ rule: BrowserRule) {
         createdAt = rule.createdAt
         disabled = rule.disabled
-        hideIndicator = rule.hideIndicator
         inputSourceId = rule.inputSourceId
         keyboardRestoreStrategyRaw = rule.keyboardRestoreStrategyRaw
         sample = rule.sample
@@ -430,10 +305,12 @@ struct SettingsBackupBrowserRule: Codable {
     }
 
     func insert(in context: NSManagedObjectContext) {
-        let rule = BrowserRule(context: context)
+        let rule = NSEntityDescription.insertNewObject(
+            forEntityName: "BrowserRule",
+            into: context
+        ) as! BrowserRule
         rule.createdAt = createdAt
         rule.disabled = disabled ?? false
-        rule.hideIndicator = hideIndicator ?? false
         rule.inputSourceId = inputSourceId
         rule.keyboardRestoreStrategyRaw = keyboardRestoreStrategyRaw
         rule.sample = sample
@@ -442,75 +319,17 @@ struct SettingsBackupBrowserRule: Codable {
     }
 }
 
-struct SettingsBackupKeyboardConfig: Codable {
-    let id: String?
-    let textColorHex: String?
-    let bgColorHex: String?
-
-    init(_ config: KeyboardConfig) {
-        id = config.id
-        textColorHex = config.textColorHex
-        bgColorHex = config.bgColorHex
-    }
-
-    func insert(in context: NSManagedObjectContext) {
-        guard let id else { return }
-
-        let config = KeyboardConfig(context: context)
-        config.id = id
-        config.textColorHex = textColorHex
-        config.bgColorHex = bgColorHex
-    }
-}
-
-struct SettingsBackupHotKeyGroup: Codable {
-    let createdAt: Date?
-    let id: String?
-    let inputSourceIds: String?
-
-    init(_ group: HotKeyGroup) {
-        createdAt = group.createdAt
-        id = group.id
-        inputSourceIds = group.inputSourceIds
-    }
-
-    func insert(in context: NSManagedObjectContext) {
-        guard let inputSourceIds = normalizedInputSourceIds else { return }
-
-        let group = HotKeyGroup(context: context)
-        group.createdAt = createdAt
-        group.id = normalizedID ?? UUID().uuidString
-        group.inputSourceIds = inputSourceIds
-    }
-
-    private var normalizedID: String? {
-        guard let id, !id.isEmpty else { return nil }
-        return id
-    }
-
-    private var normalizedInputSourceIds: String? {
-        let identifiers = inputSourceIds?
-            .components(separatedBy: HotKeyGroup.persistedIdentifierSeparator)
-            .filter { !$0.isEmpty } ?? []
-
-        guard !identifiers.isEmpty else { return nil }
-        return identifiers.joined(separator: HotKeyGroup.persistedIdentifierSeparator)
-    }
-}
-
 extension PreferencesVM {
     func exportSettingsBackupData() throws -> Data {
         let backup = try makeSettingsBackup()
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.outputFormatting.insert(.withoutEscapingSlashes)
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         return try encoder.encode(backup)
     }
 
     func readSettingsBackup(from url: URL) throws -> SettingsBackup {
-        let data = try Data(contentsOf: url)
-        return try Self.decodeSettingsBackup(from: data)
+        try Self.decodeSettingsBackup(from: Data(contentsOf: url))
     }
 
     static func decodeSettingsBackup(from data: Data) throws -> SettingsBackup {
@@ -522,22 +341,8 @@ extension PreferencesVM {
     }
 
     func importSettingsBackup(_ backup: SettingsBackup) throws {
-        try backup.validate()
-
-        let shortcutNamesToReset = currentSettingsBackupShortcutNames()
-            .union(backup.settingsBackupShortcutNames)
-
-        try replacePersistedRecords(with: backup)
-
-        update {
-            backup.preferences.apply(to: &$0)
-        }
-        migrateShortcutPreferencesIfNeed()
-
-        resetKeyboardShortcuts(named: shortcutNamesToReset)
-        applyKeyboardShortcuts(backup.keyboardShortcuts)
-
-        mainStorage.refresh()
+        try backup.replaceRules(in: container.viewContext)
+        update { backup.preferences.apply(to: &$0) }
         clearKeyboardCache()
         notifyRuntimeRulesChanged()
     }
@@ -545,125 +350,44 @@ extension PreferencesVM {
 
 private extension PreferencesVM {
     func makeSettingsBackup() throws -> SettingsBackup {
-        let appRules = try fetchAppRules()
-        let browserRules = try fetchBrowserRules()
-        let keyboardConfigs = try fetchKeyboardConfigs()
-        let hotKeyGroups = try fetchHotKeyGroups()
+        let appRequest = AppRule.fetchRequest()
+        appRequest.sortDescriptors = [
+            NSSortDescriptor(key: "createdAt", ascending: true),
+            NSSortDescriptor(key: "bundleId", ascending: true),
+        ]
+        let browserRequest = BrowserRule.fetchRequest()
+        browserRequest.sortDescriptors = [
+            NSSortDescriptor(key: "createdAt", ascending: true),
+            NSSortDescriptor(key: "value", ascending: true),
+        ]
 
         return SettingsBackup(
             app: .current,
             preferences: SettingsBackupPreferences(preferences),
-            appRules: appRules.map(SettingsBackupAppRule.init),
-            browserRules: browserRules.map(SettingsBackupBrowserRule.init),
-            keyboardConfigs: keyboardConfigs.map(SettingsBackupKeyboardConfig.init),
-            hotKeyGroups: hotKeyGroups.map(SettingsBackupHotKeyGroup.init),
-            keyboardShortcuts: keyboardShortcuts(for: hotKeyGroups)
+            appRules: try container.viewContext.fetch(appRequest).map(SettingsBackupAppRule.init),
+            browserRules: try container.viewContext.fetch(browserRequest).map(SettingsBackupBrowserRule.init)
         )
     }
+}
 
-    func replacePersistedRecords(with backup: SettingsBackup) throws {
-        let context = container.viewContext
+extension SettingsBackup {
+    /// Replace only active rule entities. Retired records stay untouched so the
+    /// existing store remains compatible without a destructive migration.
+    func replaceRules(in context: NSManagedObjectContext) throws {
+        try validate()
         var result: Result<Void, Error> = .success(())
-
         context.performAndWait {
             do {
-                try deleteSettingsBackupObjects(AppRule.fetchRequest(), in: context)
-                try deleteSettingsBackupObjects(BrowserRule.fetchRequest(), in: context)
-                try deleteSettingsBackupObjects(KeyboardConfig.fetchRequest(), in: context)
-                try deleteSettingsBackupObjects(HotKeyGroup.fetchRequest(), in: context)
-
-                backup.appRules.forEach { $0.insert(in: context) }
-                backup.browserRules.forEach { $0.insert(in: context) }
-                backup.keyboardConfigs.forEach { $0.insert(in: context) }
-                backup.hotKeyGroups.forEach { $0.insert(in: context) }
-
+                for rule in try context.fetch(AppRule.fetchRequest()) { context.delete(rule) }
+                for rule in try context.fetch(BrowserRule.fetchRequest()) { context.delete(rule) }
+                appRules.forEach { $0.insert(in: context) }
+                browserRules.forEach { $0.insert(in: context) }
                 try context.save()
             } catch {
                 context.rollback()
                 result = .failure(error)
             }
         }
-
         try result.get()
-    }
-
-    func fetchAppRules() throws -> [AppRule] {
-        let request = AppRule.fetchRequest()
-        request.sortDescriptors = [
-            NSSortDescriptor(key: "createdAt", ascending: true),
-            NSSortDescriptor(key: "bundleId", ascending: true),
-        ]
-        return try container.viewContext.fetch(request)
-    }
-
-    func fetchBrowserRules() throws -> [BrowserRule] {
-        let request = BrowserRule.fetchRequest()
-        request.sortDescriptors = [
-            NSSortDescriptor(key: "createdAt", ascending: true),
-            NSSortDescriptor(key: "value", ascending: true),
-        ]
-        return try container.viewContext.fetch(request)
-    }
-
-    func fetchKeyboardConfigs() throws -> [KeyboardConfig] {
-        let request = KeyboardConfig.fetchRequest()
-        request.sortDescriptors = [NSSortDescriptor(key: "id", ascending: true)]
-        return try container.viewContext.fetch(request)
-    }
-
-    func fetchHotKeyGroups() throws -> [HotKeyGroup] {
-        let request = HotKeyGroup.fetchRequest()
-        request.sortDescriptors = [
-            NSSortDescriptor(key: "createdAt", ascending: true),
-            NSSortDescriptor(key: "id", ascending: true),
-        ]
-        return try container.viewContext.fetch(request)
-    }
-
-    func keyboardShortcuts(for hotKeyGroups: [HotKeyGroup]) -> [String: KeyboardShortcuts.Shortcut] {
-        currentInputSourceShortcutNames()
-            .union(hotKeyGroups.compactMap(\.id))
-            .union([PreferencesVM.functionKeysToggleShortcutId])
-            .reduce(into: [:]) { result, name in
-                guard let shortcut = KeyboardShortcuts.getShortcut(for: KeyboardShortcuts.Name(name)) else { return }
-                result[name] = shortcut
-            }
-    }
-
-    func currentSettingsBackupShortcutNames() -> Set<String> {
-        currentInputSourceShortcutNames()
-            .union(getHotKeyGroups().compactMap(\.id))
-            .union([PreferencesVM.functionKeysToggleShortcutId])
-    }
-
-    func currentInputSourceShortcutNames() -> Set<String> {
-        Set(InputSource.sources.map(\.persistentIdentifier))
-    }
-
-    func resetKeyboardShortcuts(named names: Set<String>) {
-        KeyboardShortcuts.reset(names.sorted().map { KeyboardShortcuts.Name($0) })
-    }
-
-    func applyKeyboardShortcuts(_ shortcuts: [String: KeyboardShortcuts.Shortcut]) {
-        for (name, shortcut) in shortcuts where !name.isEmpty {
-            KeyboardShortcuts.setShortcut(shortcut, for: KeyboardShortcuts.Name(name))
-        }
-    }
-}
-
-private extension SettingsBackup {
-    var settingsBackupShortcutNames: Set<String> {
-        Set(keyboardShortcuts.keys)
-            .union(hotKeyGroups.compactMap(\.id))
-            .union([PreferencesVM.functionKeysToggleShortcutId])
-    }
-}
-
-private func deleteSettingsBackupObjects<T: NSManagedObject>(
-    _ request: NSFetchRequest<T>,
-    in context: NSManagedObjectContext
-) throws {
-    for object in try context.fetch(request) {
-        context.delete(object)
     }
 }

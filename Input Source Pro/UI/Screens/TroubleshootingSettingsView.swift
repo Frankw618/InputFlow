@@ -3,7 +3,7 @@ import SwiftUI
 struct TroubleshootingSettingsView: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
 
-    @State var isShowCJKVFixEnableFailedView = false
+    @State private var isShowCJKVFixEnableFailedView = false
 
     var body: some View {
         let isCJKVFixEnabledBinding = Binding(
@@ -63,13 +63,7 @@ struct TroubleshootingSettingsView: View {
                     .padding()
                 }
                 
-                SettingsSection(title: "") {
-                    CursorLagFixView()
-                }
 
-                SettingsSection(title: "") {
-                    FeedbackButton()
-                }
             }
             .padding()
         }
@@ -110,11 +104,4 @@ struct TroubleshootingSettingsView: View {
             $0.cJKVFixStrategy = cJKVFixStrategy
         }
     }
-}
-
-enum CursorSettingStatus {
-    case enabled
-    case disabled
-    case undefined
-    case unknown
 }

@@ -8,7 +8,6 @@ extension PreferencesVM {
         value: String,
         sample: String,
         inputSourceId: String,
-        hideIndicator: Bool,
         keyboardRestoreStrategy: KeyboardRestoreStrategy?
     ) {
         let rule = BrowserRule(context: container.viewContext)
@@ -19,7 +18,6 @@ extension PreferencesVM {
         rule.sample = sample
         rule.inputSourceId = inputSourceId
         rule.keyboardRestoreStrategyRaw = keyboardRestoreStrategy?.rawValue
-        rule.hideIndicator = hideIndicator
         rule.disabled = false
 
         if saveContext() {
@@ -40,7 +38,6 @@ extension PreferencesVM {
         value: String,
         sample: String,
         inputSourceId: String,
-        hideIndicator: Bool,
         keyboardRestoreStrategy: KeyboardRestoreStrategy?
     ) {
         if saveContext({
@@ -48,7 +45,6 @@ extension PreferencesVM {
             rule.value = value
             rule.sample = sample
             rule.inputSourceId = inputSourceId
-            rule.hideIndicator = hideIndicator
             rule.keyboardRestoreStrategyRaw = keyboardRestoreStrategy?.rawValue
         }) {
             notifyRuntimeRulesChanged()

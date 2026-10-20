@@ -28,7 +28,7 @@ class InputSourceVM: ObservableObject {
         inputSourceChangesPublisher = SourceReconciliationCore.observations(
             tokens: inputSourceChangesSubject.eraseToAnyPublisher(),
             readActual: { InputSourceSwitcher.inputSourceForReconciliation() },
-            observed: { IndicatorDiagnostics.record("inputSource.observed source=\($0.persistentIdentifier)") }
+            observed: { InputSourceDiagnostics.record("inputSource.observed source=\($0.persistentIdentifier)") }
         )
 
         watchSystemNotification()
@@ -44,7 +44,7 @@ class InputSourceVM: ObservableObject {
         SourceReconciliationCore.connectHeartbeat(
             tokens: Timer.interval(seconds: 1).map { _ in () }.eraseToAnyPublisher(),
             deliver: { [weak self] in
-                IndicatorDiagnostics.record("inputSource.trigger reason=poll")
+                InputSourceDiagnostics.record("inputSource.trigger reason=poll")
                 self?.inputSourceChangesSubject.send(())
             }
         )
@@ -53,7 +53,7 @@ class InputSourceVM: ObservableObject {
     }
 
     func select(inputSource: InputSource, app: NSRunningApplication? = nil) {
-        IndicatorDiagnostics.record("inputSource.select source=\(inputSource.persistentIdentifier) pid=\(app?.processIdentifier ?? 0)")
+        InputSourceDiagnostics.record("inputSource.select source=\(inputSource.persistentIdentifier) pid=\(app?.processIdentifier ?? 0)")
         selectInputSourceSubject.send(SelectionRequest(inputSource: inputSource, app: app))
     }
 
@@ -62,7 +62,7 @@ class InputSourceVM: ObservableObject {
             .publisher(for: Notification.Name(rawValue: kTISNotifySelectedKeyboardInputSourceChanged as String))
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                IndicatorDiagnostics.record("inputSource.trigger reason=TIS-notification")
+                InputSourceDiagnostics.record("inputSource.trigger reason=TIS-notification")
                 self?.inputSourceChangesSubject.send(())
             }
             .store(in: cancelBag)

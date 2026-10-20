@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct BrowserRuleRow: View {
-    @State var showModal = false
+    @State private var showModal = false
     
     var isSelected: Bool = false
     
@@ -14,12 +14,6 @@ struct BrowserRuleRow: View {
             Text(rule.value ?? "")
 
             Spacer()
-
-            if rule.hideIndicator == true {
-                Image(systemName: "eye.slash.circle.fill")
-                    .opacity(0.7)
-                    .frame(width: imgSize, height: imgSize)
-            }
 
             if let keyboardRestoreStrategy = rule.keyboardRestoreStrategy {
                 let symbolName = keyboardRestoreStrategy.systemImageName
