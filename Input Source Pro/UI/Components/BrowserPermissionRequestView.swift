@@ -6,8 +6,6 @@ struct BrowserPermissionRequestView: View {
 
     @Binding var isPresented: Bool
 
-    @State var isDisableTips: Bool = true
-
     var onSuccess: () -> Void
 
     var body: some View {
@@ -18,7 +16,11 @@ struct BrowserPermissionRequestView: View {
                 .padding(.vertical, 10)
 
             VStack(alignment: .leading) {
-                Text("Browser Rules Accessibility Permission Description")
+                Text(.init("Browser Rules Accessibility Permission Description".i18n()))
+
+                Text("Accessibility Setup Instructions".i18n())
+                    .foregroundColor(.secondary)
+                    .padding(.top, 8)
 
                 HStack {
                     Spacer()
@@ -43,14 +45,6 @@ struct BrowserPermissionRequestView: View {
                 .padding(.vertical, 10)
 
             HStack {
-                Button(action: URL.howToEnableBrowserRule.open) {
-                    SwiftUI.Image(systemName: "questionmark")
-                }
-                .font(.system(size: 10).weight(.bold))
-                .frame(width: 18, height: 18)
-                .clipShape(RoundedRectangle(cornerRadius: 99))
-                .disabled(isDisableTips)
-
                 Spacer()
 
                 Button("Close", action: close)
@@ -61,11 +55,6 @@ struct BrowserPermissionRequestView: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding()
         .frame(width: 400)
-        .onAppear {
-            DispatchQueue.main.async {
-                isDisableTips = false
-            }
-        }
         .onChange(of: permissionsVM.isAccessibilityEnabled) { _ in
             onAuthorizeSuccess()
         }

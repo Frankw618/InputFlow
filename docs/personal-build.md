@@ -1,63 +1,59 @@
-# Personal automatic-switching build
+# InputFlow local build and migration
 
-This local customization starts at upstream Beta 1175, commit
-`11e86641146b557c9725c88812fe6aa8bea2bb31`. The personal build number is 1176;
-the numeric marketing version remains 2.12.0. Settings identify it as Personal.
+InputFlow 1.0.0 is an independent private customization of upstream Input Source
+Pro Beta 1175 (`11e86641146b557c9725c88812fe6aa8bea2bb31`). The internal Xcode
+project, scheme and Swift module retain their upstream names to keep the existing
+Core Data model readable; the installed application is InputFlow.
 
-## Behavior
+## Identity and storage
 
-Application rules, website rules, address-bar defaults, remembered input sources,
-Accessibility browser detection, CJKV compatibility, login launch and settings
-backup remain. The menu-bar icon is permanent and keeps the existing contextual
-quick-rule menu. A recognized webpage gets a website menu; other contexts get
-the current application menu.
+- App: `/Applications/InputFlow.app`
+- Bundle identifier: `com.frank.InputFlow`
+- Preferences: `~/Library/Preferences/com.frank.InputFlow.plist`
+- Database: `~/Library/Application Support/InputFlow/Main.sqlite`
+- URL scheme: `inputflow://import?path=/absolute/path/to/settings.json`
+- Diagnostic logs: `~/Library/Logs/InputFlow/`
 
-The display indicator and caret helper are removed, together with custom global
-hotkeys, punctuation conversion, function-key switching, promotion, feedback,
-launch statistics and official updates. The system input-source shortcuts used
-internally by the CJKV compatibility fix remain. No macOS cursor setting is changed.
+The first launch opens the old `Input Source Pro/Main.sqlite` store read-only.
+Only app and browser rules are copied, including selected input sources, matching
+patterns, enabled/disabled state, rule ordering and per-rule restore policy.
+No global preferences or retired-feature data are copied. New defaults apply to
+login launch, global restore policy, Enhanced Mode and browser enable switches.
 
-The original bundle identifier, preference keys for retained features, and Core
-Data model are unchanged. Retired database fields remain inert. Schema-1 JSON
-imports ignore retired options, while exports include empty legacy collection
-keys so upstream schema-1 readers can parse them. Only supported settings are
-round-tripped.
+A successful save records a one-time marker. An existing InputFlow rule set is
+preserved even if the legacy store remains available. A migration failure leaves
+the legacy data intact and stops normal startup with an error. The old application
+and data must be removed only after verifying the new rule content and keeping a
+rules-only export.
 
-## Build and verify
-
-Use Xcode 27 or later and an existing Apple Development signing identity:
+## Build and verification
 
 ```sh
 ./scripts/build-personal.sh Debug test
 ./scripts/build-personal.sh Release
 ```
 
-The script selects the first valid Apple Development identity, or accepts its
-SHA-1 identifier through `ISP_SIGNING_IDENTITY`. It never creates a certificate
-or changes account provisioning. Swift package revisions stay locked.
+The script uses an existing Apple Development identity, selected by its unambiguous
+certificate hash; `ISP_SIGNING_IDENTITY` can choose another existing certificate.
+It never provisions an account or creates a certificate. The embedded login helper
+is signed with the same identity and verified before the main app is signed.
 
-The app is in `build/Build/Products/Release/Input Source Pro.app`. The separate
-`scripts/build-and-run.sh` entrypoint builds successfully before quitting the
-running version, then launches the candidate against the normal configuration.
-XCTest suppresses normal application startup; persistence tests use in-memory
-stores and synthetic JSON rather than the user's settings.
+`./scripts/build-and-run.sh --verify` builds successfully before quitting the
+running InputFlow instance. It launches against normal InputFlow storage. XCTest
+suppresses normal application startup; migration tests use in-memory stores.
 
-## Installation and rollback
+The native `InputFlow.icon` is compiled by Xcode's Icon Composer pipeline. Keep its
+SVG layers and icon.json in source; system-generated icon renditions are build
+artifacts. The original indicator resources and updater frameworks are absent.
 
-Before replacement, quit Input Source Pro normally and back up:
+## Private delivery
 
-- `/Applications/Input Source Pro.app`
-- `~/Library/Preferences/com.runjuu.Input-Source-Pro.plist`
-- the entire `~/Library/Application Support/Input Source Pro/` directory,
-  including any `Main.sqlite-wal` and `Main.sqlite-shm` files
+No push, public fork, release or notarization workflow is used. Preserve source
+commits and the verified signed application. Application archives should be
+extracted and signature-checked before uncompressed duplicate app bundles are
+removed. Keeping only the installed app uncompressed avoids ambiguous app lookup.
 
-Use the verified signed Release app. Keep the bundle identifier
-`com.runjuu.Input-Source-Pro`, original app name and configuration location.
-Accessibility may need to be granted again because the signing identity differs
-from the upstream release. Enhanced Mode preferences are retained while awaiting
-permission. Existing login-launch preferences are preserved.
-
-For rollback, quit the personal app, restore the backed-up app, and restore its
-matching configuration snapshot if necessary. Restoring configuration overwrites
-rule edits made after that snapshot. Keep rollback material outside version control.
-This project does not publish a release, push refs or use the upstream updater.
+A fresh InputFlow identity needs its own Accessibility authorization. Enable the
+required browser in Browser Rules after granting it. Login/reboot, physical
+keyboard behavior and system appearance checks should be recorded separately from
+automated tests.

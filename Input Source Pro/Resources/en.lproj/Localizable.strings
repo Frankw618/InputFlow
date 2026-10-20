@@ -1,9 +1,9 @@
-"Input Source Pro" = "Input Source Pro";
+"InputFlow" = "InputFlow";
 "Preferences" = "Settings";
 "Quit" = "Quit";
 "Default Keyboard for %@" = "Default Keyboard for %@";
 "Current App" = "Current App";
-"Default Keyboard Tooltip" = "Leave blank (default) and Input Source Pro won't switch keyboards";
+"Default Keyboard Tooltip" = "Leave blank (default) and InputFlow won't switch keyboards";
 "Default" = "Default";
 
 "General" = "General";
@@ -17,7 +17,7 @@
 "Launch at Login" = "Launch at Login";
 "Enhanced Mode" = "Enhanced Mode";
 "Enhanced Mode Description" = "Uses Accessibility to detect websites and support apps such as Spotlight.";
-"Enhanced Mode Permission Description" = "Input Source Pro needs Accessibility permission to enable **Enhanced Mode**.";
+"Enhanced Mode Permission Description" = "InputFlow needs Accessibility permission to enable **Enhanced Mode**.";
 "Open Accessibility Preferences" = "Open Accessibility Preferences";
 
 "For All Apps and Websites" = "For All Apps and Websites";
@@ -48,7 +48,7 @@
 
 "Permission Required" = "Permission Required";
 "Authorized" = "Authorized";
-"Browser Rules Accessibility Permission Description" = "In order to get notified when browser tabs are switched, Input Source Pro needs **Accessibility** permission.";
+"Browser Rules Accessibility Permission Description" = "In order to get notified when browser tabs are switched, InputFlow needs **Accessibility** permission.";
 
 "Edit" = "Edit";
 "Match" = "Match";
@@ -63,7 +63,7 @@
 
 "DOMAIN-SUFFIX Explanation" = "Match URLs by domain suffixes. For example: '`google.com`' matches '`www.google.com`', '`mail.google.com`' and '`google.com`', but **does not** match '`xxx-google.com`'.";
 "DOMAIN Explanation" = "Match URLs by exact domains. For example: '`google.com`' matches '`google.com`', but **does not** match '`www.google.com`' or '`mail.google.com`'.";
-"URL-REGEX Explanation" = "Match URLs using [regular expressions](https://inputsource.pro/help/regex). Don't forget to escape special characters like '`\\`', '`.`', etc.";
+"URL-REGEX Explanation" = "Match URLs using regular expressions. Don't forget to escape special characters like '`\\`', '`.`', etc.";
 
 "Default Keyboard for Address Bar" = "Default Keyboard for Address Bar";
 
@@ -82,10 +82,15 @@
 "Settings Imported Message" = "Your settings were imported successfully.";
 "Export Settings Failed" = "Export Settings Failed";
 "Import Settings Failed" = "Import Settings Failed";
-"No valid file path was provided. Use an absolute path, e.g. inputsourcepro://import?path=/path/to/settings.json" = "No valid file path was provided. Use an absolute path, e.g. inputsourcepro://import?path=/path/to/settings.json";
+"No valid file path was provided. Use an absolute path, e.g. inputflow://import?path=/path/to/settings.json" = "No valid file path was provided. Use an absolute path, e.g. inputflow://import?path=/path/to/settings.json";
 "Replace Current Settings?" = "Replace Current Settings?";
 "Import Settings Confirmation Message" = "Importing this file will replace your automatic-switching settings and app/website rules.";
 "Unsupported settings backup version %@" = "Unsupported settings backup version %@.";
 "Unable to save imported settings." = "Unable to save imported settings.";
 
-"Personal · Based on Beta 1175" = "Personal · Based on Beta 1175";
+"Upstream Attribution" = "Based on Input Source Pro by Runju & Die2 · GPL-3.0";
+"Accessibility Setup Instructions" = "In System Settings → Privacy & Security → Accessibility, enable InputFlow. If it is missing, use + to add InputFlow from Applications.";
+
+// Independent rule migration
+"Unable to Open Rules" = "Unable to Open Rules";
+"InputFlow could not open or migrate your rules. Existing Input Source Pro data has not been changed." = "InputFlow could not open or migrate your rules. Existing Input Source Pro data has not been changed.";

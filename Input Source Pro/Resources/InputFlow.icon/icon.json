@@ -1,0 +1,178 @@
+{
+  "fill-specializations" : [
+    {
+      "value" : {
+        "linear-gradient" : [
+          "srgb:0.09804,0.51765,0.96471,1.00000",
+          "srgb:0.21176,0.18039,0.74510,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance" : "dark",
+      "value" : {
+        "linear-gradient" : [
+          "srgb:0.09020,0.23137,0.47059,1.00000",
+          "srgb:0.10196,0.08627,0.27059,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance" : "tinted",
+      "value" : "automatic"
+    }
+  ],
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "fill-specializations" : [
+            {
+              "value" : {
+                "solid" : "srgb:0.12549,0.24706,0.69020,1.00000"
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "solid" : "srgb:0.09804,0.16078,0.40784,1.00000"
+              }
+            },
+            {
+              "appearance" : "tinted",
+              "value" : {
+                "solid" : "extended-gray:0.10000,1.00000"
+              }
+            }
+          ],
+          "glass" : false,
+          "image-name" : "04-chinese-glyph.svg",
+          "name" : "Chinese input"
+        },
+        {
+          "fill-specializations" : [
+            {
+              "value" : {
+                "solid" : "srgb:0.96078,0.98039,1.00000,1.00000"
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "solid" : "srgb:0.71373,0.78824,0.96078,1.00000"
+              }
+            },
+            {
+              "appearance" : "tinted",
+              "value" : {
+                "solid" : "extended-gray:0.90000,1.00000"
+              }
+            }
+          ],
+          "glass" : true,
+          "image-name" : "03-front-card.svg",
+          "name" : "Front keycap"
+        }
+      ],
+      "lighting" : "combined",
+      "name" : "03 · Chinese input",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.23999999999999999
+      },
+      "specular" : true,
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.10000000000000001
+      }
+    },
+    {
+      "layers" : [
+        {
+          "fill-specializations" : [
+            {
+              "value" : {
+                "solid" : "srgb:0.12549,0.24706,0.69020,1.00000"
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "solid" : "srgb:0.09804,0.16078,0.40784,1.00000"
+              }
+            },
+            {
+              "appearance" : "tinted",
+              "value" : {
+                "solid" : "extended-gray:0.10000,1.00000"
+              }
+            }
+          ],
+          "glass" : false,
+          "image-name" : "02-letter-a.svg",
+          "name" : "Alphabetic input"
+        },
+        {
+          "fill-specializations" : [
+            {
+              "value" : {
+                "solid" : "srgb:0.96078,0.98039,1.00000,1.00000"
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "solid" : "srgb:0.71373,0.78824,0.96078,1.00000"
+              }
+            },
+            {
+              "appearance" : "tinted",
+              "value" : {
+                "solid" : "extended-gray:0.90000,1.00000"
+              }
+            }
+          ],
+          "glass" : true,
+          "image-name" : "01-back-card.svg",
+          "name" : "Rear keycap"
+        }
+      ],
+      "lighting" : "combined",
+      "name" : "02 · Alphabetic input",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.23999999999999999
+      },
+      "specular" : true,
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.10000000000000001
+      }
+    },
+    {
+      "layers" : [
+        {
+          "glass" : true,
+          "image-name" : "05-flow.svg",
+          "name" : "Opposing directions"
+        }
+      ],
+      "lighting" : "combined",
+      "name" : "01 · Automatic flow",
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.12
+      },
+      "specular" : true,
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.29999999999999999
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : [
+      "macOS"
+    ]
+  }
+}

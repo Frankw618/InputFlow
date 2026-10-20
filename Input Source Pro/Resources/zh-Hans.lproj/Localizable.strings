@@ -1,9 +1,9 @@
-"Input Source Pro" = "Input Source Pro";
+"InputFlow" = "InputFlow";
 "Preferences" = "设置";
 "Quit" = "退出";
 "Default Keyboard for %@" = "为「%@」设置默认输入法";
 "Current App" = "当前应用";
-"Default Keyboard Tooltip" = "选择空选项时，Input Source Pro 不会自动切换当前 App 的输入法";
+"Default Keyboard Tooltip" = "选择空选项时，InputFlow 不会自动切换当前 App 的输入法";
 "Default" = "默认";
 
 "General" = "通用";
@@ -18,7 +18,7 @@
 "Support Spotlight-Like Apps" = "支持「聚焦」类应用";
 "Enhanced Mode" = "增强模式";
 "Enhanced Mode Description" = "使用辅助功能权限识别网页，并支持 Spotlight 等应用。";
-"Enhanced Mode Permission Description" = "为了启用「增强模式」，Input Source Pro 需要你为它开启系统的「辅助功能」权限。";
+"Enhanced Mode Permission Description" = "为了启用「增强模式」，InputFlow 需要你为它开启系统的「辅助功能」权限。";
 "Open Accessibility Preferences" = "打开「辅助功能」设置";
 
 "For All Apps and Websites" = "适用于所有应用和网站";
@@ -66,7 +66,7 @@
 
 "DOMAIN-SUFFIX Explanation" = "当前规则会匹配域名后缀。比如 `google.com` 会匹配 `www.google.com` 、 `mail.google.com` 以及 `google.com` 本身，但**不会**匹配到 `xxx-google.com`。";
 "DOMAIN Explanation" = "当前规则会匹配完整域名。比如 `google.com` 只会匹配 `google.com`，而 `www.google.com` 、`mail.google.com` 以及 `xxx-google.com` 则**不会**被匹配到。";
-"URL-REGEX Explanation" = "当前规则会使用[正则表达式](https://inputsource.pro/help/regex)进行匹配。在使用时请不要忘了对特殊字符（比如 `\\` 符号）进行转义。";
+"URL-REGEX Explanation" = "当前规则会使用正则表达式进行匹配。在使用时请不要忘了对特殊字符（比如 `\\` 符号）进行转义。";
 
 "Default Keyboard for Address Bar" = "地址栏默认输入法";
 
@@ -85,10 +85,15 @@
 "Settings Imported Message" = "设置已成功导入。";
 "Export Settings Failed" = "导出设置失败";
 "Import Settings Failed" = "导入设置失败";
-"No valid file path was provided. Use an absolute path, e.g. inputsourcepro://import?path=/path/to/settings.json" = "未提供有效的文件路径。请使用绝对路径，例如：inputsourcepro://import?path=/path/to/settings.json";
+"No valid file path was provided. Use an absolute path, e.g. inputflow://import?path=/path/to/settings.json" = "未提供有效的文件路径。请使用绝对路径，例如：inputflow://import?path=/path/to/settings.json";
 "Replace Current Settings?" = "替换当前设置？";
 "Import Settings Confirmation Message" = "导入此文件将替换当前的自动切换设置及应用和网页规则。";
 "Unsupported settings backup version %@" = "不支持的设置备份版本 %@。";
 "Unable to save imported settings." = "无法保存导入的设置。";
 
-"Personal · Based on Beta 1175" = "个人版 · 基于 Beta 1175";
+"Upstream Attribution" = "基于 Runju 与 Die2 开发的 Input Source Pro · GPL-3.0";
+"Accessibility Setup Instructions" = "在“系统设置 → 隐私与安全性 → 辅助功能”中打开 InputFlow。若列表中没有它，点击“+”，从“应用程序”中添加 InputFlow。";
+
+// Independent rule migration
+"Unable to Open Rules" = "无法打开规则";
+"InputFlow could not open or migrate your rules. Existing Input Source Pro data has not been changed." = "InputFlow 无法打开或迁移规则。原 Input Source Pro 数据未被更改。";

@@ -12,35 +12,35 @@ final class AppURLActionTests: XCTestCase {
 
     func testHostFormImportWithPath() {
         XCTAssertEqual(
-            action("inputsourcepro://import?path=/tmp/settings.json"),
+            action("inputflow://import?path=/tmp/settings.json"),
             .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: false)
         )
     }
 
     func testPathFormImportWithPath() {
         XCTAssertEqual(
-            action("inputsourcepro:import?path=/tmp/settings.json"),
+            action("inputflow:import?path=/tmp/settings.json"),
             .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: false)
         )
     }
 
     func testTripleSlashFormImportWithPath() {
         XCTAssertEqual(
-            action("inputsourcepro:///import?path=/tmp/settings.json"),
+            action("inputflow:///import?path=/tmp/settings.json"),
             .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: false)
         )
     }
 
     func testSchemeAndActionAreCaseInsensitive() {
         XCTAssertEqual(
-            action("InputSourcePro://IMPORT?path=/tmp/settings.json"),
+            action("InputFlow://IMPORT?path=/tmp/settings.json"),
             .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: false)
         )
     }
 
     func testPercentEncodedPathIsDecodedOnce() {
         guard case let .importSettings(fileURL, _) =
-            action("inputsourcepro://import?path=/tmp/my%20config.json")
+            action("inputflow://import?path=/tmp/my%20config.json")
         else {
             return XCTFail("Expected importSettings")
         }
@@ -49,7 +49,7 @@ final class AppURLActionTests: XCTestCase {
 
     func testTildeIsExpanded() {
         guard case let .importSettings(fileURL, _) =
-            action("inputsourcepro://import?path=~/settings.json")
+            action("inputflow://import?path=~/settings.json")
         else {
             return XCTFail("Expected importSettings")
         }
@@ -58,25 +58,25 @@ final class AppURLActionTests: XCTestCase {
     }
 
     func testMissingPathQueryItem() {
-        XCTAssertEqual(action("inputsourcepro://import"), .importInvalidPath)
+        XCTAssertEqual(action("inputflow://import"), .importInvalidPath)
     }
 
     func testEmptyPathQueryItem() {
-        XCTAssertEqual(action("inputsourcepro://import?path="), .importInvalidPath)
+        XCTAssertEqual(action("inputflow://import?path="), .importInvalidPath)
     }
 
     func testRelativePathIsRejected() {
         // A GUI app launched via `open` runs with CWD `/`, so a relative path
         // could never resolve to what the caller meant — reject it outright.
-        XCTAssertEqual(action("inputsourcepro://import?path=settings.json"), .importInvalidPath)
-        XCTAssertEqual(action("inputsourcepro://import?path=./settings.json"), .importInvalidPath)
+        XCTAssertEqual(action("inputflow://import?path=settings.json"), .importInvalidPath)
+        XCTAssertEqual(action("inputflow://import?path=./settings.json"), .importInvalidPath)
     }
 
     func testHostFormTrailingPathSegmentsAreIgnored() {
         // Only the first segment is the action; trailing junk is ignored so a
         // recognized action with extra path still resolves.
         XCTAssertEqual(
-            action("inputsourcepro://import/extra?path=/tmp/settings.json"),
+            action("inputflow://import/extra?path=/tmp/settings.json"),
             .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: false)
         )
     }
@@ -85,28 +85,28 @@ final class AppURLActionTests: XCTestCase {
         // Same leniency through the host-less path-form branch (`split("/").first`),
         // which the host-form case above never reaches.
         XCTAssertEqual(
-            action("inputsourcepro:import/extra?path=/tmp/settings.json"),
+            action("inputflow:import/extra?path=/tmp/settings.json"),
             .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: false)
         )
     }
 
     func testSilentFlagOneIsParsed() {
         XCTAssertEqual(
-            action("inputsourcepro://import?path=/tmp/settings.json&silent=1"),
+            action("inputflow://import?path=/tmp/settings.json&silent=1"),
             .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: true)
         )
     }
 
     func testSilentFlagTrueIsParsedCaseInsensitively() {
         XCTAssertEqual(
-            action("inputsourcepro://import?path=/tmp/settings.json&silent=TRUE"),
+            action("inputflow://import?path=/tmp/settings.json&silent=TRUE"),
             .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: true)
         )
     }
 
     func testSilentDefaultsToFalseWhenAbsent() {
         XCTAssertEqual(
-            action("inputsourcepro://import?path=/tmp/settings.json"),
+            action("inputflow://import?path=/tmp/settings.json"),
             .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: false)
         )
     }
@@ -116,7 +116,7 @@ final class AppURLActionTests: XCTestCase {
         // confirming behaviour so a typo can't silently swallow the alert.
         for value in ["0", "yes", "false", ""] {
             XCTAssertEqual(
-                action("inputsourcepro://import?path=/tmp/settings.json&silent=\(value)"),
+                action("inputflow://import?path=/tmp/settings.json&silent=\(value)"),
                 .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: false),
                 "silent=\(value) should not enable silent mode"
             )
@@ -124,7 +124,7 @@ final class AppURLActionTests: XCTestCase {
     }
 
     func testUnknownActionIsUnsupported() {
-        XCTAssertEqual(action("inputsourcepro://export?path=/tmp/settings.json"), .unsupported)
+        XCTAssertEqual(action("inputflow://export?path=/tmp/settings.json"), .unsupported)
     }
 
     func testForeignSchemeIsUnsupported() {

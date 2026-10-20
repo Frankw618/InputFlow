@@ -16,7 +16,7 @@ struct PreferencesView: View {
                     VStack {
                         Button(action: {}) {
                             // Trap default focus ring
-                            Text("Input Source Pro")
+                            Text("InputFlow")
                         }
 
                         Spacer()
@@ -58,7 +58,7 @@ struct PreferencesView: View {
                     Spacer()
 
                     VStack(spacing: 4) {
-                        Text("Personal · Based on Beta 1175".i18n())
+                        Text("InputFlow".i18n())
                             .multilineTextAlignment(.center)
                         Text("\(preferencesVM.versionStr) (\(preferencesVM.buildStr))")
                     }
@@ -80,7 +80,7 @@ struct PreferencesView: View {
                             .frame(width: 20)
 
                         VStack(alignment: .leading, spacing: 0) {
-                            Text("Input Source Pro")
+                            Text("InputFlow")
                                 .font(.system(size: 12, weight: .semibold))
                                 .opacity(0.8)
 

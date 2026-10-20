@@ -106,7 +106,7 @@ class StatusItemController {
         let menu = NSMenu()
 
         let items = [
-            NSMenuItem(title: "Input Source Pro".i18n(), action: nil, keyEquivalent: ""),
+            NSMenuItem(title: "InputFlow".i18n(), action: nil, keyEquivalent: ""),
             addBrowserRuleMenu ?? addRuleMenu,
             NSMenuItem.separator(),
             settingsMenu,

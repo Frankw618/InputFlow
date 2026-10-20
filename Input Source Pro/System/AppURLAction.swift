@@ -1,20 +1,20 @@
 import Foundation
 
-/// The custom URL scheme Input Source Pro registers (see `CFBundleURLTypes` in
+/// The custom URL scheme InputFlow registers (see `CFBundleURLTypes` in
 /// `Info.plist`). Used to trigger actions from the command line, e.g.
-/// `open "inputsourcepro://import?path=/path/to/settings.json"`.
+/// `open "inputflow://import?path=/path/to/settings.json"`.
 enum AppURLScheme {
-    static let scheme = "inputsourcepro"
+    static let scheme = "inputflow"
 }
 
-/// The parsed meaning of an incoming `inputsourcepro://` URL.
+/// The parsed meaning of an incoming `inputflow://` URL.
 ///
 /// Parsing never throws: URLs that aren't ours resolve to `.unsupported`, and a
 /// recognized `import` action with no usable `path` resolves to
 /// `.importInvalidPath`, so the caller can surface a helpful error instead of
 /// failing silently.
 enum AppURLAction: Equatable {
-    /// Not an `inputsourcepro` URL, or an unrecognized action — ignore silently.
+    /// Not an `inputflow` URL, or an unrecognized action — ignore silently.
     case unsupported
     /// An `import` action whose `path` query item was missing, empty, or — after
     /// tilde expansion — not an absolute path (see `path(from:)`).
@@ -51,8 +51,8 @@ enum AppURLAction: Equatable {
     }
 
     /// The action name, tolerating both the host form
-    /// (`inputsourcepro://import?...`) and the path form
-    /// (`inputsourcepro:import?...` / `inputsourcepro:///import?...`). Only the
+    /// (`inputflow://import?...`) and the path form
+    /// (`inputflow:import?...` / `inputflow:///import?...`). Only the
     /// first segment is the action; any trailing path (`.../import/extra`) is
     /// ignored, so a recognized action with extra junk still resolves.
     private static func action(from components: URLComponents) -> String {

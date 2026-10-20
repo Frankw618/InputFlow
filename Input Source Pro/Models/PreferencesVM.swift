@@ -38,6 +38,8 @@ final class PreferencesVM: ObservableObject {
     }
 
     let container: NSPersistentContainer
+    private(set) var startupError: Error?
+    private(set) var legacyRuleMigrationResult: LegacyRuleMigration.Result?
 
     let versionStr = Bundle.main.displayVersion
 
@@ -46,10 +48,12 @@ final class PreferencesVM: ObservableObject {
     init(permissionsVM: PermissionsVM) {
         self.permissionsVM = permissionsVM
         container = NSPersistentContainer(name: "Main")
-        container.loadPersistentStores { _, error in
-            if let error = error {
-                print("Core Data 'Main' failed to load: \(error.localizedDescription)")
-            }
+        do {
+            try InputFlowStorage.loadStore(in: container)
+            legacyRuleMigrationResult = try LegacyRuleMigration.migrateIfNeeded(into: container.viewContext)
+        } catch {
+            startupError = error
+            return
         }
 
         $preferences
@@ -58,13 +62,6 @@ final class PreferencesVM: ObservableObject {
             .sink { LaunchAtLogin.isEnabled = $0 }
             .store(in: cancelBag)
 
-        if preferences.prevInstalledBuildVersion == 0 {
-            for filterApp in filterApps(NSWorkspace.shared.runningApplications) {
-                addAppCustomization(filterApp)
-            }
-        }
-
-        cleanRemovedAppCustomizationIfNeed()
         update { $0.migrateCJKVFixStrategyIfNeed() }
     }
 

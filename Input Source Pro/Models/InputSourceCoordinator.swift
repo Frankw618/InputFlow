@@ -22,7 +22,7 @@ final class InputSourceCoordinator {
     private let cancelBag = CancelBag()
     private let actions = SourceReconciliationCore.SerializedActionRelay<Action>(
         onFault: { fault in
-            NSLog("Input Source Pro: input-source action relay TERMINAL FAULT %@; subsequent actions rejected until restart", String(describing: fault))
+            NSLog("InputFlow: input-source action relay TERMINAL FAULT %@; subsequent actions rejected until restart", String(describing: fault))
         }
     )
 

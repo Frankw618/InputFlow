@@ -1,9 +1,9 @@
-"Input Source Pro" = "Input Source Pro";
+"InputFlow" = "InputFlow";
 "Preferences" = "設定";
 "Quit" = "終了";
 "Default Keyboard for %@" = "%@のデフォルトキーボード";
 "Current App" = "現在のアプリ";
-"Default Keyboard Tooltip" = "空白のまま (デフォルト) にしておくと、Input Source Pro はキーボードを切り替えません";
+"Default Keyboard Tooltip" = "空白のまま (デフォルト) にしておくと、InputFlow はキーボードを切り替えません";
 "Default" = "デフォルト";
 
 "General" = "一般";
@@ -17,7 +17,7 @@
 "Launch at Login" = "ログイン時に起動";
 "Enhanced Mode" = "拡張モード";
 "Enhanced Mode Description" = "アクセシビリティ権限を使用して Web サイトを検出し、Spotlight などのアプリに対応します。";
-"Enhanced Mode Permission Description" = "Input Source Proは**拡張モード**を有効にするためにアクセシビリティの権限が必要です。";
+"Enhanced Mode Permission Description" = "InputFlowは**拡張モード**を有効にするためにアクセシビリティの権限が必要です。";
 "Open Accessibility Preferences" = "アクセシビリティ設定を開く";
 
 "For All Apps and Websites" = "全アプリ・ウェブサイトに";
@@ -48,7 +48,7 @@
 
 "Permission Required" = "許可が必要です";
 "Authorized" = "認証済み";
-"Browser Rules Accessibility Permission Description" = "ブラウザタブが切り替わるのを検知するために、Input Source Proには**アクセシビリティ**権限が必要です。";
+"Browser Rules Accessibility Permission Description" = "ブラウザタブが切り替わるのを検知するために、InputFlowには**アクセシビリティ**権限が必要です。";
 
 "Edit" = "編集";
 "Match" = "マッチ";
@@ -63,7 +63,7 @@
 
 "DOMAIN-SUFFIX Explanation" = "ドメイン接尾辞でURLをマッチさせます。例えば、「google.com」は、「www.google.com」、「mail.google.com」、「google.com」にマッチしますが、「xxx-google.com」には**マッチしません**。";
 "DOMAIN Explanation" = "正確なドメインでURLをマッチさせます。例えば、「google.com」は、「google.com」にマッチしますが、「www.google.com」や「mail.google.com」には**マッチしません**。";
-"URL-REGEX Explanation" = "[正規表現](https://inputsource.pro/help/regex)を使用してURLをマッチさせます。特殊文字（'\\'、'.'など）をエスケープするのを忘れないでください。";
+"URL-REGEX Explanation" = "正規表現を使用してURLをマッチさせます。特殊文字（'\\'、'.'など）をエスケープするのを忘れないでください。";
 
 "Default Keyboard for Address Bar" = "アドレスバー用のデフォルトキーボード";
 
@@ -82,10 +82,15 @@
 "Settings Imported Message" = "設定を正常に読み込みました。";
 "Export Settings Failed" = "設定の書き出しに失敗しました";
 "Import Settings Failed" = "設定の読み込みに失敗しました";
-"No valid file path was provided. Use an absolute path, e.g. inputsourcepro://import?path=/path/to/settings.json" = "有効なファイルパスが指定されていません。絶対パスを使用してください。例: inputsourcepro://import?path=/path/to/settings.json";
+"No valid file path was provided. Use an absolute path, e.g. inputflow://import?path=/path/to/settings.json" = "有効なファイルパスが指定されていません。絶対パスを使用してください。例: inputflow://import?path=/path/to/settings.json";
 "Replace Current Settings?" = "現在の設定を置き換えますか？";
 "Import Settings Confirmation Message" = "このファイルを読み込むと、自動切り替え設定とアプリ・Web サイトのルールが置き換わります。";
 "Unsupported settings backup version %@" = "サポートされていない設定バックアップバージョン %@ です。";
 "Unable to save imported settings." = "読み込んだ設定を保存できません。";
 
-"Personal · Based on Beta 1175" = "個人用 · Beta 1175 ベース";
+"Upstream Attribution" = "Runju と Die2 による Input Source Pro をベースに開発 · GPL-3.0";
+"Accessibility Setup Instructions" = "システム設定 → プライバシーとセキュリティ → アクセシビリティで InputFlow を有効にしてください。一覧にない場合は「+」からアプリケーション内の InputFlow を追加してください。";
+
+// Independent rule migration
+"Unable to Open Rules" = "ルールを開けません";
+"InputFlow could not open or migrate your rules. Existing Input Source Pro data has not been changed." = "InputFlow はルールを開くか移行できませんでした。既存の Input Source Pro データは変更されていません。";

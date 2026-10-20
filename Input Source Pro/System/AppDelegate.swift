@@ -41,7 +41,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var isReadyForURLs = false
     private var pendingURLs: [URL] = []
 
-    /// Timestamp of the most recent `inputsourcepro://` action. An activation that
+    /// Timestamp of the most recent `inputflow://` action. An activation that
     /// lands within `urlActivationSuppressionWindow` of it is the foregrounding
     /// `open` triggers, so it must not also pop Preferences. A timestamp (vs. a
     /// one-shot flag) auto-expires — it can't linger and swallow a later genuine
@@ -77,6 +77,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         navigationVM = NavigationVM()
         permissionsVM = PermissionsVM()
         preferencesVM = PreferencesVM(permissionsVM: permissionsVM)
+        if let error = preferencesVM.startupError {
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+            presentResultAlert(
+                title: "Unable to Open Rules".i18n(),
+                message: "InputFlow could not open or migrate your rules. Existing Input Source Pro data has not been changed.".i18n() + "\n\n" + error.localizedDescription,
+                style: .critical
+            )
+            NSApp.terminate(nil)
+            return
+        }
         applicationVM = ApplicationVM(preferencesVM: preferencesVM)
         inputSourceVM = InputSourceVM(preferencesVM: preferencesVM)
         inputSourceCoordinator = InputSourceCoordinator(
@@ -104,7 +115,19 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidBecomeActive(_: Notification) {
-        guard shouldRunApplication, isReadyForURLs,
+        requestPreferencesOpen()
+    }
+
+    func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows _: Bool) -> Bool {
+        // Opening an already-running menu-bar app need not activate it again.
+        // Handle the reopen event directly, including when Settings is closed.
+        requestPreferencesOpen()
+        return false
+    }
+
+    @MainActor
+    private func requestPreferencesOpen() {
+        guard shouldRunApplication,
               !InputSourceSwitcher.isHandlingTemporaryInputWindowActivation
         else { return }
 
@@ -115,7 +138,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // grace window; a URL action that lands in the meantime records its
         // timestamp and cancels the Preferences open.
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.urlActivationGrace) { [weak self] in
-            guard let self, self.shouldRunApplication, self.isReadyForURLs else { return }
+            guard let self, self.shouldRunApplication, self.isReadyForURLs,
+                  !InputSourceSwitcher.isHandlingTemporaryInputWindowActivation
+            else { return }
             if Self.shouldSuppressPreferences(lastURLActionAt: self.lastURLActionAt, now: Date()) {
                 return
             }
@@ -123,7 +148,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Handles `inputsourcepro://` URLs delivered by `open` (e.g. for CLI-driven
+    /// Handles `inputflow://` URLs delivered by `open` (e.g. for CLI-driven
     /// config import). AppKit calls this on the main thread for both already-running
     /// and freshly-launched instances.
     func application(_: NSApplication, open urls: [URL]) {
@@ -168,7 +193,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         case .importInvalidPath:
             presentResultAlert(
                 title: "Import Settings Failed".i18n(),
-                message: "No valid file path was provided. Use an absolute path, e.g. inputsourcepro://import?path=/path/to/settings.json".i18n(),
+                message: "No valid file path was provided. Use an absolute path, e.g. inputflow://import?path=/path/to/settings.json".i18n(),
                 style: .critical
             )
         case let .importSettings(fileURL, silent):
@@ -210,7 +235,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             let data = try preferencesVM.exportSettingsBackupData()
             let directory = try FileManager.default
                 .url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-                .appendingPathComponent("Input Source Pro", isDirectory: true)
+                .appendingPathComponent("InputFlow", isDirectory: true)
                 .appendingPathComponent("Backups", isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 

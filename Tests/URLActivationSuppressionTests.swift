@@ -23,7 +23,7 @@ final class URLActivationSuppressionTests: XCTestCase {
 
         delegate.applicationDidFinishLaunching(Notification(name: NSApplication.didFinishLaunchingNotification))
         delegate.applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
-        delegate.application(NSApplication.shared, open: [URL(string: "inputsourcepro://import?path=/tmp/test.json")!])
+        delegate.application(NSApplication.shared, open: [URL(string: "inputflow://import?path=/tmp/test.json")!])
         delegate.openPreferencesAtFirstLaunch()
         delegate.updateInstallVersionInfo()
 
@@ -31,6 +31,23 @@ final class URLActivationSuppressionTests: XCTestCase {
         XCTAssertNil(delegate.permissionsVM)
         XCTAssertNil(delegate.applicationVM)
         XCTAssertNil(delegate.inputSourceVM)
+        XCTAssertNil(delegate.inputSourceCoordinator)
+        XCTAssertNil(delegate.statusItemController)
+    }
+
+    @MainActor
+    func testHostedReopenLeavesProductionRuntimeUninitialized() {
+        let delegate = AppDelegate(isTestHost: true)
+
+        for hasVisibleWindows in [false, true] {
+            XCTAssertFalse(delegate.applicationShouldHandleReopen(
+                NSApplication.shared,
+                hasVisibleWindows: hasVisibleWindows
+            ))
+        }
+
+        XCTAssertNil(delegate.preferencesVM)
+        XCTAssertNil(delegate.applicationVM)
         XCTAssertNil(delegate.inputSourceCoordinator)
         XCTAssertNil(delegate.statusItemController)
     }

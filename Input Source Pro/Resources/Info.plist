@@ -25,7 +25,7 @@
 			<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>inputsourcepro</string>
+				<string>inputflow</string>
 			</array>
 		</dict>
 	</array>
@@ -35,9 +35,9 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © Runju Huang and Input Source Pro contributors. GPL-3.0.</string>
-	<key>ISPReleaseChannel</key>
-	<string>personal</string>
 	<key>UIDesignRequiresCompatibility</key>
 	<true/>
+	<key>CFBundleDisplayName</key>
+	<string>InputFlow</string>
 </dict>
 </plist>

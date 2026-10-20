@@ -121,6 +121,9 @@
 		D60002422F20000000000242 /* SpotlightCompatibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D60002412F20000000000241 /* SpotlightCompatibilityTests.swift */; };
 		FA2000000000000000000001 /* InputSourceCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA1000000000000000000001 /* InputSourceCoordinator.swift */; };
 		FA2000000000000000000002 /* SettingsBackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA1000000000000000000002 /* SettingsBackupTests.swift */; };
+		FA2000000000000000000003 /* LegacyRuleMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA1000000000000000000003 /* LegacyRuleMigration.swift */; };
+		FA2000000000000000000004 /* LegacyRuleMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA1000000000000000000004 /* LegacyRuleMigrationTests.swift */; };
+		FA2000000000000000000005 /* InputFlow.icon in Resources */ = {isa = PBXBuildFile; fileRef = FA1000000000000000000005 /* InputFlow.icon */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -149,7 +152,7 @@
 		4A1F25212830C3E400001BAB /* Bundle+Version.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Bundle+Version.swift"; sourceTree = "<group>"; };
 		4A20AD6028904B3A00620D14 /* NoAnimation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoAnimation.swift; sourceTree = "<group>"; };
 		4A20AD6228926DFA00620D14 /* NavigationVM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NavigationVM.swift; sourceTree = "<group>"; };
-		4A2A172B280BA6A600E13249 /* Input Source Pro.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Input Source Pro.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		4A2A172B280BA6A600E13249 /* Input Source Pro.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = InputFlow.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4A2A1732280BA6A800E13249 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		4A2A1735280BA6A800E13249 /* Preview Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "Preview Assets.xcassets"; sourceTree = "<group>"; };
 		4A2A1737280BA6A800E13249 /* Signing.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Signing.entitlements; sourceTree = "<group>"; };
@@ -252,6 +255,9 @@
 		D60002412F20000000000241 /* SpotlightCompatibilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpotlightCompatibilityTests.swift; sourceTree = "<group>"; };
 		FA1000000000000000000001 /* InputSourceCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputSourceCoordinator.swift; sourceTree = "<group>"; };
 		FA1000000000000000000002 /* SettingsBackupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsBackupTests.swift; sourceTree = "<group>"; };
+		FA1000000000000000000003 /* LegacyRuleMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyRuleMigration.swift; sourceTree = "<group>"; };
+		FA1000000000000000000004 /* LegacyRuleMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyRuleMigrationTests.swift; sourceTree = "<group>"; };
+		FA1000000000000000000005 /* InputFlow.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = InputFlow.icon; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -324,6 +330,7 @@
 		4A2A174B280BA7FA00E13249 /* Persistence */ = {
 			isa = PBXGroup;
 			children = (
+				FA1000000000000000000003 /* LegacyRuleMigration.swift */,
 				4A2A174C280BA7FA00E13249 /* AppRule.swift */,
 				4A4167272813A61F00CCC28C /* BrowserRule.swift */,
 				4A2A174D280BA7FA00E13249 /* Main.xcdatamodeld */,
@@ -441,6 +448,7 @@
 		4A2AACC9280BABD200CA8124 /* Resources */ = {
 			isa = PBXGroup;
 			children = (
+				FA1000000000000000000005 /* InputFlow.icon */,
 				4A2A1732280BA6A800E13249 /* Assets.xcassets */,
 				4A2AACCA280BAD3700CA8124 /* Info.plist */,
 				4A5BABE92830A720009F42D7 /* Localizable.strings */,
@@ -540,6 +548,7 @@
 		D60000042F20000000000004 /* Tests */ = {
 			isa = PBXGroup;
 			children = (
+				FA1000000000000000000004 /* LegacyRuleMigrationTests.swift */,
 				FA1000000000000000000002 /* SettingsBackupTests.swift */,
 				D60001012F20000000000101 /* AppKindComparisonTests.swift */,
 				D60000512F20000000000051 /* InputSourceDeduplicationTests.swift */,
@@ -658,6 +667,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FA2000000000000000000005 /* InputFlow.icon in Resources */,
 				4A2A1736280BA6A800E13249 /* Preview Assets.xcassets in Resources */,
 				4A5BABE72830A720009F42D7 /* Localizable.strings in Resources */,
 				4A2A1733280BA6A800E13249 /* Assets.xcassets in Resources */,
@@ -700,6 +710,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FA2000000000000000000003 /* LegacyRuleMigration.swift in Sources */,
 				FA2000000000000000000001 /* InputSourceCoordinator.swift in Sources */,
 				D57925902A1AB1DA003B83EA /* NSRunningApplication+FloatingApp.swift in Sources */,
 				4A2A179B280BA7FA00E13249 /* RulesSettingsView.swift in Sources */,
@@ -799,6 +810,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				FA2000000000000000000004 /* LegacyRuleMigrationTests.swift in Sources */,
 				FA2000000000000000000002 /* SettingsBackupTests.swift in Sources */,
 				D60001022F20000000000102 /* AppKindComparisonTests.swift in Sources */,
 				D60000522F20000000000052 /* InputSourceDeduplicationTests.swift in Sources */,
@@ -964,12 +976,12 @@
 		4A2A173B280BA6A800E13249 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = InputFlow;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "Input Source Pro/Resources/Signing.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1176;
+				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Input Source Pro/Preview Content\"";
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -988,9 +1000,10 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
-				MARKETING_VERSION = 2.12.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.runjuu.Input-Source-Pro";
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.frank.InputFlow;
+				PRODUCT_MODULE_NAME = Input_Source_Pro;
+				PRODUCT_NAME = InputFlow;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};
@@ -999,12 +1012,12 @@
 		4A2A173C280BA6A800E13249 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = InputFlow;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "Input Source Pro/Resources/Signing.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1176;
+				CURRENT_PROJECT_VERSION = 1;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Input Source Pro/Preview Content\"";
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -1023,9 +1036,10 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
-				MARKETING_VERSION = 2.12.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.runjuu.Input-Source-Pro";
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.frank.InputFlow;
+				PRODUCT_MODULE_NAME = Input_Source_Pro;
+				PRODUCT_NAME = InputFlow;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 			};
@@ -1043,10 +1057,10 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.runjuu.Input-Source-Pro.Tests";
+				PRODUCT_BUNDLE_IDENTIFIER = com.frank.InputFlow.Tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Input Source Pro.app/Contents/MacOS/Input Source Pro";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/InputFlow.app/Contents/MacOS/InputFlow";
 			};
 			name = Debug;
 		};
@@ -1062,10 +1076,10 @@
 					"@loader_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 12.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.runjuu.Input-Source-Pro.Tests";
+				PRODUCT_BUNDLE_IDENTIFIER = com.frank.InputFlow.Tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Input Source Pro.app/Contents/MacOS/Input Source Pro";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/InputFlow.app/Contents/MacOS/InputFlow";
 			};
 			name = Release;
 		};

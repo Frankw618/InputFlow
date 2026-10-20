@@ -90,8 +90,8 @@ struct GeneralSettingsView: View {
                 }
 
                 VStack(spacing: 4) {
-                    Text("Personal · Based on Beta 1175".i18n())
-                    Text("Created by Runju & Die2 · GPL-3.0")
+                    Text("InputFlow \(preferencesVM.versionStr)")
+                    Text("Upstream Attribution".i18n())
                 }
                 .font(.footnote)
                 .foregroundColor(.secondary)
@@ -117,7 +117,7 @@ struct GeneralSettingsView: View {
         panel.title = "Export Settings".i18n()
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
-        panel.nameFieldStringValue = "input-source-pro-settings"
+        panel.nameFieldStringValue = "inputflow-settings"
         panel.allowedContentTypes = [.json]
 
         guard panel.runModal() == .OK,

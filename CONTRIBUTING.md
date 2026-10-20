@@ -104,7 +104,7 @@ Thank you again for your interest in contributing!
 ## Diagnosing automatic switching
 
 Debug builds record input-source events in `input-source.log` and
-`input-source-previous.log` under `~/Library/Logs/Input Source Pro/`. Run only
+`input-source-previous.log` under `~/Library/Logs/InputFlow/`. Run only
 one copy of the app, reproduce the issue, and quit normally after queued writes
 finish. Record the approximate time and focused application.
 

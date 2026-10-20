@@ -52,14 +52,14 @@ enum InputSourceDiagnostics {
     }
 
     private final class Writer: @unchecked Sendable {
-        private let queue = DispatchQueue(label: "dev.inputsourcepro.input-source-diagnostics", qos: .utility)
+        private let queue = DispatchQueue(label: "com.frank.InputFlow.input-source-diagnostics", qos: .utility)
         private var handle: FileHandle?
         private var byteCount: UInt64 = 0
         private var failed = false
         private let limit: UInt64 = 5 * 1024 * 1024
         private let session = UUID().uuidString
         private let directory = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/Input Source Pro", isDirectory: true)
+            .appendingPathComponent("Library/Logs/InputFlow", isDirectory: true)
 
         func enqueue(_ line: String) {
             queue.async { [self] in
