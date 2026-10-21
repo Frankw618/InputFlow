@@ -26,6 +26,16 @@ final class CursorLagFixService {
         let desired: Value
     }
 
+    /// The command failed after it could have changed the feature flag. Keep
+    /// the failure visible while carrying the restart obligation to the UI.
+    struct IncompleteChangeError: LocalizedError {
+        let underlyingError: Error
+
+        var errorDescription: String? {
+            "Cursor Fix Setting May Have Changed".i18n() + "\n\n" + underlyingError.localizedDescription
+        }
+    }
+
     enum Failure: LocalizedError {
         case invalidFile, invalidSnapshot, cancelled, verificationFailed
         case rejectedBeforeWrite(String)
@@ -94,13 +104,20 @@ final class CursorLagFixService {
             if !enabled { defaults.removeObject(forKey: Self.snapshotKey) }
             return (try status(), true)
         } catch {
+            let definitelyDidNotWrite = (error as? Failure)?.definitelyDidNotWrite == true
+            let after = try? readSetting()
             // Preserve recovery information after a partial/uncertain write.
             if createdSnapshot {
-                if (error as? Failure)?.definitelyDidNotWrite == true {
+                if definitelyDidNotWrite {
                     defaults.removeObject(forKey: Self.snapshotKey)
-                } else if (try? readSetting()) == before {
+                } else if after == before {
                     defaults.removeObject(forKey: Self.snapshotKey)
                 }
+            }
+            // Compare only the cursor flag, not unrelated keys or plist format.
+            // An unreadable result must not silently lose a possible restart.
+            if !definitelyDidNotWrite, after == nil || after?.value != before.value {
+                throw IncompleteChangeError(underlyingError: error)
             }
             throw error
         }
@@ -292,11 +309,12 @@ final class CursorLagFixModel: ObservableObject {
             let result = try await service.setEnabled(enabled)
             status = result.status
             if result.changed {
-                defaults.set(bootSessionIdentifier() ?? Self.unknownBootSession,
-                             forKey: Self.restartBootSessionKey)
-                requiresRestart = true
+                markRestartRequired()
             }
         } catch {
+            if error is CursorLagFixService.IncompleteChangeError {
+                markRestartRequired()
+            }
             let failureMessage = error.localizedDescription
             if (error as? CursorLagFixService.Failure)?.definitelyDidNotWrite == true {
                 // Another process may have changed the file during the prompt.
@@ -312,6 +330,12 @@ final class CursorLagFixModel: ObservableObject {
             }
             errorMessage = failureMessage
         }
+    }
+
+    private func markRestartRequired() {
+        defaults.set(bootSessionIdentifier() ?? Self.unknownBootSession,
+                     forKey: Self.restartBootSessionKey)
+        requiresRestart = true
     }
 
     private func refreshRestartRequirement() {

@@ -144,6 +144,136 @@ final class CursorLagFixTests: XCTestCase {
     }
 
     @MainActor
+    func testEnableWriteThenFailureKeepsRestartReminderAfterRefreshAndRelaunch() async throws {
+        let service = CursorLagFixService(fileURL: fileURL, defaults: defaults) { request in
+            try Self.runFixtureShell(request)
+            throw CursorLagFixService.Failure.commandFailed("fixture failure after writing")
+        }
+        let model = CursorLagFixModel(service: service, defaults: defaults,
+                                      bootSessionIdentifier: { "boot-one" })
+        model.refresh()
+        await model.setEnabled(true)
+        XCTAssertNil(model.status)
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertTrue(model.requiresRestart)
+        XCTAssertNotNil(defaults.object(forKey: CursorLagFixService.snapshotKey))
+
+        model.refresh()
+        XCTAssertTrue(model.isEnabled)
+        XCTAssertNil(model.errorMessage)
+        XCTAssertTrue(model.requiresRestart)
+
+        let relaunched = CursorLagFixModel(service: makeService(), defaults: defaults,
+                                           bootSessionIdentifier: { "boot-one" })
+        XCTAssertTrue(relaunched.requiresRestart)
+        let rebooted = CursorLagFixModel(service: makeService(), defaults: defaults,
+                                         bootSessionIdentifier: { "boot-two" })
+        XCTAssertFalse(rebooted.requiresRestart)
+        XCTAssertEqual(try service.status().setting.value, .disabled)
+    }
+
+    @MainActor
+    func testRestoreWriteThenFailureAlsoRequiresRestart() async throws {
+        try write(["redesigned_text_cursor": ["Enabled": true], "Other": "keep"])
+        _ = try await makeService().setEnabled(true)
+        let originalSnapshot = defaults.object(forKey: CursorLagFixService.snapshotKey) as? Data
+        let service = CursorLagFixService(fileURL: fileURL, defaults: defaults) { request in
+            try Self.runFixtureShell(request)
+            throw CursorLagFixService.Failure.commandFailed("fixture failure after restoring")
+        }
+        let model = CursorLagFixModel(service: service, defaults: defaults,
+                                      bootSessionIdentifier: { "boot-one" })
+        model.refresh()
+        await model.setEnabled(false)
+        XCTAssertNil(model.status)
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertTrue(model.requiresRestart)
+        XCTAssertEqual(defaults.object(forKey: CursorLagFixService.snapshotKey) as? Data, originalSnapshot)
+
+        model.refresh()
+        XCTAssertFalse(model.isEnabled)
+        XCTAssertTrue(model.requiresRestart)
+        XCTAssertEqual(try service.status().setting.value, .enabled)
+        XCTAssertEqual(try read()["Other"] as? String, "keep")
+        // An explicitly retried restore finishes snapshot cleanup without
+        // dropping the restart reminder from the earlier effective write.
+        await model.setEnabled(false)
+        XCTAssertNil(defaults.object(forKey: CursorLagFixService.snapshotKey))
+        XCTAssertTrue(model.requiresRestart)
+    }
+
+    @MainActor
+    func testUncertainFailureWithUnreadableResultConservativelyRemembersRestart() async throws {
+        let service = CursorLagFixService(fileURL: fileURL, defaults: defaults) { request in
+            try Data("partial invalid write".utf8).write(to: request.fileURL)
+            throw CursorLagFixService.Failure.commandFailed("fixture interrupted write")
+        }
+        let model = CursorLagFixModel(service: service, defaults: defaults,
+                                      bootSessionIdentifier: { "boot-one" })
+        model.refresh()
+        await model.setEnabled(true)
+        XCTAssertTrue(model.requiresRestart)
+        XCTAssertNil(model.status)
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertNotNil(defaults.object(forKey: CursorLagFixService.snapshotKey))
+        model.refresh()
+        XCTAssertTrue(model.requiresRestart)
+        XCTAssertNil(model.status)
+        let relaunched = CursorLagFixModel(service: makeService(), defaults: defaults,
+                                           bootSessionIdentifier: { "boot-one" })
+        XCTAssertTrue(relaunched.requiresRestart)
+    }
+
+    @MainActor
+    func testUnrelatedPlistChangeDoesNotCreateRestartReminder() async throws {
+        try write(["redesigned_text_cursor": ["Enabled": true]])
+        let service = CursorLagFixService(fileURL: fileURL, defaults: defaults) { _ in
+            try self.write(["redesigned_text_cursor": ["Enabled": true], "External": "keep"])
+            throw CursorLagFixService.Failure.commandFailed("fixture unrelated update")
+        }
+        let model = CursorLagFixModel(service: service, defaults: defaults,
+                                      bootSessionIdentifier: { "boot-one" })
+        model.refresh()
+        await model.setEnabled(true)
+        XCTAssertFalse(model.requiresRestart)
+        XCTAssertNil(defaults.object(forKey: CursorLagFixModel.restartBootSessionKey))
+        model.refresh()
+        XCTAssertFalse(model.isEnabled)
+        XCTAssertFalse(model.requiresRestart)
+    }
+
+    @MainActor
+    func testCancellationPreservesAnExistingRestartReminder() async throws {
+        defaults.set("boot-one", forKey: CursorLagFixModel.restartBootSessionKey)
+        let service = CursorLagFixService(fileURL: fileURL, defaults: defaults) { _ in
+            throw CursorLagFixService.Failure.cancelled
+        }
+        let model = CursorLagFixModel(service: service, defaults: defaults,
+                                      bootSessionIdentifier: { "boot-one" })
+        model.refresh()
+        await model.setEnabled(true)
+        XCTAssertTrue(model.requiresRestart)
+        XCTAssertEqual(defaults.object(forKey: CursorLagFixModel.restartBootSessionKey) as? String, "boot-one")
+        XCTAssertNil(defaults.object(forKey: CursorLagFixService.snapshotKey))
+    }
+
+    @MainActor
+    func testFailedVerificationAfterDifferentFlagWriteRequiresRestart() async throws {
+        try write(["redesigned_text_cursor": ["Enabled": true]])
+        let service = CursorLagFixService(fileURL: fileURL, defaults: defaults) { request in
+            try Self.apply(.init(fileURL: request.fileURL, before: request.before, desired: .missing))
+        }
+        let model = CursorLagFixModel(service: service, defaults: defaults,
+                                      bootSessionIdentifier: { "boot-one" })
+        model.refresh()
+        await model.setEnabled(true)
+        XCTAssertTrue(model.requiresRestart)
+        XCTAssertNil(model.status)
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertEqual(try service.status().setting.value, .missing)
+    }
+
+    @MainActor
     func testMalformedPlistsAndNonBooleanValuesNeverReachRunner() throws {
         var calls = 0
         let service = CursorLagFixService(fileURL: fileURL, defaults: defaults) { _ in calls += 1 }

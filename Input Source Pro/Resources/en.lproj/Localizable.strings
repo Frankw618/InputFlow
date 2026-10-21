@@ -96,7 +96,7 @@
 "Cursor Fix Invalid Snapshot" = "The saved original setting could not be read. No change was made.";
 "Cursor Fix Authorization Cancelled" = "Administrator authorization was cancelled. The requested change was not applied.";
 "Cursor Fix Verification Failed" = "The updated setting could not be confirmed. Refresh the status before trying again.";
-"Cursor Fix Command Failed" = "The system setting could not be changed.";
+"Cursor Fix Command Failed" = "The operation could not be completed.";
 
 // Rule integrity and system status
 "Enter a valid domain without a scheme, path, or port." = "Enter a valid domain without a scheme, path, or port.";
@@ -120,3 +120,5 @@
 "Import Settings Partial Login Failure" = "Rules and preferences were imported, but the login setting could not be applied. Recovery backup: %@\n\n%@";
 "Import Settings Login Approval Required" = "Settings were imported. Login launch still requires approval in System Settings.";
 "Import Settings Includes Login Setting" = "This backup also includes a login launch setting. It will be applied after the rules are imported.";
+
+"Cursor Fix Setting May Have Changed" = "The system setting may have changed despite the error. Refresh its status, then restart your Mac.";

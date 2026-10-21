@@ -58,6 +58,11 @@ restores the value recorded before enabling it, or removes the override when no
 earlier value is known. The restoration snapshot stays in local InputFlow
 preferences and is excluded from settings exports.
 
+If a command fails after the cursor flag may have changed, the error remains
+visible and the restart reminder is retained through status refresh and app
+relaunch. A confirmed system reboot clears that reminder. Cancellation and
+rejected writes do not create a new reminder.
+
 Input-source switching uses the normal system selection API. The separate CJKV
 workarounds, synthetic shortcut events, and temporary focus window are removed.
 Existing backups may contain their old preference keys; importing them does not

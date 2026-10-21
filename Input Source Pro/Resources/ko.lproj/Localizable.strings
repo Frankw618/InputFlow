@@ -96,7 +96,7 @@
 "Cursor Fix Invalid Snapshot" = "저장된 원래 설정을 읽을 수 없습니다. 변경하지 않았습니다.";
 "Cursor Fix Authorization Cancelled" = "관리자 인증이 취소되었습니다. 요청한 변경을 적용하지 않았습니다.";
 "Cursor Fix Verification Failed" = "변경된 설정을 확인할 수 없습니다. 상태를 새로 고친 후 다시 시도하십시오.";
-"Cursor Fix Command Failed" = "시스템 설정을 변경할 수 없습니다.";
+"Cursor Fix Command Failed" = "작업을 완료하지 못했습니다.";
 
 // Rule integrity and system status
 "Enter a valid domain without a scheme, path, or port." = "프로토콜, 경로, 포트 없이 올바른 도메인을 입력하세요.";
@@ -120,3 +120,5 @@
 "Import Settings Partial Login Failure" = "규칙과 환경설정은 가져왔지만 로그인 시 실행 설정은 적용하지 못했습니다. 복구 백업: %@\n\n%@";
 "Import Settings Login Approval Required" = "설정을 가져왔습니다. 로그인 시 실행은 시스템 설정에서 승인이 필요합니다.";
 "Import Settings Includes Login Setting" = "이 백업에는 로그인 시 실행 설정도 포함되어 있으며 규칙을 가져온 후 적용됩니다.";
+
+"Cursor Fix Setting May Have Changed" = "오류가 발생했지만 시스템 설정은 변경되었을 수 있습니다. 상태를 새로 고친 후 Mac을 재시동하세요.";
