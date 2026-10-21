@@ -72,6 +72,36 @@ struct SettingsBackup: Codable {
         guard schemaVersion == Self.currentSchemaVersion else {
             throw SettingsBackupError.unsupportedSchemaVersion(schemaVersion)
         }
+        try Self.validateRules(appRules: appRules, browserRules: browserRules)
+    }
+
+    static func validateRules(appRules: [SettingsBackupAppRule], browserRules: [SettingsBackupBrowserRule]) throws {
+        var appIdentifiers = Set<String>()
+        for rule in appRules {
+            guard let identifier = rule.bundleId,
+                  !identifier.isEmpty,
+                  identifier == identifier.trimmingCharacters(in: .whitespacesAndNewlines),
+                  let name = rule.bundleName, !name.isEmpty,
+                  rule.createdAt != nil, rule.url?.isFileURL == true
+            else { throw RuleValidationError.invalidApplicationRule }
+            guard appIdentifiers.insert(identifier).inserted else {
+                throw RuleValidationError.duplicateApplicationRule
+            }
+        }
+        var browserMatches = Set<String>()
+        for rule in browserRules {
+            guard let rawType = rule.typeValue, let type = BrowserRuleType(rawValue: rawType) else {
+                throw RuleValidationError.invalidRuleType
+            }
+            let value = try BrowserRule.validatedValue(type: type, value: rule.value)
+            guard browserMatches.insert("\(rawType):\(value)").inserted else {
+                throw RuleValidationError.duplicateBrowserRule
+            }
+            if let strategy = rule.keyboardRestoreStrategyRaw, !strategy.isEmpty,
+               KeyboardRestoreStrategy(rawValue: strategy) == nil {
+                throw RuleValidationError.invalidRestoreStrategy
+            }
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -350,14 +380,14 @@ private extension PreferencesVM {
             NSSortDescriptor(key: "bundleId", ascending: true),
         ]
         let browserRequest = BrowserRule.fetchRequest()
-        browserRequest.sortDescriptors = [
-            NSSortDescriptor(key: "createdAt", ascending: true),
-            NSSortDescriptor(key: "value", ascending: true),
-        ]
+        browserRequest.sortDescriptors = BrowserRule.sortDescriptors
+
+        var exportedPreferences = SettingsBackupPreferences(preferences)
+        exportedPreferences.isLaunchAtLogin = LoginItemModel.systemStatus().isRequested
 
         return SettingsBackup(
             app: .current,
-            preferences: SettingsBackupPreferences(preferences),
+            preferences: exportedPreferences,
             appRules: try container.viewContext.fetch(appRequest).map(SettingsBackupAppRule.init),
             browserRules: try container.viewContext.fetch(browserRequest).map(SettingsBackupBrowserRule.init)
         )
@@ -367,21 +397,14 @@ private extension PreferencesVM {
 extension SettingsBackup {
     /// Replace only active rule entities. Retired records stay untouched so the
     /// existing store remains compatible without a destructive migration.
+    @MainActor
     func replaceRules(in context: NSManagedObjectContext) throws {
         try validate()
-        var result: Result<Void, Error> = .success(())
-        context.performAndWait {
-            do {
-                for rule in try context.fetch(AppRule.fetchRequest()) { context.delete(rule) }
-                for rule in try context.fetch(BrowserRule.fetchRequest()) { context.delete(rule) }
-                appRules.forEach { $0.insert(in: context) }
-                browserRules.forEach { $0.insert(in: context) }
-                try context.save()
-            } catch {
-                context.rollback()
-                result = .failure(error)
-            }
+        try RuleStore.performChanges(in: context) {
+            for rule in try context.fetch(AppRule.fetchRequest()) { context.delete(rule) }
+            for rule in try context.fetch(BrowserRule.fetchRequest()) { context.delete(rule) }
+            appRules.forEach { $0.insert(in: context) }
+            browserRules.forEach { $0.insert(in: context) }
         }
-        try result.get()
     }
 }

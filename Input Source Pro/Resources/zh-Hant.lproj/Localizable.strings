@@ -100,3 +100,26 @@
 "Cursor Fix Authorization Cancelled" = "已取消管理員授權，未套用此次更改。";
 "Cursor Fix Verification Failed" = "無法確認更新後的設定。請重新整理狀態後再試。";
 "Cursor Fix Command Failed" = "無法更改系統設定。";
+
+// Rule integrity and system status
+"Enter a valid domain without a scheme, path, or port." = "請輸入有效網域，不要包含協定、路徑或連接埠。";
+"Enter a nonempty URL pattern." = "網址比對內容不能為空。";
+"The URL regular expression is invalid." = "網址正規表示式無效。";
+"The backup contains an unsupported browser rule type." = "備份中包含不支援的網站規則類型。";
+"A browser rule with this match already exists. Edit the existing rule instead." = "相同比對條件的規則已存在，請編輯現有規則。";
+"The backup contains duplicate rules for the same application." = "備份中包含同一應用程式的重複規則。";
+"An application rule is missing its identifier, name, date, or file location." = "應用程式規則缺少識別碼、名稱、日期或檔案位置。";
+"The backup contains an unsupported input source restore strategy." = "備份中包含不支援的輸入法還原策略。";
+"Finish the pending rule changes before starting another operation." = "請先完成尚未儲存的規則修改，再進行其他操作。";
+"Unavailable Input Source" = "輸入法暫不可用";
+"Rule Enabled" = "啟用規則";
+"Enable Rule" = "啟用規則";
+"Disable Rule" = "停用規則";
+"Disabled" = "已停用";
+"Cursor Fix Change Rejected" = "系統設定在此次修改前發生變化，請重新整理狀態後再試。";
+"Login Item Status Not Confirmed" = "無法確認登入啟動設定，請檢查系統設定中的登入項目。";
+"Login Item Approval Required" = "等待在系統設定中批准。";
+"Open Login Items Settings" = "開啟登入項目設定";
+"Import Settings Partial Login Failure" = "規則與偏好已匯入，但登入啟動設定未能套用。還原備份：%@\n\n%@";
+"Import Settings Login Approval Required" = "設定已匯入。登入啟動仍需在系統設定中批准。";
+"Import Settings Includes Login Setting" = "此備份也包含登入啟動設定，將在規則匯入後套用。";

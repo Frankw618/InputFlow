@@ -1,5 +1,6 @@
 import Combine
 import CryptoKit
+import Darwin
 import Foundation
 
 @MainActor
@@ -27,7 +28,15 @@ final class CursorLagFixService {
 
     enum Failure: LocalizedError {
         case invalidFile, invalidSnapshot, cancelled, verificationFailed
+        case rejectedBeforeWrite(String)
         case commandFailed(String)
+
+        var definitelyDidNotWrite: Bool {
+            switch self {
+            case .cancelled, .rejectedBeforeWrite: return true
+            default: return false
+            }
+        }
 
         var errorDescription: String? {
             switch self {
@@ -35,6 +44,8 @@ final class CursorLagFixService {
             case .invalidSnapshot: return "Cursor Fix Invalid Snapshot".i18n()
             case .cancelled: return "Cursor Fix Authorization Cancelled".i18n()
             case .verificationFailed: return "Cursor Fix Verification Failed".i18n()
+            case let .rejectedBeforeWrite(detail):
+                return "Cursor Fix Change Rejected".i18n() + "\n" + detail
             case let .commandFailed(detail):
                 return "Cursor Fix Command Failed".i18n() + "\n" + detail
             }
@@ -85,7 +96,7 @@ final class CursorLagFixService {
         } catch {
             // Preserve recovery information after a partial/uncertain write.
             if createdSnapshot {
-                if case Failure.cancelled = error {
+                if (error as? Failure)?.definitelyDidNotWrite == true {
                     defaults.removeObject(forKey: Self.snapshotKey)
                 } else if (try? readSetting()) == before {
                     defaults.removeObject(forKey: Self.snapshotKey)
@@ -185,6 +196,7 @@ final class CursorLagFixService {
             return "INPUTFLOW_APPLIED"
         on error errorMessage number errorNumber
             if errorNumber is -128 then return "INPUTFLOW_CANCELLED"
+            if errorNumber is 64 or errorNumber is 65 then return "INPUTFLOW_REJECTED:" & errorMessage
             error errorMessage number errorNumber
         end try
         """
@@ -207,10 +219,30 @@ final class CursorLagFixService {
             return (process.terminationStatus, String(decoding: data, as: UTF8.self)
                 .trimmingCharacters(in: .whitespacesAndNewlines))
         }.value
-        if output.1 == "INPUTFLOW_CANCELLED" { throw Failure.cancelled }
-        guard output.0 == 0, output.1 == "INPUTFLOW_APPLIED" else {
-            throw Failure.commandFailed(String(output.1.suffix(2000)))
+        try validateAuthorizationResult(exitStatus: output.0, output: output.1)
+    }
+
+    static func validateAuthorizationResult(exitStatus: Int32, output: String) throws {
+        if exitStatus == 0, output == "INPUTFLOW_CANCELLED" { throw Failure.cancelled }
+        if exitStatus == 0, output.hasPrefix("INPUTFLOW_REJECTED:") {
+            throw Failure.rejectedBeforeWrite(String(output.dropFirst("INPUTFLOW_REJECTED:".count)))
         }
+        guard exitStatus == 0, output == "INPUTFLOW_APPLIED" else {
+            throw Failure.commandFailed(String(output.suffix(2000)))
+        }
+    }
+}
+
+enum SystemBootSession {
+    static func identifier() -> String? {
+        var size = 0
+        guard sysctlbyname("kern.bootsessionuuid", nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        var buffer = [CChar](repeating: 0, count: size)
+        let result = buffer.withUnsafeMutableBufferPointer {
+            sysctlbyname("kern.bootsessionuuid", $0.baseAddress, &size, nil, 0)
+        }
+        guard result == 0 else { return nil }
+        return String(cString: buffer)
     }
 }
 
@@ -220,16 +252,28 @@ final class CursorLagFixModel: ObservableObject {
     @Published private(set) var isBusy = false
     @Published private(set) var requiresRestart = false
     @Published private(set) var errorMessage: String?
+    static let restartBootSessionKey = "cursorLagFixPendingRestartBootSession"
+    private static let unknownBootSession = "unknown"
     private let service: CursorLagFixService
+    private let defaults: UserDefaults
+    private let bootSessionIdentifier: () -> String?
 
-    init(service: CursorLagFixService? = nil) {
+    init(
+        service: CursorLagFixService? = nil,
+        defaults: UserDefaults = .standard,
+        bootSessionIdentifier: @escaping () -> String? = SystemBootSession.identifier
+    ) {
         self.service = service ?? CursorLagFixService()
+        self.defaults = defaults
+        self.bootSessionIdentifier = bootSessionIdentifier
+        refreshRestartRequirement()
     }
 
     var isEnabled: Bool { status?.setting.value == .disabled }
 
     func refresh() {
         guard !isBusy else { return }
+        refreshRestartRequirement()
         do {
             status = try service.status()
             errorMessage = nil
@@ -247,10 +291,14 @@ final class CursorLagFixModel: ObservableObject {
         do {
             let result = try await service.setEnabled(enabled)
             status = result.status
-            if result.changed { requiresRestart = true }
+            if result.changed {
+                defaults.set(bootSessionIdentifier() ?? Self.unknownBootSession,
+                             forKey: Self.restartBootSessionKey)
+                requiresRestart = true
+            }
         } catch {
             let failureMessage = error.localizedDescription
-            if case CursorLagFixService.Failure.cancelled = error {
+            if (error as? CursorLagFixService.Failure)?.definitelyDidNotWrite == true {
                 // Another process may have changed the file during the prompt.
                 do {
                     status = try service.status()
@@ -263,6 +311,20 @@ final class CursorLagFixModel: ObservableObject {
                 status = nil
             }
             errorMessage = failureMessage
+        }
+    }
+
+    private func refreshRestartRequirement() {
+        guard let pending = defaults.object(forKey: Self.restartBootSessionKey) as? String else {
+            requiresRestart = false
+            return
+        }
+        if let current = bootSessionIdentifier(), pending != Self.unknownBootSession, pending != current {
+            defaults.removeObject(forKey: Self.restartBootSessionKey)
+            requiresRestart = false
+        } else {
+            // If the boot identifier cannot be read, preserve the reminder.
+            requiresRestart = true
         }
     }
 }

@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct GeneralSettingsView: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
+    @EnvironmentObject var settingsImportCoordinator: SettingsImportCoordinator
 
     var items: [PickerItem] {
         [PickerItem.empty]
@@ -62,12 +63,7 @@ struct GeneralSettingsView: View {
                     EnhancedModeToggle()
                         .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
 
-                    HStack {
-                        Toggle("Launch at Login".i18n(), isOn: $preferencesVM.preferences.isLaunchAtLogin)
-                        Text("Launch at Login".i18n())
-                        Spacer()
-                    }
-                    .padding()
+                    LoginItemToggle()
                 }
 
                 SettingsSection(title: "Settings Backup") {
@@ -87,6 +83,7 @@ struct GeneralSettingsView: View {
                         }
                     }
                     .buttonStyle(SectionButtonStyle())
+                    .disabled(settingsImportCoordinator.isBusy)
                 }
 
                 VStack(spacing: 4) {
@@ -156,34 +153,7 @@ struct GeneralSettingsView: View {
               let url = panel.url
         else { return }
 
-        do {
-            let backup = try preferencesVM.readSettingsBackup(from: url)
-
-            guard confirmSettingsImport() else { return }
-
-            try preferencesVM.importSettingsBackup(backup)
-            showSettingsBackupAlert(
-                title: "Settings Imported".i18n(),
-                message: "Settings Imported Message".i18n(),
-                style: .informational
-            )
-        } catch {
-            showSettingsBackupAlert(
-                title: "Import Settings Failed".i18n(),
-                message: error.localizedDescription,
-                style: .critical
-            )
-        }
-    }
-
-    func confirmSettingsImport() -> Bool {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = "Replace Current Settings?".i18n()
-        alert.informativeText = "Import Settings Confirmation Message".i18n()
-        alert.addButton(withTitle: "Import Settings".i18n())
-        alert.addButton(withTitle: "Cancel".i18n())
-        return alert.runModal() == .alertFirstButtonReturn
+        settingsImportCoordinator.requestImport(from: url)
     }
 
     func showSettingsBackupAlert(title: String, message: String, style: NSAlert.Style) {

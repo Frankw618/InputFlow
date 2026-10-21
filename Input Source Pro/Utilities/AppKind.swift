@@ -1,6 +1,5 @@
 import AppKit
 import AXSwift
-import Combine
 import Foundation
 
 @MainActor
@@ -55,24 +54,6 @@ enum AppKind {
             return nil
         case let .browser(_, info):
             return info
-        }
-    }
-
-    func isFocusOnInputContainer() -> Bool {
-        switch self {
-        case let .normal(_, info):
-            return info.isFocusOnInputContainer
-        case let .browser(_, info):
-            return info.isFocusOnInputContainer
-        }
-    }
-
-    func getFocusedElement() -> UIElement? {
-        switch self {
-        case let .normal(_, info):
-            return info.focusedElement
-        case let .browser(_, info):
-            return info.focusedElement
         }
     }
 
@@ -138,10 +119,12 @@ extension AppKind {
     }
 
     static func from(_ app: NSRunningApplication, preferencesVM: PreferencesVM) -> AppKind {
-        let application = app.getApplication(preferencesVM: preferencesVM)
+        let isBrowserEnabled = preferencesVM.preferences.isEnhancedModeEnabled
+            && preferencesVM.permissionsVM.isAccessibilityEnabled
+            && preferencesVM.isBrowserAndEnabled(app)
+        let application = isBrowserEnabled ? app.getApplication(preferencesVM: preferencesVM) : nil
         let focusedElement = app.focuedUIElement(application: application)
         let isFocusOnInputContainer = UIElement.isInputContainer(focusedElement)
-        let isBrowserEnabled = preferencesVM.isBrowserAndEnabled(app)
 
         if isBrowserEnabled {
             let isFocusOnBrowserAddress = preferencesVM.isFocusOnBrowserAddress(
@@ -149,8 +132,7 @@ extension AppKind {
                 focusedElement: focusedElement
             )
             let browserURL = preferencesVM
-                .getBrowserURL(app.bundleIdentifier, application: application)?
-                .removeFragment()
+                .getBrowserURL(app.bundleIdentifier, application: application)
             let rule = browserURL.flatMap { preferencesVM.getBrowserRule(url: $0) }
 
             if let browserInfo = makeBrowserInfo(

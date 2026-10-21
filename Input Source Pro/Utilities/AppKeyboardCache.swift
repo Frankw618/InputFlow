@@ -1,51 +1,51 @@
 import AppKit
-import Foundation
-import os
 
 @MainActor
-class AppKeyboardCache {
-    private var cache = [String: String]()
+final class AppKeyboardCache {
+    struct Context: Equatable {
+        let bundleID: String
+        let websiteURL: URL?
+    }
 
-    let logger = ISPLogger(category: String(describing: AppKeyboardCache.self))
+    private struct Entry {
+        let context: Context
+        let inputSourceID: String
+    }
+
+    private var entries: [String: Entry] = [:]
 
     func remove(_ kind: AppKind) {
-        if let id = kind.getId(), cache[id] != nil {
-            logger.debug { "Remove #\(id)" }
-            cache[id] = nil
-        }
+        guard let key = kind.getId() else { return }
+        entries.removeValue(forKey: key)
     }
 
     func save(_ kind: AppKind, keyboard: InputSource?) {
-        guard let id = kind.getId() else { return }
+        guard let key = kind.getId(), let bundleID = kind.getApp().bundleId(),
+              let keyboard else { return }
+        save(key: key, context: Context(bundleID: bundleID, websiteURL: kind.getBrowserInfo()?.url),
+             inputSourceID: keyboard.persistentIdentifier)
+    }
 
-        if let keyboardId = keyboard?.persistentIdentifier {
-            logger.debug { "Save \(id)#\(keyboardId)" }
-            cache[id] = keyboardId
-        }
+    func save(key: String, context: Context, inputSourceID: String) {
+        entries[key] = Entry(context: context, inputSourceID: inputSourceID)
     }
 
     func retrieve(_ kind: AppKind) -> InputSource? {
-        guard let id = kind.getId(),
-              let keyboardId = cache[id]
-        else { return nil }
-
-        logger.debug { "Retrieve \(id)#\(keyboardId)" }
-
-        return InputSource.resolvePersistedIdentifier(keyboardId)
+        guard let key = kind.getId() else { return nil }
+        return InputSource.resolvePersistedIdentifier(sourceID(for: key))
     }
 
-    func clear() {
-        // FIXME: - Some apps/websites where 'restore' is selected should be ignored
-        logger.debug { "Clear All" }
-        cache.removeAll()
+    func sourceID(for key: String) -> String? { entries[key]?.inputSourceID }
+
+    func prune(keeping predicate: (String, Context) -> Bool) {
+        entries = entries.filter { predicate($0.key, $0.value.context) }
     }
 
-    func remove(byBundleId bundleId: String) {
-        for key in cache.keys {
-            if key.starts(with: "\(bundleId)_") {
-                logger.debug { "Remove \(bundleId)#\(key)" }
-                cache[key] = nil
-            }
+    func clear() { entries.removeAll() }
+
+    func remove(byBundleId bundleID: String) {
+        entries = entries.filter {
+            $0.key != bundleID && !$0.key.hasPrefix(bundleID + "_")
         }
     }
 }

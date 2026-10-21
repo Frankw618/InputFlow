@@ -20,25 +20,27 @@ extension NSImage {
             return true
         }
 
-        guard let imageData = imageRef.dataProvider?.data,
-              let rawData = CFDataGetBytePtr(imageData)
-        else { return false }
-
-        var byteIndex = 0
-
-        for _ in 0 ..< imageRef.width * imageRef.height {
-            let r = rawData[byteIndex]
-            let g = rawData[byteIndex + 1]
-            let b = rawData[byteIndex + 2]
-
-            if r == g && g == b {
-                byteIndex += 4
-            } else {
-                return false
+        let width = imageRef.width
+        let height = imageRef.height
+        guard width > 0, height > 0, width <= 2048, height <= 2048 else { return false }
+        // Source icons may be RGB24, padded, indexed, or use a different alpha
+        // layout. Normalize before reading pixels instead of assuming RGBA32.
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        return pixels.withUnsafeMutableBytes { bytes in
+            guard let context = CGContext(
+                data: bytes.baseAddress, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(imageRef, in: CGRect(x: 0, y: 0, width: width, height: height))
+            for offset in stride(from: 0, to: bytes.count, by: 4) {
+                if bytes[offset] != bytes[offset + 1] || bytes[offset + 1] != bytes[offset + 2] {
+                    return false
+                }
             }
+            return true
         }
-
-        return true
     }
 
     func cgImage() -> CGImage? {

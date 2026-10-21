@@ -117,7 +117,7 @@ final class SettingsBackupTests: XCTestCase {
     }
 
     @MainActor
-    func testFailedImportRollsBackExistingRules() throws {
+    func testInvalidImportIsRejectedBeforeExistingRulesAreChanged() throws {
         let context = try makeContext()
         let existing = NSEntityDescription.insertNewObject(
             forEntityName: "AppRule",
@@ -130,13 +130,28 @@ final class SettingsBackupTests: XCTestCase {
         existing.inputSourceId = "com.apple.keylayout.US"
         try context.save()
         let existingID = existing.objectID
-        let invalid = try decode(#"{"schemaVersion":1,"preferences":{},"appRules":[{}],"browserRules":[]}"#)
-
-        XCTAssertThrowsError(try invalid.replaceRules(in: context))
+        XCTAssertThrowsError(try decode(#"{"schemaVersion":1,"preferences":{},"appRules":[{}],"browserRules":[]}"#))
 
         let remaining = try context.fetch(AppRule.fetchRequest())
         XCTAssertEqual(remaining.map(\.objectID), [existingID])
         XCTAssertEqual(remaining.first?.inputSourceId, "com.apple.keylayout.US")
+    }
+
+    func testInvalidBrowserRecordsAreRejectedBeforeImport() {
+        for record in [
+            #"{"typeValue":2}"#,
+            #"{"typeValue":2,"value":"["}"#,
+            #"{"typeValue":99,"value":"example.com"}"#,
+            #"{"typeValue":1,"value":"https://example.com/path"}"#,
+            #"{"typeValue":1,"value":"example.com","keyboardRestoreStrategyRaw":"unknown"}"#,
+        ] {
+            let json = "{\"schemaVersion\":1,\"preferences\":{},\"appRules\":[],\"browserRules\":[\(record)]}"
+            XCTAssertThrowsError(try decode(json), record)
+        }
+    }
+
+    func testDuplicateBrowserMatchesAreRejectedAfterNormalization() {
+        XCTAssertThrowsError(try decode(#"{"schemaVersion":1,"preferences":{},"appRules":[],"browserRules":[{"typeValue":1,"value":"Example.com"},{"typeValue":1,"value":" example.com. "}]}"#))
     }
 
     private func decode(_ json: String) throws -> SettingsBackup {

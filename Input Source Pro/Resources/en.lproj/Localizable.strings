@@ -97,3 +97,26 @@
 "Cursor Fix Authorization Cancelled" = "Administrator authorization was cancelled. The requested change was not applied.";
 "Cursor Fix Verification Failed" = "The updated setting could not be confirmed. Refresh the status before trying again.";
 "Cursor Fix Command Failed" = "The system setting could not be changed.";
+
+// Rule integrity and system status
+"Enter a valid domain without a scheme, path, or port." = "Enter a valid domain without a scheme, path, or port.";
+"Enter a nonempty URL pattern." = "Enter a nonempty URL pattern.";
+"The URL regular expression is invalid." = "The URL regular expression is invalid.";
+"The backup contains an unsupported browser rule type." = "The backup contains an unsupported browser rule type.";
+"A browser rule with this match already exists. Edit the existing rule instead." = "A browser rule with this match already exists. Edit the existing rule instead.";
+"The backup contains duplicate rules for the same application." = "The backup contains duplicate rules for the same application.";
+"An application rule is missing its identifier, name, date, or file location." = "An application rule is missing its identifier, name, date, or file location.";
+"The backup contains an unsupported input source restore strategy." = "The backup contains an unsupported input source restore strategy.";
+"Finish the pending rule changes before starting another operation." = "Finish the pending rule changes before starting another operation.";
+"Unavailable Input Source" = "Unavailable Input Source";
+"Rule Enabled" = "Rule Enabled";
+"Enable Rule" = "Enable Rule";
+"Disable Rule" = "Disable Rule";
+"Disabled" = "Disabled";
+"Cursor Fix Change Rejected" = "The system setting changed before this operation could be applied. Refresh the status and try again.";
+"Login Item Status Not Confirmed" = "The requested login setting could not be confirmed. Check Login Items in System Settings.";
+"Login Item Approval Required" = "Waiting for approval in System Settings.";
+"Open Login Items Settings" = "Open Login Items Settings";
+"Import Settings Partial Login Failure" = "Rules and preferences were imported, but the login setting could not be applied. Recovery backup: %@\n\n%@";
+"Import Settings Login Approval Required" = "Settings were imported. Login launch still requires approval in System Settings.";
+"Import Settings Includes Login Setting" = "This backup also includes a login launch setting. It will be applied after the rules are imported.";

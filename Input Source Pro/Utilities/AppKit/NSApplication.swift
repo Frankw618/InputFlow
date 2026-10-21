@@ -65,30 +65,11 @@ extension NSApplication {
     }
 }
 
-// MARK: - isBrowserApp
-
-private var browserAppIdentifier: Set<String> = {
-    let array1 = LSCopyAllRoleHandlersForContentType(
-        "public.html" as CFString, .viewer
-    )?.takeRetainedValue() as? [String] ?? []
-    let array2 = LSCopyAllHandlersForURLScheme(
-        "https" as CFString
-    )?.takeRetainedValue() as? [String] ?? []
-
-    let set1 = Set(array1)
-    let set2 = Set(array2)
-
-    return set1.intersection(set2)
-}()
-
+// Query current registrations so newly installed browsers are visible without
+// restarting InputFlow. There is no need to enumerate deprecated URL handlers.
 extension NSApplication {
-    static func isBrowserApp(_ bundleIdentifier: String?) -> Bool {
-        guard let bundleIdentifier = bundleIdentifier else { return false }
-
-        return browserAppIdentifier.contains(bundleIdentifier)
-    }
-
     static func isBrowserInstalled(_ bundleIdentifier: String) -> Bool {
-        return isBrowserApp(bundleIdentifier)
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) else { return false }
+        return FileManager.default.fileExists(atPath: url.path)
     }
 }

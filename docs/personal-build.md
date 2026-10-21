@@ -1,6 +1,6 @@
 # InputFlow local build and migration
 
-InputFlow 1.0.0 is an independent private customization of upstream Input Source
+InputFlow is an independent private customization of upstream Input Source
 Pro Beta 1175 (`11e86641146b557c9725c88812fe6aa8bea2bb31`). The internal Xcode
 project, scheme and Swift module retain their upstream names to keep the existing
 Core Data model readable; the installed application is InputFlow.
@@ -34,9 +34,11 @@ rules-only export.
 ```
 
 The script uses an existing Apple Development identity, selected by its unambiguous
-certificate hash; `ISP_SIGNING_IDENTITY` can choose another existing certificate.
-It never provisions an account or creates a certificate. The embedded login helper
-is signed with the same identity and verified before the main app is signed.
+certificate hash. By default it reuses the installed InputFlow certificate;
+`INPUTFLOW_SIGNING_IDENTITY` can explicitly choose another existing certificate.
+It never provisions an account or creates a certificate. macOS 13 or later is
+required. Login launch uses `SMAppService.mainApp` directly; its system status is
+the source of truth and no helper application is embedded.
 
 `./scripts/build-and-run.sh --verify` builds successfully before quitting the
 running InputFlow instance. It launches against normal InputFlow storage. XCTest

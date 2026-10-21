@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct BrowserRuleRow: View {
+    @EnvironmentObject var preferencesVM: PreferencesVM
     @State private var showModal = false
     
     var isSelected: Bool = false
@@ -11,7 +12,21 @@ struct BrowserRuleRow: View {
 
     var body: some View {
         HStack {
+            Toggle("Rule Enabled".i18n(), isOn: Binding(
+                get: { !rule.disabled },
+                set: { enabled in
+                    if enabled == rule.disabled { preferencesVM.toggleBrowserRule(rule) }
+                }
+            ))
+            .labelsHidden()
+            .toggleStyle(.checkbox)
+            .help((rule.disabled ? "Enable Rule" : "Disable Rule").i18n())
+
             Text(rule.value ?? "")
+                .foregroundColor(rule.disabled ? .secondary : .primary)
+            if rule.disabled {
+                Text("Disabled".i18n()).font(.caption).foregroundColor(.secondary)
+            }
 
             Spacer()
 

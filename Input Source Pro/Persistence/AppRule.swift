@@ -7,6 +7,11 @@ extension AppRule {
 
     static func matching(bundleId: String, in context: NSManagedObjectContext) throws -> AppRule? {
         let request = fetchRequest()
+        request.sortDescriptors = [
+            NSSortDescriptor(key: "createdAt", ascending: true),
+            NSSortDescriptor(key: "bundleId", ascending: true),
+            NSSortDescriptor(key: "inputSourceId", ascending: true),
+        ]
         if NSApplication.isSpotlightApp(bundleId) {
             request.predicate = NSPredicate(format: "bundleId IN %@", NSApplication.spotlightBundleIdentifiers)
         } else {

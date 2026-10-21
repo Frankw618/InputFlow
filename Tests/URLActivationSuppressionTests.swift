@@ -25,6 +25,7 @@ final class URLActivationSuppressionTests: XCTestCase {
         delegate.applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
         delegate.application(NSApplication.shared, open: [URL(string: "inputflow://import?path=/tmp/test.json")!])
         delegate.openPreferencesAtFirstLaunch()
+        delegate.openPreferences()
         delegate.updateInstallVersionInfo()
 
         XCTAssertNil(delegate.preferencesVM)
@@ -33,6 +34,9 @@ final class URLActivationSuppressionTests: XCTestCase {
         XCTAssertNil(delegate.inputSourceVM)
         XCTAssertNil(delegate.inputSourceCoordinator)
         XCTAssertNil(delegate.statusItemController)
+        XCTAssertNil(delegate.cursorLagFixModel)
+        XCTAssertNil(delegate.loginItemModel)
+        XCTAssertNil(delegate.settingsImportCoordinator)
     }
 
     @MainActor
@@ -50,6 +54,20 @@ final class URLActivationSuppressionTests: XCTestCase {
         XCTAssertNil(delegate.applicationVM)
         XCTAssertNil(delegate.inputSourceCoordinator)
         XCTAssertNil(delegate.statusItemController)
+    }
+
+    @MainActor
+    func testNativeMenuUsesSettingsActionAndStandardEditingCommands() throws {
+        let menu = AppMenu(title: "")
+        let items = menu.items.flatMap { $0.submenu?.items ?? [] }
+        let settings = try XCTUnwrap(items.first { $0.keyEquivalent == "," })
+        XCTAssertEqual(settings.action, #selector(AppDelegate.openPreferences))
+        XCTAssertTrue(items.contains { $0.action == #selector(NSWindow.performClose(_:)) })
+        XCTAssertFalse(items.contains { ["New", "Open", "Save", "Save As...", "Export"].contains($0.title) })
+        for action in ["undo:", "redo:", "cut:", "copy:", "paste:", "selectAll:"] {
+            let item = try XCTUnwrap(items.first { $0.action == Selector(action) })
+            XCTAssertNil(item.target)
+        }
     }
 
     func testNoRecentURLActionDoesNotSuppress() {

@@ -91,12 +91,10 @@ enum LegacyRuleMigration {
             NSSortDescriptor(key: "bundleId", ascending: true),
         ]
         let browserRequest = BrowserRule.fetchRequest()
-        browserRequest.sortDescriptors = [
-            NSSortDescriptor(key: "createdAt", ascending: true),
-            NSSortDescriptor(key: "value", ascending: true),
-        ]
+        browserRequest.sortDescriptors = BrowserRule.sortDescriptors
         let appRules = try source.fetch(appRequest).map(SettingsBackupAppRule.init)
         let browserRules = try source.fetch(browserRequest).map(SettingsBackupBrowserRule.init)
+        try SettingsBackup.validateRules(appRules: appRules, browserRules: browserRules)
 
         do {
             appRules.forEach { $0.insert(in: destination) }

@@ -1,5 +1,4 @@
 import Cocoa
-import LaunchAtLogin
 
 class AppDelegate: NSObject, NSApplicationDelegate {
     var navigationVM: NavigationVM!
@@ -9,6 +8,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var applicationVM: ApplicationVM!
     var inputSourceVM: InputSourceVM!
     var statusItemController: StatusItemController!
+    var cursorLagFixModel: CursorLagFixModel!
+    var loginItemModel: LoginItemModel!
+    var settingsImportCoordinator: SettingsImportCoordinator!
 
     private let isTestHost: Bool
 
@@ -75,6 +77,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // register login items, or display production windows.
         guard shouldRunApplication else { return }
         navigationVM = NavigationVM()
+        loginItemModel = LoginItemModel()
+        cursorLagFixModel = CursorLagFixModel()
         permissionsVM = PermissionsVM()
         preferencesVM = PreferencesVM(permissionsVM: permissionsVM)
         if let error = preferencesVM.startupError {
@@ -88,6 +92,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.terminate(nil)
             return
         }
+        settingsImportCoordinator = SettingsImportCoordinator(
+            preferencesVM: preferencesVM,
+            loginItemModel: loginItemModel
+        )
         applicationVM = ApplicationVM(preferencesVM: preferencesVM)
         inputSourceVM = InputSourceVM()
         inputSourceCoordinator = InputSourceCoordinator(
@@ -101,10 +109,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             permissionsVM: permissionsVM,
             preferencesVM: preferencesVM,
             applicationVM: applicationVM,
-            inputSourceVM: inputSourceVM
+            inputSourceVM: inputSourceVM,
+            cursorLagFixModel: cursorLagFixModel,
+            loginItemModel: loginItemModel,
+            settingsImportCoordinator: settingsImportCoordinator
         )
-        
-        LaunchAtLogin.migrateIfNeeded()
         openPreferencesAtFirstLaunch()
         updateInstallVersionInfo()
 
@@ -123,6 +132,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Handle the reopen event directly, including when Settings is closed.
         requestPreferencesOpen()
         return false
+    }
+
+    @MainActor @objc func openPreferences() {
+        guard shouldRunApplication, isReadyForURLs,
+              NSApp.modalWindow == nil,
+              !NSApp.windows.contains(where: { $0.attachedSheet != nil })
+        else { return }
+        statusItemController.openPreferences()
     }
 
     @MainActor
@@ -163,8 +180,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     func openPreferencesAtFirstLaunch() {
         guard shouldRunApplication, preferencesVM != nil, statusItemController != nil else { return }
-        if preferencesVM.preferences.prevInstalledBuildVersion != preferencesVM.preferences.buildVersion {
-            statusItemController.openPreferences()
+        guard preferencesVM.preferences.prevInstalledBuildVersion != preferencesVM.preferences.buildVersion else { return }
+        // Launch Services may deliver an import URL just after didFinishLaunching.
+        // Leave the confirmation in control instead of first raising Settings.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.urlActivationGrace) { [weak self] in
+            guard let self, self.shouldRunApplication, self.isReadyForURLs,
+                  self.lastURLActionAt == nil, self.pendingURLs.isEmpty,
+                  NSApp.modalWindow == nil,
+                  !NSApp.windows.contains(where: { $0.attachedSheet != nil })
+            else { return }
+            self.statusItemController.openPreferences()
         }
     }
 
@@ -200,78 +225,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 message: "No valid file path was provided. Use an absolute path, e.g. inputflow://import?path=/path/to/settings.json".i18n(),
                 style: .critical
             )
-        case let .importSettings(fileURL, silent):
-            importSettings(from: fileURL, silent: silent)
-        }
-    }
-
-    /// Imports a settings backup without the interactive confirmation the GUI
-    /// uses — this path is meant for non-interactive provisioning. The current
-    /// settings are backed up first so a bad import stays recoverable. When
-    /// `silent` is `true` the success alert is skipped (for unattended runs), but
-    /// a failure always alerts so it can't pass unnoticed.
-    @MainActor
-    private func importSettings(from fileURL: URL, silent: Bool) {
-        do {
-            let backup = try preferencesVM.readSettingsBackup(from: fileURL)
-            backUpCurrentSettings()
-            try preferencesVM.importSettingsBackup(backup)
-            guard !silent else { return }
-            presentResultAlert(
-                title: "Settings Imported".i18n(),
-                message: "Settings Imported Message".i18n(),
-                style: .informational
-            )
-        } catch {
-            presentResultAlert(
-                title: "Import Settings Failed".i18n(),
-                message: error.localizedDescription,
-                style: .critical
-            )
-        }
-    }
-
-    /// Best-effort snapshot of the current settings written to Application Support
-    /// before a destructive import. Never blocks the import if it fails.
-    @MainActor
-    private func backUpCurrentSettings() {
-        do {
-            let data = try preferencesVM.exportSettingsBackupData()
-            let directory = try FileManager.default
-                .url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-                .appendingPathComponent("InputFlow", isDirectory: true)
-                .appendingPathComponent("Backups", isDirectory: true)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-
-            let formatter = DateFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.dateFormat = "yyyy-MM-dd-HHmmss"
-            let fileURL = directory
-                .appendingPathComponent("settings-backup-\(formatter.string(from: Date())).json")
-
-            try data.write(to: fileURL, options: .atomic)
-            pruneSettingsBackups(in: directory, keeping: 10)
-        } catch {
-            print("Failed to write pre-import settings backup: \(error.localizedDescription)")
-        }
-    }
-
-    /// Keeps only the most recent `keeping` pre-import backups so they don't grow
-    /// without bound. Best-effort: the timestamped `settings-backup-…json` names
-    /// sort chronologically, so this is a lexicographic sort + trim of the tail.
-    @MainActor
-    private func pruneSettingsBackups(in directory: URL, keeping: Int) {
-        guard let files = try? FileManager.default.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: nil
-        ) else { return }
-
-        let backups = files
-            .filter { $0.lastPathComponent.hasPrefix("settings-backup-") && $0.pathExtension == "json" }
-            .sorted { $0.lastPathComponent > $1.lastPathComponent }
-
-        for stale in backups.dropFirst(keeping) {
-            try? FileManager.default.removeItem(at: stale)
+        case let .importSettings(fileURL, _):
+            // The legacy silent flag remains parseable, but never bypasses the
+            // confirmation, recovery backup, or result of an import.
+            settingsImportCoordinator.requestImport(from: fileURL)
         }
     }
 

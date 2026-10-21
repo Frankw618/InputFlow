@@ -75,6 +75,18 @@ final class AppKindComparisonTests: XCTestCase {
         XCTAssertFalse(current.isSameAppOrWebsite(with: previous, detectAddressBar: true))
     }
 
+    func testFragmentNavigationChangesContextOutsideAddressBar() {
+        let previous = browser(url: URL(string: "https://example.com/#/en"), addressBarFocused: false)
+        let current = browser(url: URL(string: "https://example.com/#/zh"), addressBarFocused: false)
+        XCTAssertFalse(current.isSameAppOrWebsite(with: previous, detectAddressBar: true))
+    }
+
+    func testFragmentEditsDoNotSwitchWhileAddressBarRemainsFocused() {
+        let previous = browser(url: URL(string: "https://example.com/#/en"), addressBarFocused: true)
+        let current = browser(url: URL(string: "https://example.com/#/zh"), addressBarFocused: true)
+        XCTAssertTrue(current.isSameAppOrWebsite(with: previous, detectAddressBar: true))
+    }
+
     func testNormalAndBrowserWithUnknownURLAreDifferentContexts() {
         let normal = AppKind.normal(
             app: app,

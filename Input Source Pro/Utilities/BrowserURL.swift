@@ -71,23 +71,63 @@ extension Browser {
               let url = webArea.url
         else { return nil }
 
-        if [
-            "favorites://",
-            "edge://newtab/",
-            "chrome://newtab/",
-            "chrome://new-tab-page/",
-            "chrome://vivaldi-webui/",
-            "about:newtab", // Firefox
-        ].contains(where: { url.absoluteString.contains($0) }) {
+        return Self.normalizedTabURL(url)
+    }
+
+    static func normalizedTabURL(_ url: URL) -> URL {
+        let scheme = url.scheme?.lowercased()
+        let host = url.host?.lowercased()
+        if scheme == "favorites"
+            || (scheme == "about" && url.path == "newtab")
+            || (scheme == "edge" && host == "newtab")
+            || (scheme == "chrome" && ["newtab", "new-tab-page", "vivaldi-webui"].contains(host ?? "")) {
             return .newtab
-        } else {
-            return url
         }
+        // Preserve fragments and query strings for URL-REGEX rules. A normal
+        // webpage mentioning an internal URL is not itself a new-tab page.
+        return url
     }
 }
 
 extension Browser {
-    static func isSupportedBrowser(bundleId: String) -> Bool {
-        return allCases.contains { $0.rawValue == bundleId }
+    func isEnabled(in preferences: Preferences) -> Bool {
+        switch self {
+        case .Safari:
+            return preferences.isEnableURLSwitchForSafari
+        case .SafariTechnologyPreview:
+            return preferences.isEnableURLSwitchForSafariTechnologyPreview
+        case .Chrome:
+            return preferences.isEnableURLSwitchForChrome
+        case .Chromium:
+            return preferences.isEnableURLSwitchForChromium
+        case .Arc:
+            return preferences.isEnableURLSwitchForArc
+        case .Edge:
+            return preferences.isEnableURLSwitchForEdge
+        case .Brave:
+            return preferences.isEnableURLSwitchForBrave
+        case .BraveBeta:
+            return preferences.isEnableURLSwitchForBraveBeta
+        case .BraveNightly:
+            return preferences.isEnableURLSwitchForBraveNightly
+        case .Vivaldi:
+            return preferences.isEnableURLSwitchForVivaldi
+        case .Opera:
+            return preferences.isEnableURLSwitchForOpera
+        case .Thorium:
+            return preferences.isEnableURLSwitchForThorium
+        case .Firefox:
+            return preferences.isEnableURLSwitchForFirefox
+        case .FirefoxDeveloperEdition:
+            return preferences.isEnableURLSwitchForFirefoxDeveloperEdition
+        case .FirefoxNightly:
+            return preferences.isEnableURLSwitchForFirefoxNightly
+        case .Zen:
+            return preferences.isEnableURLSwitchForZen
+        case .Dia:
+            return preferences.isEnableURLSwitchForDia
+        case .Helium:
+            return preferences.isEnableURLSwitchForHelium
+        }
     }
 }

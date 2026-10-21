@@ -42,26 +42,7 @@ class BrowserRuleMenuItem: NSMenuItem {
 
     @objc func forceKeyboard(_: Any) {
         let inputSourceId = inputSource?.persistentIdentifier ?? ""
-        let host = url.host ?? ""
-
-        if let browserRule = browserRule {
-            preferencesVM.updateBrowserRule(
-                browserRule,
-                type: .domain,
-                value: host,
-                sample: url.absoluteString,
-                inputSourceId: inputSourceId,
-                keyboardRestoreStrategy: browserRule.keyboardRestoreStrategy
-            )
-        } else {
-            preferencesVM.addBrowserRule(
-                type: .domain,
-                value: host,
-                sample: url.absoluteString,
-                inputSourceId: inputSourceId,
-                keyboardRestoreStrategy: nil
-            )
-        }
+        guard preferencesVM.setBrowserInputSource(inputSourceId, for: url) else { return }
 
         if let inputSource {
             inputSourceVM.select(inputSource: inputSource, app: app)

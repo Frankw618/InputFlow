@@ -2,37 +2,43 @@ import AppKit
 import AXSwift
 import Combine
 
+/// Registers independently so one unsupported event cannot suppress the rest.
+/// Cancellation owns only successful registrations, including partial batches.
+enum AXNotificationRegistrations {
+    static func register<Notification: Equatable>(
+        _ notifications: [Notification],
+        add: (Notification) throws -> Void,
+        remove: @escaping (Notification) throws -> Void
+    ) -> AnyCancellable {
+        var registered: [Notification] = []
+        for notification in notifications where !registered.contains(notification) {
+            do {
+                try add(notification)
+                registered.append(notification)
+            } catch {
+                continue
+            }
+        }
+        return AnyCancellable {
+            for notification in registered { try? remove(notification) }
+        }
+    }
+}
+
 private func notify(
     _ observer: Observer?,
     _ validRoles: [Role],
     _ element: UIElement,
-    _ notifications: [AXNotification],
-    _ indetify: String?
+    _ notifications: [AXNotification]
 ) -> AnyCancellable {
-    guard let role = try? element.role(),
-          validRoles.contains(role)
+    AXUIElementSetMessagingTimeout(element.element, 0.1)
+    guard let observer, let role = try? element.role(), validRoles.contains(role)
     else { return AnyCancellable {} }
-
-    do {
-        try notifications.forEach {
-            try observer?.addNotification($0, forElement: element)
-        }
-
-        return AnyCancellable {
-            for notification in notifications {
-                try? observer?.removeNotification(notification, forElement: element)
-            }
-        }
-    } catch {
-        let role = role.rawValue
-        let msg = "\(indetify ?? "nil"): Could not watch [\(element)] with role \(role): \(error)"
-
-        #if DEBUG
-            print(msg)
-        #endif
-
-        return AnyCancellable {}
-    }
+    return AXNotificationRegistrations.register(
+        notifications,
+        add: { try observer.addNotification($0, forElement: element) },
+        remove: { try observer.removeNotification($0, forElement: element) }
+    )
 }
 
 extension NSRunningApplication {
@@ -66,8 +72,7 @@ extension NSRunningApplication {
                                 appObserver,
                                 validRoles,
                                 element,
-                                notifications,
-                                runningApplication.bundleIdentifier
+                                notifications
                             )
                             .store(in: cancelBag)
                         }
@@ -79,8 +84,7 @@ extension NSRunningApplication {
                         appObserver,
                         validRoles,
                         elm ?? app,
-                        notifications,
-                        runningApplication.bundleIdentifier
+                        notifications
                     )
                     .store(in: cancelBag)
 
@@ -130,10 +134,10 @@ extension NSRunningApplication {
     }
 
     func activateAccessibility(attribute: String) {
-        if let application = Application(self),
-           let isSettable = try? application.attributeIsSettable(attribute),
-           isSettable
-        {
+        if let application = Application(self) {
+            AXUIElementSetMessagingTimeout(application.element, 0.1)
+            guard let isSettable = try? application.attributeIsSettable(attribute),
+                  isSettable else { return }
             if let rawValue: AnyObject = try? application.attribute(attribute),
                CFBooleanGetTypeID() == CFGetTypeID(rawValue),
                let enabled = rawValue as? Bool, enabled

@@ -1,37 +1,36 @@
 import AppKit
 import AXSwift
+import CoreData
 import Foundation
 
 extension PreferencesVM {
+    @discardableResult
     func addBrowserRule(
         type: BrowserRuleType,
         value: String,
         sample: String,
         inputSourceId: String,
         keyboardRestoreStrategy: KeyboardRestoreStrategy?
-    ) {
-        let rule = BrowserRule(context: container.viewContext)
-
-        rule.createdAt = Date()
-        rule.type = type
-        rule.value = value
-        rule.sample = sample
-        rule.inputSourceId = inputSourceId
-        rule.keyboardRestoreStrategyRaw = keyboardRestoreStrategy?.rawValue
-        rule.disabled = false
-
-        if saveContext() {
-            notifyRuntimeRulesChanged()
+    ) -> Bool {
+        saveContext {
+            let normalized = try RuleStore.validateUniqueBrowserRule(type: type, value: value, in: self.container.viewContext)
+            let rule = NSEntityDescription.insertNewObject(forEntityName: "BrowserRule", into: self.container.viewContext) as! BrowserRule
+            rule.createdAt = Date()
+            rule.type = type
+            rule.value = normalized
+            rule.sample = sample
+            rule.inputSourceId = inputSourceId
+            rule.keyboardRestoreStrategyRaw = keyboardRestoreStrategy?.rawValue
+            rule.disabled = false
         }
     }
 
-    func deleteBrowserRule(_ rule: BrowserRule) {
-        container.viewContext.delete(rule)
-        if saveContext() {
-            notifyRuntimeRulesChanged()
-        }
+    @discardableResult
+    func deleteBrowserRules(_ rules: Set<BrowserRule>) -> Bool {
+        saveContext { rules.forEach { self.container.viewContext.delete($0) } }
     }
 
+    @discardableResult
     func updateBrowserRule(
         _ rule: BrowserRule,
         type: BrowserRuleType,
@@ -39,49 +38,47 @@ extension PreferencesVM {
         sample: String,
         inputSourceId: String,
         keyboardRestoreStrategy: KeyboardRestoreStrategy?
-    ) {
-        if saveContext({
+    ) -> Bool {
+        saveContext {
+            let normalized = try RuleStore.validateUniqueBrowserRule(type: type, value: value, excluding: rule, in: self.container.viewContext)
             rule.type = type
-            rule.value = value
+            rule.value = normalized
             rule.sample = sample
             rule.inputSourceId = inputSourceId
             rule.keyboardRestoreStrategyRaw = keyboardRestoreStrategy?.rawValue
-        }) {
-            notifyRuntimeRulesChanged()
         }
     }
 
-    func toggleBrowserRule(_ rule: BrowserRule) {
-        if saveContext({
+    @discardableResult
+    func toggleBrowserRule(_ rule: BrowserRule) -> Bool {
+        saveContext {
+            if rule.disabled {
+                guard let type = BrowserRuleType(rawValue: rule.typeValue) else { throw RuleValidationError.invalidRuleType }
+                _ = try RuleStore.validateUniqueBrowserRule(type: type, value: rule.value ?? "", excluding: rule, in: self.container.viewContext)
+            }
             rule.disabled.toggle()
-        }) {
-            notifyRuntimeRulesChanged()
         }
     }
 
-    private func getBrowserRules() -> [BrowserRule] {
-        let request = NSFetchRequest<BrowserRule>(entityName: "BrowserRule")
-
-        do {
-            return try container.viewContext.fetch(request)
-        } catch {
-            print("getBrowserRules() error: \(error.localizedDescription)")
-            return []
+    @discardableResult
+    func setBrowserInputSource(_ inputSourceId: String, for url: URL) -> Bool {
+        saveContext {
+            try RuleStore.updateBrowserInputSource(inputSourceId, for: url, in: self.container.viewContext)
         }
     }
 
     func getBrowserRule(url: URL) -> BrowserRule? {
-        return BrowserRule.firstEnabledRule(matching: url, in: getBrowserRules())
+        let request = BrowserRule.fetchRequest()
+        request.sortDescriptors = BrowserRule.sortDescriptors
+        do { return BrowserRule.firstEnabledRule(matching: url, in: try container.viewContext.fetch(request)) }
+        catch {
+            print("getBrowserRule(url) error: \(error.localizedDescription)")
+            return nil
+        }
     }
 }
 
 extension PreferencesVM {
-    var isNeedToDetectBrowserTabChanges: Bool {
-        guard preferences.isEnhancedModeEnabled else { return false }
-
-        return Browser.allCases.contains(where: isBrowserEnabled)
-    }
-
     func isBrowserAndEnabled(_ app: NSRunningApplication) -> Bool {
         guard let browser = NSApplication.getBrowser(app)
         else { return false }
@@ -90,44 +87,7 @@ extension PreferencesVM {
     }
 
     func isBrowserEnabled(_ browser: Browser) -> Bool {
-        switch browser {
-        case .Safari:
-            return preferences.isEnableURLSwitchForSafari
-        case .SafariTechnologyPreview:
-            return preferences.isEnableURLSwitchForSafariTechnologyPreview
-        case .Chrome:
-            return preferences.isEnableURLSwitchForChrome
-        case .Chromium:
-            return preferences.isEnableURLSwitchForChromium
-        case .Arc:
-            return preferences.isEnableURLSwitchForArc
-        case .Edge:
-            return preferences.isEnableURLSwitchForEdge
-        case .Brave:
-            return preferences.isEnableURLSwitchForBrave
-        case .BraveBeta:
-            return preferences.isEnableURLSwitchForBraveBeta
-        case .BraveNightly:
-            return preferences.isEnableURLSwitchForBraveNightly
-        case .Vivaldi:
-            return preferences.isEnableURLSwitchForVivaldi
-        case .Opera:
-            return preferences.isEnableURLSwitchForOpera
-        case .Thorium:
-            return preferences.isEnableURLSwitchForThorium
-        case .Firefox:
-            return preferences.isEnableURLSwitchForFirefox
-        case .FirefoxDeveloperEdition:
-            return preferences.isEnableURLSwitchForFirefoxDeveloperEdition
-        case .FirefoxNightly:
-            return preferences.isEnableURLSwitchForFirefoxNightly
-        case .Zen:
-            return preferences.isEnableURLSwitchForZen
-        case .Dia:
-            return preferences.isEnableURLSwitchForDia
-        case .Helium:
-            return preferences.isEnableURLSwitchForHelium
-        }
+        browser.isEnabled(in: preferences)
     }
 
     func getBrowserInfo(app: NSRunningApplication) -> (url: URL, rule: BrowserRule?)? {

@@ -20,9 +20,8 @@ enum AppURLAction: Equatable {
     /// tilde expansion — not an absolute path (see `path(from:)`).
     case importInvalidPath
     /// A well-formed `import` action carrying the settings file to load, plus
-    /// whether the caller asked to suppress the success alert (`silent=1`). A
-    /// failed import still alerts even when `silent` is `true`, so an unattended
-    /// run can't fail invisibly.
+    /// the legacy silent flag. The flag remains parseable for old callers, but
+    /// imports always require confirmation and report their result.
     case importSettings(fileURL: URL, silent: Bool)
 
     init(url: URL) {
@@ -86,8 +85,8 @@ enum AppURLAction: Equatable {
 
     /// The `silent` query flag. `true` only for an explicit `silent=1` or
     /// `silent=true` (case-insensitive); absent, empty, or any other value is
-    /// `false`. When set, a successful import skips its confirmation alert —
-    /// errors still surface so an unattended import can't fail invisibly.
+    /// `false`. This value is retained only for parsing compatibility; it does
+    /// not bypass the interactive import coordinator.
     private static func silent(from components: URLComponents) -> Bool {
         guard let raw = components.queryItems?
             .first(where: { $0.name == "silent" })?

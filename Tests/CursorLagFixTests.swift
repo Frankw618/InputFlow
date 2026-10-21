@@ -79,7 +79,7 @@ final class CursorLagFixTests: XCTestCase {
         let service = CursorLagFixService(fileURL: fileURL, defaults: defaults) { _ in
             throw CursorLagFixService.Failure.cancelled
         }
-        let model = CursorLagFixModel(service: service)
+        let model = CursorLagFixModel(service: service, defaults: defaults, bootSessionIdentifier: { "test-boot" })
         model.refresh()
         await model.setEnabled(true)
         XCTAssertFalse(model.isEnabled)
@@ -97,7 +97,7 @@ final class CursorLagFixTests: XCTestCase {
             try Self.apply(request)
             throw CursorLagFixService.Failure.cancelled
         }
-        let model = CursorLagFixModel(service: service)
+        let model = CursorLagFixModel(service: service, defaults: defaults, bootSessionIdentifier: { "test-boot" })
         model.refresh()
         await model.setEnabled(true)
         XCTAssertTrue(model.isEnabled)
@@ -115,7 +115,7 @@ final class CursorLagFixTests: XCTestCase {
                 if failsCommand { throw CursorLagFixService.Failure.commandFailed("fixture failure") }
                 // A successful exit without a changed file must fail verification.
             }
-            let model = CursorLagFixModel(service: service)
+            let model = CursorLagFixModel(service: service, defaults: defaults, bootSessionIdentifier: { "test-boot" })
             model.refresh()
             await model.setEnabled(true)
             XCTAssertFalse(model.isEnabled)
@@ -241,6 +241,114 @@ final class CursorLagFixTests: XCTestCase {
     }
 
     @MainActor
+    func testConflictThenRetryRestoresTheValueBeforeTheSuccessfulAttempt() async throws {
+        var firstAttempt = true
+        let service = CursorLagFixService(fileURL: fileURL, defaults: defaults) { request in
+            if firstAttempt {
+                firstAttempt = false
+                try self.write(["redesigned_text_cursor": ["Enabled": true], "External": "keep"])
+            }
+            try Self.runFixtureShell(request)
+        }
+        do {
+            _ = try await service.setEnabled(true)
+            XCTFail("Expected a pre-write conflict")
+        } catch let error as CursorLagFixService.Failure {
+            guard case .rejectedBeforeWrite = error else { return XCTFail("Unexpected error: \(error)") }
+        }
+        XCTAssertNil(defaults.object(forKey: CursorLagFixService.snapshotKey))
+        XCTAssertEqual(try service.status().setting.value, .enabled)
+
+        _ = try await service.setEnabled(true)
+        _ = try await service.setEnabled(false)
+        XCTAssertEqual(try service.status().setting.value, .enabled)
+        XCTAssertEqual(try read()["External"] as? String, "keep")
+        XCTAssertNil(defaults.object(forKey: CursorLagFixService.snapshotKey))
+    }
+
+    @MainActor
+    func testCancelledRestorePreservesAnExistingRestorationSnapshot() async throws {
+        try write(["redesigned_text_cursor": ["Enabled": true]])
+        _ = try await makeService().setEnabled(true)
+        let originalSnapshot = defaults.object(forKey: CursorLagFixService.snapshotKey) as? Data
+        let service = CursorLagFixService(fileURL: fileURL, defaults: defaults) { _ in
+            throw CursorLagFixService.Failure.cancelled
+        }
+        do {
+            _ = try await service.setEnabled(false)
+            XCTFail("Expected cancellation")
+        } catch {}
+        XCTAssertEqual(defaults.object(forKey: CursorLagFixService.snapshotKey) as? Data, originalSnapshot)
+        XCTAssertEqual(try service.status().setting.value, .disabled)
+    }
+
+    @MainActor
+    func testAuthorizationResponseDistinguishesKnownRejectionFromUncertainFailure() {
+        XCTAssertThrowsError(try CursorLagFixService.validateAuthorizationResult(
+            exitStatus: 0, output: "INPUTFLOW_REJECTED:file changed"
+        )) { error in
+            guard case CursorLagFixService.Failure.rejectedBeforeWrite = error else {
+                return XCTFail("Expected pre-write rejection")
+            }
+        }
+        XCTAssertThrowsError(try CursorLagFixService.validateAuthorizationResult(
+            exitStatus: 1, output: "INPUTFLOW_REJECTED:file changed"
+        )) { error in
+            guard case CursorLagFixService.Failure.commandFailed = error else {
+                return XCTFail("A failed osascript invocation must remain uncertain")
+            }
+        }
+    }
+
+    @MainActor
+    func testRestartReminderSurvivesModelRecreationButClearsOnAnotherBoot() async throws {
+        let model = CursorLagFixModel(service: makeService(), defaults: defaults,
+                                      bootSessionIdentifier: { "boot-one" })
+        model.refresh()
+        await model.setEnabled(true)
+        XCTAssertTrue(model.requiresRestart)
+
+        let recreated = CursorLagFixModel(service: makeService(), defaults: defaults,
+                                          bootSessionIdentifier: { "boot-one" })
+        XCTAssertTrue(recreated.requiresRestart)
+        let afterReboot = CursorLagFixModel(service: makeService(), defaults: defaults,
+                                           bootSessionIdentifier: { "boot-two" })
+        XCTAssertFalse(afterReboot.requiresRestart)
+        XCTAssertNil(defaults.object(forKey: CursorLagFixModel.restartBootSessionKey))
+        // Restart bookkeeping never changes the user's chosen feature flag.
+        XCTAssertEqual(try makeService().status().setting.value, .disabled)
+    }
+
+    @MainActor
+    func testPendingOperationRejectsReentryAndRefreshOnSharedModel() async throws {
+        let started = expectation(description: "Injected request started")
+        var resume: CheckedContinuation<Void, Never>?
+        var calls = 0
+        let service = CursorLagFixService(fileURL: fileURL, defaults: defaults) { request in
+            calls += 1
+            await withCheckedContinuation { continuation in
+                resume = continuation
+                started.fulfill()
+            }
+            try Self.apply(request)
+        }
+        let model = CursorLagFixModel(service: service, defaults: defaults,
+                                      bootSessionIdentifier: { "test-boot" })
+        model.refresh()
+        let pending = Task { await model.setEnabled(true) }
+        await fulfillment(of: [started], timeout: 2)
+        XCTAssertTrue(model.isBusy)
+        model.refresh()
+        await model.setEnabled(false)
+        XCTAssertEqual(calls, 1)
+        resume?.resume()
+        await pending.value
+        XCTAssertTrue(model.isEnabled)
+        XCTAssertTrue(model.requiresRestart)
+        XCTAssertFalse(model.isBusy)
+    }
+
+    @MainActor
     private func makeService() -> CursorLagFixService {
         CursorLagFixService(fileURL: fileURL, defaults: defaults, runner: Self.apply)
     }
@@ -288,6 +396,9 @@ final class CursorLagFixTests: XCTestCase {
         try process.run()
         let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         process.waitUntilExit()
+        if process.terminationStatus == 64 || process.terminationStatus == 65 {
+            throw CursorLagFixService.Failure.rejectedBeforeWrite(output)
+        }
         if process.terminationStatus != 0 { throw CursorLagFixService.Failure.commandFailed(output) }
     }
 }

@@ -2,117 +2,128 @@ import AppKit
 import AXSwift
 import Combine
 import CombineExt
-import os
+
+/// The observation pipeline is shared with injected, pure-value tests. A fresh
+/// configuration cancels old observers and immediately seeds the current app.
+@MainActor
+enum ApplicationObservation {
+    static func updates<Configuration: Equatable, Application: Equatable, Context>(
+        configurations: AnyPublisher<Configuration, Never>,
+        events: @escaping (Configuration) -> AnyPublisher<Void, Never>,
+        currentApplication: @escaping (Configuration) -> Application?,
+        observe: @escaping (Application, Configuration) -> AnyPublisher<Context, Never>
+    ) -> AnyPublisher<Context, Never> {
+        configurations.removeDuplicates()
+            .flatMapLatest { configuration in
+                events(configuration)
+                    .prepend(())
+                    .map { currentApplication(configuration) }
+                    .removeDuplicates()
+                    .flatMapLatest { app -> AnyPublisher<Context, Never> in
+                        guard let app else { return Empty().eraseToAnyPublisher() }
+                        return observe(app, configuration)
+                    }
+            }
+            .eraseToAnyPublisher()
+    }
+}
 
 @MainActor
 final class ApplicationVM: ObservableObject {
     @Published private(set) var appKind: AppKind? = nil
     @Published private(set) var appsDiff: AppsDiff = .empty
 
-    let logger = ISPLogger(category: String(describing: ApplicationVM.self))
-
-    let cancelBag = CancelBag()
+    private let cancelBag = CancelBag()
     let preferencesVM: PreferencesVM
 
-    lazy var windowAXNotificationPublisher = ApplicationVM
-        .createWindowAXNotificationPublisher(preferencesVM: preferencesVM)
+    private struct ObservationConfiguration: Equatable {
+        let usesAccessibility: Bool
+        let enabledBrowserIDs: Set<String>
+    }
 
     init(preferencesVM: PreferencesVM) {
         self.preferencesVM = preferencesVM
-        appKind = .from(NSWorkspace.shared.frontmostApplication, preferencesVM: preferencesVM)
-
-        activateAccessibilitiesForCurrentApp()
         watchApplicationChange()
         watchRuntimeRuleChange()
-        watchAppsDiffChange()
+        AppsDiff.publisher(preferencesVM: preferencesVM).assign(to: &$appsDiff)
     }
-}
 
-extension ApplicationVM {
     private func watchApplicationChange() {
-        let axNotification = windowAXNotificationPublisher
-            .mapToVoid()
+        let workspace = NSWorkspace.shared.notificationCenter
+        let activationEvents = Publishers.Merge(
+            workspace.publisher(for: NSWorkspace.didActivateApplicationNotification).map { _ in () },
+            workspace.publisher(for: NSWorkspace.activeSpaceDidChangeNotification).map { _ in () }
+        ).eraseToAnyPublisher()
+        let configurations = Publishers.CombineLatest(
+            preferencesVM.$preferences,
+            preferencesVM.permissionsVM.$isAccessibilityEnabled
+        )
+        .map { preferences, permitted in
+            ObservationConfiguration(
+                usesAccessibility: preferences.isEnhancedModeEnabled && permitted,
+                enabledBrowserIDs: Set(Browser.allCases.filter { $0.isEnabled(in: preferences) }.map(\.rawValue))
+            )
+        }
+        // @Published emits in willSet. Rebuild only after both model properties
+        // contain the values that AppKind.from reads for its initial snapshot.
+        .receive(on: DispatchQueue.main)
+        .eraseToAnyPublisher()
 
-        let didActivateAppNotification = NSWorkspace.shared.notificationCenter
-            .publisher(for: NSWorkspace.didActivateApplicationNotification, object: NSWorkspace.shared)
-            .mapToVoid()
-
-        let activeSpaceDidChangeNotification = NSWorkspace.shared.notificationCenter
-            .publisher(for: NSWorkspace.activeSpaceDidChangeNotification, object: NSWorkspace.shared)
-            .mapToVoid()
-
-        Publishers
-            .MergeMany([
-                axNotification.eraseToAnyPublisher(),
-                didActivateAppNotification.eraseToAnyPublisher(),
-                activeSpaceDidChangeNotification.eraseToAnyPublisher()
-            ])
-            .compactMap { [weak self] _ -> NSRunningApplication? in
+        ApplicationObservation.updates(
+            configurations: configurations,
+            events: { configuration in
+                Publishers.Merge(
+                    activationEvents,
+                    Self.createWindowAXNotificationPublisher(isEnabled: configuration.usesAccessibility)
+                        .map { _ in () }
+                ).eraseToAnyPublisher()
+            },
+            currentApplication: { configuration in
                 let frontmost = NSWorkspace.shared.frontmostApplication
-                if frontmost?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
-                    return frontmost
-                }
-                guard self?.preferencesVM.preferences.isEnhancedModeEnabled == true,
-                      let elm: UIElement = try? systemWideElement.attribute(.focusedApplication),
-                      let pid = try? elm.pid()
-                else { return frontmost }
+                guard frontmost?.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+                      configuration.usesAccessibility else { return frontmost }
+                AXUIElementSetMessagingTimeout(systemWideElement.element, 0.1)
+                guard let element: UIElement = try? systemWideElement.attribute(.focusedApplication),
+                      let pid = try? element.pid() else { return frontmost }
                 return NSRunningApplication(processIdentifier: pid)
-            }
-            .removeDuplicates()
-            .flatMapLatest { [weak self] (app: NSRunningApplication) -> AnyPublisher<AppKind, Never> in
-                guard let preferencesVM = self?.preferencesVM
-                else { return Empty().eraseToAnyPublisher() }
+            },
+            observe: { [weak self] app, configuration -> AnyPublisher<AppKind, Never> in
+                guard let preferencesVM = self?.preferencesVM else { return Empty().eraseToAnyPublisher() }
+                guard configuration.usesAccessibility,
+                      let bundleID = app.bundleIdentifier,
+                      configuration.enabledBrowserIDs.contains(bundleID)
+                else { return Just(AppKind.from(app, preferencesVM: preferencesVM)).eraseToAnyPublisher() }
 
-                guard NSApplication.isBrowser(app)
-                else { return Just(.from(app, preferencesVM: preferencesVM)).eraseToAnyPublisher() }
-
-                return Timer
-                    .interval(seconds: 1)
+                app.activateAccessibilities()
+                return Timer.interval(seconds: 1)
                     .prepend(Date())
                     .compactMap { _ in app.focusedUIElement(preferencesVM: preferencesVM) }
                     .first()
                     .flatMapLatest { _ in
                         app.watchAX([
-                            .focusedUIElementChanged,
-                            .titleChanged,
-                            .windowCreated,
+                            .focusedUIElementChanged, .titleChanged, .windowCreated,
                         ], [.application, .window])
                             .filter { $0.notification != .windowCreated }
-                            .map { event in event.runningApp }
+                            .map { $0.runningApp }
                     }
                     .prepend(app)
-                    .compactMap { app -> AppKind? in .from(app, preferencesVM: preferencesVM) }
+                    .map { AppKind.from($0, preferencesVM: preferencesVM) }
                     .eraseToAnyPublisher()
             }
-            .removeDuplicates(by: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) })
-            .sink { [weak self] in self?.appKind = $0 }
-            .store(in: cancelBag)
+        )
+        .removeDuplicates(by: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) })
+        .sink { [weak self] in self?.appKind = $0 }
+        .store(in: cancelBag)
     }
-}
 
-extension ApplicationVM {
     private func watchRuntimeRuleChange() {
         preferencesVM.runtimeRuleChanges
             .compactMap { [weak self] _ -> AppKind? in
-                guard let self = self else { return nil }
-                let app = self.appKind?.getApp() ?? NSWorkspace.shared.frontmostApplication
-                return AppKind.from(app, preferencesVM: self.preferencesVM)
+                guard let self else { return nil }
+                return AppKind.from(self.appKind?.getApp() ?? NSWorkspace.shared.frontmostApplication,
+                                    preferencesVM: self.preferencesVM)
             }
             .sink { [weak self] in self?.appKind = $0 }
-            .store(in: cancelBag)
-    }
-
-    private func watchAppsDiffChange() {
-        AppsDiff
-            .publisher(preferencesVM: preferencesVM)
-            .assign(to: &$appsDiff)
-    }
-
-    private func activateAccessibilitiesForCurrentApp() {
-        $appKind
-            .compactMap { $0 }
-            .filter { [weak self] _ in self?.preferencesVM.preferences.isEnhancedModeEnabled == true }
-            .sink { $0.getApp().activateAccessibilities() }
             .store(in: cancelBag)
     }
 }

@@ -1,7 +1,7 @@
 import Combine
 
-/// Shared PRODUCTION reconciliation implementation, specialized with immutable test values
-/// in the hostless SwiftPM XCTest target. This file is compiled into the app's target too.
+/// Shared reconciliation implementation, exercised with immutable test values
+/// by the isolated XCTest target as well as by the running application.
 /// No AppKit, TIS, preference store or timer is ever created here.
 @MainActor
 enum SourceReconciliationCore {
@@ -131,7 +131,7 @@ enum SourceReconciliationCore {
         let system: Reason
     }
 
-    /// Precisely mirrors R3 equality: source identity always matters, even at nil context.
+    /// Source identity always matters, even when there is no application context.
     static func same<Context, Source: Equatable, Reason>(
         _ lhs: Snapshot<Context, Source, Reason>,
         _ rhs: Snapshot<Context, Source, Reason>,
@@ -146,7 +146,7 @@ enum SourceReconciliationCore {
     }
 
     /// The single reducer shared by runtime switching and its tests.
-    /// Effects deliberately retain R3 order: optional select, cache, output.
+    /// Effects run in order: optional selection, cache update, then state output.
     static func reduce<Context, Source: Equatable, Reason>(
         _ state: Snapshot<Context, Source, Reason>,
         _ action: Action<Context, Source>,
@@ -180,10 +180,10 @@ enum SourceReconciliationCore {
 
     /// Actual Combine .scan -> final .removeDuplicates pipeline used by both clients.
     /// Dependencies are acquired PER ACTION through a weak-owner provider: when the
-    /// owner is gone, R3's original scan returns its accumulator without effects.
+    /// owner is gone, the scan returns its accumulator without effects.
     /// Contract: deliver all actions/tokens serially on MainActor. The actor on this
     /// factory does not itself reschedule asynchronous Combine publisher deliveries.
-    /// Non-reentrant delivery is an R3 precondition; hostile feedback has its own test.
+    /// Non-reentrant delivery is required; nested feedback has its own test.
     static func states<Context, Source: Equatable, Reason>(
         actions: AnyPublisher<Action<Context, Source>, Never>,
         initial: Snapshot<Context, Source, Reason>,

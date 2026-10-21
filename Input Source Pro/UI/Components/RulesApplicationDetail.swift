@@ -10,14 +10,16 @@ struct ApplicationDetail: View {
     @State private var doNotRestoreKeyboardState = NSToggleViewState.off
 
     var mixed: Bool {
-        Set(selectedApp.map { $0.forcedKeyboard?.persistentIdentifier }).count > 1
+        Set(selectedApp.map { $0.inputSourceId ?? "" }).count > 1
     }
 
     var items: [PickerItem] {
-        [mixed ? PickerItem.mixed : nil, PickerItem.empty].compactMap { $0 }
+        let available = [mixed ? PickerItem.mixed : nil, PickerItem.empty].compactMap { $0 }
             + InputSource.sources.map {
                 PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
             }
+        guard let forceKeyboard, !available.contains(where: { $0.id == forceKeyboard.id }) else { return available }
+        return available + [forceKeyboard]
     }
 
     var body: some View {
@@ -88,6 +90,18 @@ struct ApplicationDetail: View {
             refreshSelection()
         }
         .onAppear(perform: refreshSelection)
+        .onReceive(NotificationCenter.default.publisher(
+            for: .NSManagedObjectContextObjectsDidChange,
+            object: preferencesVM.container.viewContext
+        )) { _ in
+            guard !preferencesVM.container.viewContext.hasChanges else { return }
+            selectedApp = selectedApp.filter { !$0.isDeleted && $0.managedObjectContext != nil }
+            refreshSelection()
+        }
+        .onReceive(preferencesVM.runtimeRuleChanges) { _ in
+            selectedApp = selectedApp.filter { !$0.isDeleted && $0.managedObjectContext != nil }
+            refreshSelection()
+        }
     }
 
     private func refreshSelection() {
@@ -106,7 +120,7 @@ struct ApplicationDetail: View {
                 toolTip: keyboard.persistentIdentifier
             )
         } else {
-            forceKeyboard = PickerItem.empty
+            forceKeyboard = .inputSourceSelection(rawID: selectedApp.first?.inputSourceId, available: [])
         }
     }
 
@@ -131,37 +145,21 @@ struct ApplicationDetail: View {
     }
 
     func handleSelect(_ index: Int) {
-        forceKeyboard = items[index]
-
-        for app in selectedApp {
-            preferencesVM.setForceKeyboard(app, forceKeyboard?.id)
-        }
+        guard items.indices.contains(index) else { return }
+        preferencesVM.setForceKeyboard(selectedApp, items[index].id)
+        refreshSelection()
     }
 
     func handleToggleDoNotRestoreKeyboard() -> NSControl.StateValue {
-        switch doNotRestoreKeyboardState {
-        case .on:
-            selectedApp.forEach { preferencesVM.setDoNotRestoreKeyboard($0, false) }
-            doNotRestoreKeyboardState = .off
-            return .off
-        case .off, .mixed:
-            selectedApp.forEach { preferencesVM.setDoNotRestoreKeyboard($0, true) }
-            doNotRestoreKeyboardState = .on
-            return .on
-        }
+        preferencesVM.setDoNotRestoreKeyboard(selectedApp, doNotRestoreKeyboardState != .on)
+        refreshSelection()
+        return doNotRestoreKeyboardState.controlState
     }
 
     func handleToggleDoRestoreKeyboard() -> NSControl.StateValue {
-        switch doRestoreKeyboardState {
-        case .on:
-            selectedApp.forEach { preferencesVM.setDoRestoreKeyboard($0, false) }
-            doRestoreKeyboardState = .off
-            return .off
-        case .off, .mixed:
-            selectedApp.forEach { preferencesVM.setDoRestoreKeyboard($0, true) }
-            doRestoreKeyboardState = .on
-            return .on
-        }
+        preferencesVM.setDoRestoreKeyboard(selectedApp, doRestoreKeyboardState != .on)
+        refreshSelection()
+        return doRestoreKeyboardState.controlState
     }
 
     func restoreStrategyName(strategy: KeyboardRestoreStrategy) -> String {

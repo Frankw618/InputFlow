@@ -2,7 +2,6 @@ import AppKit
 import AXSwift
 import Combine
 import CoreData
-import LaunchAtLogin
 
 @MainActor
 final class RuntimeRuleChangeNotifier: ObservableObject {
@@ -56,12 +55,6 @@ final class PreferencesVM: ObservableObject {
             return
         }
 
-        $preferences
-            .map(\.isLaunchAtLogin)
-            .removeDuplicates()
-            .sink { LaunchAtLogin.isEnabled = $0 }
-            .store(in: cancelBag)
-
     }
 
     func update(_ change: (inout Preferences) -> Void) {
@@ -76,22 +69,19 @@ final class PreferencesVM: ObservableObject {
         runtimeRuleChangeNotifier.notify()
     }
 
+    var presentRuleWriteError: (Error) -> Void = { error in
+        NSAlert(error: error).runModal()
+    }
+
     @discardableResult
-    func saveContext(_ callback: (() -> Void)? = nil) -> Bool {
-        if let callback = callback {
-            callback()
-        }
-
-        return save()
-
-        func save() -> Bool {
-            do {
-                try container.viewContext.save()
-                return true
-            } catch {
-                print("saveAppCustomization error: \(error.localizedDescription)")
-                return false
-            }
+    func saveContext(_ change: () throws -> Void = {}) -> Bool {
+        do {
+            try RuleStore.performChanges(in: container.viewContext, change)
+            notifyRuntimeRulesChanged()
+            return true
+        } catch {
+            presentRuleWriteError(error)
+            return false
         }
     }
 }
@@ -104,44 +94,7 @@ extension PreferencesVM {
             let browser = Browser(rawValue: bundleIdentifier)
         else { return nil }
 
-        switch browser {
-        case .Safari:
-            guard preferences.isEnableURLSwitchForSafari else { return nil }
-        case .SafariTechnologyPreview:
-            guard preferences.isEnableURLSwitchForSafariTechnologyPreview else { return nil }
-        case .Chrome:
-            guard preferences.isEnableURLSwitchForChrome else { return nil }
-        case .Chromium:
-            guard preferences.isEnableURLSwitchForChromium else { return nil }
-        case .Arc:
-            guard preferences.isEnableURLSwitchForArc else { return nil }
-        case .Edge:
-            guard preferences.isEnableURLSwitchForEdge else { return nil }
-        case .Brave:
-            guard preferences.isEnableURLSwitchForBrave else { return nil }
-        case .BraveBeta:
-            guard preferences.isEnableURLSwitchForBraveBeta else { return nil }
-        case .BraveNightly:
-            guard preferences.isEnableURLSwitchForBraveNightly else { return nil }
-        case .Vivaldi:
-            guard preferences.isEnableURLSwitchForVivaldi else { return nil }
-        case .Opera:
-            guard preferences.isEnableURLSwitchForOpera else { return nil }
-        case .Thorium:
-            guard preferences.isEnableURLSwitchForThorium else { return nil }
-        case .Firefox:
-            guard preferences.isEnableURLSwitchForFirefox else { return nil }
-        case .FirefoxDeveloperEdition:
-            guard preferences.isEnableURLSwitchForFirefoxDeveloperEdition else { return nil }
-        case .FirefoxNightly:
-            guard preferences.isEnableURLSwitchForFirefoxNightly else { return nil }
-        case .Zen:
-            guard preferences.isEnableURLSwitchForZen else { return nil }
-        case .Dia:
-            guard preferences.isEnableURLSwitchForDia else { return nil }
-        case .Helium:
-            guard preferences.isEnableURLSwitchForHelium else { return nil }
-        }
+        guard browser.isEnabled(in: preferences) else { return nil }
 
         if let application = application,
            let focusedWindow: UIElement = try? application.attribute(.focusedWindow),
@@ -202,7 +155,9 @@ struct Preferences {
     var prevInstalledBuildVersion = 0
 
     @UserDefault(Preferences.Key.isLaunchAtLogin)
-    var isLaunchAtLogin = LaunchAtLogin.isEnabled
+    // Retained for version-1 backup compatibility. The live control reads
+    // SMAppService through LoginItemModel; launch never changes registration.
+    var isLaunchAtLogin = false
 
     @UserDefault(Preferences.Key.isEnhancedModeEnabled)
     var isEnhancedModeEnabled = false

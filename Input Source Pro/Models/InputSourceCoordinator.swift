@@ -48,16 +48,23 @@ final class InputSourceCoordinator {
         applicationVM.$appsDiff
             .sink { [weak self] appsDiff in
                 appsDiff.removed
-                    .compactMap(\.bundleIdentifier)
+                    .compactMap { $0.bundleId() }
                     .forEach { self?.preferencesVM.removeKeyboardCacheFor(bundleId: $0) }
             }
             .store(in: cancelBag)
 
-        preferencesVM.$preferences
-            .map(\.isRestorePreviouslyUsedInputSource)
-            .filter { !$0 }
-            .sink { [weak self] _ in self?.preferencesVM.clearKeyboardCache() }
+        Self.restorePolicyChanges(preferencesVM.$preferences
+            .map(\.isRestorePreviouslyUsedInputSource).eraseToAnyPublisher())
+            .sink { [weak self] restore in self?.preferencesVM.pruneKeyboardCache(globalRestore: restore) }
             .store(in: cancelBag)
+
+        preferencesVM.runtimeRuleChanges
+            .sink { [weak self] _ in self?.preferencesVM.pruneKeyboardCache() }
+            .store(in: cancelBag)
+    }
+
+    static func restorePolicyChanges(_ values: AnyPublisher<Bool, Never>) -> AnyPublisher<Bool, Never> {
+        values.removeDuplicates().dropFirst().eraseToAnyPublisher()
     }
 
     private func watchState() {

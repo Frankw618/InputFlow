@@ -10,7 +10,10 @@ class PreferencesWindowController: NSWindowController {
     init(
         navigationVM: NavigationVM,
         permissionsVM: PermissionsVM,
-        preferencesVM: PreferencesVM
+        preferencesVM: PreferencesVM,
+        cursorLagFixModel: CursorLagFixModel,
+        loginItemModel: LoginItemModel,
+        settingsImportCoordinator: SettingsImportCoordinator
     ) {
         self.navigationVM = navigationVM
         self.permissionsVM = permissionsVM
@@ -22,6 +25,9 @@ class PreferencesWindowController: NSWindowController {
                     .environmentObject(navigationVM)
                     .environmentObject(preferencesVM)
                     .environmentObject(permissionsVM)
+                    .environmentObject(cursorLagFixModel)
+                    .environmentObject(loginItemModel)
+                    .environmentObject(settingsImportCoordinator)
             )
         )
 

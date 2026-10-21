@@ -21,9 +21,12 @@ extension NSRunningApplication {
         if let preferencesVM = preferencesVM,
            processIdentifier != ProcessInfo.processInfo.processIdentifier,
            preferencesVM.preferences.isEnhancedModeEnabled,
+           preferencesVM.permissionsVM.isAccessibilityEnabled,
            !NSApplication.isFloatingApp(bundleIdentifier)
         {
-            return Application(self)
+            let application = Application(self)
+            if let application { AXUIElementSetMessagingTimeout(application.element, 0.1) }
+            return application
         } else {
             return nil
         }

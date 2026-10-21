@@ -60,17 +60,14 @@ struct RulesSettingsView: View {
         }
 
         if panel.runModal() == .OK {
-            selectedApp = Set(panel.urls.map {
-                preferencesVM.addAppCustomization($0, bundleId: $0.bundleId())
-            })
+            if let rules = preferencesVM.addAppCustomizations(panel.urls.map { ($0, $0.bundleId()) }) {
+                selectedApp = Set(rules)
+            }
         }
     }
 
     func removeApp() {
-        for app in selectedApp {
-            preferencesVM.removeAppCustomization(app)
-        }
-        selectedApp.removeAll()
+        if preferencesVM.removeAppCustomizations(selectedApp) { selectedApp.removeAll() }
     }
 
     func selectRunningApp(_ app: NSRunningApplication) {

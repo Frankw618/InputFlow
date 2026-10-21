@@ -40,14 +40,7 @@ class AppRuleMenuItem: NSMenuItem {
     @objc func forceKeyboard(_: Any) {
         let inputSourceId = inputSource?.persistentIdentifier ?? ""
 
-        if let appCustomization = appCustomization {
-            preferencesVM.setForceKeyboard(appCustomization, inputSourceId)
-        } else {
-            preferencesVM.setForceKeyboard(
-                preferencesVM.addAppCustomization(app),
-                inputSourceId
-            )
-        }
+        guard preferencesVM.setForceKeyboard(for: app, inputSourceId) else { return }
 
         if let inputSource {
             inputSourceVM.select(inputSource: inputSource, app: app)

@@ -10,7 +10,7 @@ esac
 
 # Keep the installed instance working if compilation or signing fails.
 "$root/scripts/build-personal.sh" Release
-app="$root/build/Build/Products/Release/InputFlow.app"
+app="${INPUTFLOW_DERIVED_DATA_PATH:-$root/build}/Build/Products/Release/InputFlow.app"
 
 # Quit normally so the persistent store finishes its writes before relaunch.
 if pgrep -x "InputFlow" >/dev/null; then

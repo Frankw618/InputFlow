@@ -6,14 +6,13 @@ class Element {
     let role: String
     let url: URL?
 
-    var clippedFrame: NSRect?
-
     static func initialize(rawElement: AXUIElement) -> Element? {
+        AXUIElementSetMessagingTimeout(rawElement, 0.05)
         let uiElement = UIElement(rawElement)
         let valuesOptional = try? uiElement.getMultipleAttributes([.role, .url])
 
         guard let values = valuesOptional else { return nil }
-        guard let role: String = values[Attribute.role] as! String? else { return nil }
+        guard let role = values[Attribute.role] as? String else { return nil }
 
         return Element(rawElement: rawElement, role: role, url: values[Attribute.url] as? URL)
     }

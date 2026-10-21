@@ -22,10 +22,11 @@ struct BrowserRuleEditView: View {
     }
 
     var inputSourceItems: [PickerItem] {
-        [PickerItem.empty]
+        let available = [PickerItem.empty]
             + InputSource.sources.map {
                 PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
             }
+        return available.contains(where: { $0.id == inputSourceItem.id }) ? available : available + [inputSourceItem]
     }
 
     var restoreStrategyItems: [PickerItem] {
@@ -177,6 +178,8 @@ struct BrowserRuleEditView: View {
                     title: inputSource.name,
                     toolTip: inputSource.persistentIdentifier
                 )
+            } else {
+                inputSourceItem = .inputSourceSelection(rawID: rule?.inputSourceId, available: [])
             }
 
             if let keyboardRestoreStrategy = rule?.keyboardRestoreStrategy {
@@ -210,8 +213,9 @@ struct BrowserRuleEditView: View {
 
         let keyboardRestoreStrategy = restoreStrategyItem == .empty ? nil : KeyboardRestoreStrategy(rawValue: restoreStrategyItem.id)
 
+        let saved: Bool
         if let rule = rule {
-            preferencesVM.updateBrowserRule(
+            saved = preferencesVM.updateBrowserRule(
                 rule,
                 type: ruleType,
                 value: value,
@@ -220,7 +224,7 @@ struct BrowserRuleEditView: View {
                 keyboardRestoreStrategy: keyboardRestoreStrategy
             )
         } else {
-            preferencesVM.addBrowserRule(
+            saved = preferencesVM.addBrowserRule(
                 type: ruleType,
                 value: value,
                 sample: sampleValue,
@@ -229,6 +233,6 @@ struct BrowserRuleEditView: View {
             )
         }
 
-        isPresented = false
+        if saved { isPresented = false }
     }
 }

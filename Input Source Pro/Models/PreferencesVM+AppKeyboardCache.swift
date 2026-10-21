@@ -1,33 +1,43 @@
 import AppKit
 
 extension PreferencesVM {
+    static func shouldRestoreKeyboard(
+        global: Bool,
+        appRestores: Bool,
+        appUsesDefault: Bool,
+        websiteStrategy: KeyboardRestoreStrategy?
+    ) -> Bool {
+        if let websiteStrategy { return websiteStrategy == .RestorePreviouslyUsedOne }
+        return global ? !appUsesDefault : appRestores
+    }
+
     func appNeedCacheKeyboard(_ appKind: AppKind) -> Bool {
-        if let browserRule = appKind.getBrowserInfo()?.rule,
-           let keyboardRestoreStrategy = browserRule.keyboardRestoreStrategy
-        {
-            switch keyboardRestoreStrategy {
-            case .RestorePreviouslyUsedOne:
-                return true
-            case .UseDefaultKeyboardInstead:
-                return false
-            }
-        }
-
         let appRule = getAppCustomization(app: appKind.getApp())
+        return Self.shouldRestoreKeyboard(
+            global: preferences.isRestorePreviouslyUsedInputSource,
+            appRestores: appRule?.doRestoreKeyboard == true,
+            appUsesDefault: appRule?.doNotRestoreKeyboard == true,
+            websiteStrategy: appKind.getBrowserInfo()?.rule?.keyboardRestoreStrategy
+        )
+    }
 
-        if preferences.isRestorePreviouslyUsedInputSource,
-           appRule?.doNotRestoreKeyboard != true
-        {
-            return true
+    func pruneKeyboardCache(globalRestore: Bool? = nil) {
+        appKeyboardCache.prune { key, context in
+            let appRule = getAppCustomization(bundleId: context.bundleID)
+            let websiteRule = context.websiteURL.flatMap { getBrowserRule(url: $0) }
+            let expectedKey: String
+            if let url = context.websiteURL, let websiteID = websiteRule?.id() ?? url.host {
+                expectedKey = context.bundleID + "_" + websiteID
+            } else {
+                expectedKey = context.bundleID
+            }
+            return key == expectedKey && Self.shouldRestoreKeyboard(
+                global: globalRestore ?? preferences.isRestorePreviouslyUsedInputSource,
+                appRestores: appRule?.doRestoreKeyboard == true,
+                appUsesDefault: appRule?.doNotRestoreKeyboard == true,
+                websiteStrategy: websiteRule?.keyboardRestoreStrategy
+            )
         }
-
-        if !preferences.isRestorePreviouslyUsedInputSource,
-           appRule?.doRestoreKeyboard == true
-        {
-            return true
-        }
-
-        return false
     }
 
     func cacheKeyboardFor(_ appKind: AppKind, keyboard: InputSource) {
@@ -70,13 +80,6 @@ extension PreferencesVM {
 
         if let defaultKeyboard = getAppDefaultKeyboard(appKind) {
             return .specified(defaultKeyboard)
-        }
-
-        // Fallback to system-wide default keyboard to prevent input method getting stuck
-        // This ensures that apps without specific keyboard configuration will always
-        // switch to the system default, resolving issues like ChatGPT → Terminal switching
-        if let systemDefaultKeyboard = systemWideDefaultKeyboard {
-            return .specified(systemDefaultKeyboard)
         }
 
         return nil

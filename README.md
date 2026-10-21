@@ -8,7 +8,8 @@ Beta 1175 (`11e86641146b557c9725c88812fe6aa8bea2bb31`).
 
 - Application and website rules, including address-bar defaults and per-rule restore policies.
 - A permanent menu-bar shortcut for the current application's or website's rule.
-- Accessibility-based browser detection, CJKV switching compatibility, optional login launch and JSON backup.
+- Accessibility-based browser detection, optional login launch and JSON backup.
+- Optional system text-cursor workaround for typing/cursor freezes, with reversible changes.
 - A native layered macOS icon with system-rendered glass and appearance variants.
 
 InputFlow has no on-screen input-source indicator, caret helper, custom global
@@ -28,7 +29,7 @@ Other settings start at their new defaults. See [local build and migration notes
 
 ## Local build
 
-Requires Xcode 27 or later and an existing Apple Development signing identity.
+Requires macOS 13 or later, Xcode 27 or later, and an existing Apple Development signing identity.
 Package revisions stay pinned.
 
 ```sh
@@ -39,6 +40,11 @@ Package revisions stay pinned.
 The signed app is produced at `build/Build/Products/Release/InputFlow.app`.
 `./scripts/build-and-run.sh --verify` builds first, then quits and relaunches
 InputFlow. Tests skip normal startup and use isolated fixtures.
+
+Login launch uses macOS Service Management directly, with no legacy login helper.
+Imports require confirmation and a verified recovery backup. Browser rules use
+the same validation and creation-time ordering in the editor, menu and importer.
+Only AXSwift, CombineExt and VisualEffects remain as third-party dependencies.
 
 ## Attribution and license
 

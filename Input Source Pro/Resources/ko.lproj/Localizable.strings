@@ -97,3 +97,26 @@
 "Cursor Fix Authorization Cancelled" = "관리자 인증이 취소되었습니다. 요청한 변경을 적용하지 않았습니다.";
 "Cursor Fix Verification Failed" = "변경된 설정을 확인할 수 없습니다. 상태를 새로 고친 후 다시 시도하십시오.";
 "Cursor Fix Command Failed" = "시스템 설정을 변경할 수 없습니다.";
+
+// Rule integrity and system status
+"Enter a valid domain without a scheme, path, or port." = "프로토콜, 경로, 포트 없이 올바른 도메인을 입력하세요.";
+"Enter a nonempty URL pattern." = "비어 있지 않은 URL 패턴을 입력하세요.";
+"The URL regular expression is invalid." = "URL 정규식이 올바르지 않습니다.";
+"The backup contains an unsupported browser rule type." = "백업에 지원하지 않는 웹사이트 규칙 유형이 있습니다.";
+"A browser rule with this match already exists. Edit the existing rule instead." = "같은 조건의 규칙이 이미 있습니다. 기존 규칙을 수정하세요.";
+"The backup contains duplicate rules for the same application." = "백업에 같은 앱의 중복 규칙이 있습니다.";
+"An application rule is missing its identifier, name, date, or file location." = "앱 규칙에 식별자, 이름, 날짜 또는 파일 위치가 없습니다.";
+"The backup contains an unsupported input source restore strategy." = "백업에 지원하지 않는 입력 소스 복원 방식이 있습니다.";
+"Finish the pending rule changes before starting another operation." = "진행 중인 규칙 변경을 완료한 후 다른 작업을 시작하세요.";
+"Unavailable Input Source" = "사용할 수 없는 입력 소스";
+"Rule Enabled" = "규칙 활성화";
+"Enable Rule" = "규칙 활성화";
+"Disable Rule" = "규칙 비활성화";
+"Disabled" = "비활성화됨";
+"Cursor Fix Change Rejected" = "적용 전에 시스템 설정이 변경되었습니다. 상태를 새로 고친 후 다시 시도하세요.";
+"Login Item Status Not Confirmed" = "로그인 시 실행 설정을 확인할 수 없습니다. 시스템 설정의 로그인 항목을 확인하세요.";
+"Login Item Approval Required" = "시스템 설정에서 승인을 기다리는 중입니다.";
+"Open Login Items Settings" = "로그인 항목 설정 열기";
+"Import Settings Partial Login Failure" = "규칙과 환경설정은 가져왔지만 로그인 시 실행 설정은 적용하지 못했습니다. 복구 백업: %@\n\n%@";
+"Import Settings Login Approval Required" = "설정을 가져왔습니다. 로그인 시 실행은 시스템 설정에서 승인이 필요합니다.";
+"Import Settings Includes Login Setting" = "이 백업에는 로그인 시 실행 설정도 포함되어 있으며 규칙을 가져온 후 적용됩니다.";

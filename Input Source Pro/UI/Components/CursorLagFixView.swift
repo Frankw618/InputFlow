@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct CursorLagFixView: View {
-    @StateObject private var model = CursorLagFixModel()
+    @EnvironmentObject private var model: CursorLagFixModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

@@ -5,6 +5,15 @@ struct PickerItem: Equatable, Identifiable {
     static let mixed = PickerItem(id: "mixed", title: "Mixed", toolTip: nil)
     static let empty = PickerItem(id: "", title: "", toolTip: nil)
 
+    static func unavailableInputSource(_ rawID: String) -> PickerItem {
+        PickerItem(id: rawID, title: "Unavailable Input Source".i18n(), toolTip: rawID)
+    }
+
+    static func inputSourceSelection(rawID: String?, available: [PickerItem]) -> PickerItem {
+        guard let rawID, !rawID.isEmpty else { return .empty }
+        return available.first(where: { $0.id == rawID }) ?? .unavailableInputSource(rawID)
+    }
+
     let id: String
     let title: String
     let toolTip: String?
@@ -12,7 +21,7 @@ struct PickerItem: Equatable, Identifiable {
 
 struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
     final class Coordinator: NSObject {
-        private let parent: PopUpButtonPicker
+        var parent: PopUpButtonPicker
 
         init(parent: PopUpButtonPicker) {
             self.parent = parent
@@ -20,6 +29,7 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
 
         @IBAction
         func selectItem(_ sender: NSPopUpButton) {
+            guard parent.items.indices.contains(sender.indexOfSelectedItem) else { return }
             parent.onSelect(sender.indexOfSelectedItem)
         }
     }
@@ -50,7 +60,8 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
         return popUpButton
     }
 
-    func updateNSView(_ popUpButton: NSPopUpButton, context _: Self.Context) {
+    func updateNSView(_ popUpButton: NSPopUpButton, context: Self.Context) {
+        context.coordinator.parent = self
         popUpButton.removeAllItems()
 
         for item in items {

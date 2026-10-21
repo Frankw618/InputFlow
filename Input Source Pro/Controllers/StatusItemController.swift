@@ -2,6 +2,9 @@ import Cocoa
 
 @MainActor
 class StatusItemController {
+    let cursorLagFixModel: CursorLagFixModel
+    let loginItemModel: LoginItemModel
+    let settingsImportCoordinator: SettingsImportCoordinator
     let navigationVM: NavigationVM
     let permissionsVM: PermissionsVM
     let preferencesVM: PreferencesVM
@@ -127,7 +130,10 @@ class StatusItemController {
     lazy var preferencesWindowController = PreferencesWindowController(
         navigationVM: self.navigationVM,
         permissionsVM: self.permissionsVM,
-        preferencesVM: self.preferencesVM
+        preferencesVM: self.preferencesVM,
+        cursorLagFixModel: self.cursorLagFixModel,
+        loginItemModel: self.loginItemModel,
+        settingsImportCoordinator: self.settingsImportCoordinator
     )
 
     init(
@@ -135,8 +141,14 @@ class StatusItemController {
         permissionsVM: PermissionsVM,
         preferencesVM: PreferencesVM,
         applicationVM: ApplicationVM,
-        inputSourceVM: InputSourceVM
+        inputSourceVM: InputSourceVM,
+        cursorLagFixModel: CursorLagFixModel,
+        loginItemModel: LoginItemModel,
+        settingsImportCoordinator: SettingsImportCoordinator
     ) {
+        self.cursorLagFixModel = cursorLagFixModel
+        self.loginItemModel = loginItemModel
+        self.settingsImportCoordinator = settingsImportCoordinator
         self.navigationVM = navigationVM
         self.permissionsVM = permissionsVM
         self.preferencesVM = preferencesVM

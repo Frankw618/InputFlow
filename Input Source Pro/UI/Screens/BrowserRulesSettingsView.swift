@@ -7,9 +7,7 @@ struct BrowserRulesSettingsView: View {
 
     @State var selectedRules = Set<BrowserRule>()
 
-    @FetchRequest(sortDescriptors: [
-        NSSortDescriptor(key: "createdAt", ascending: true),
-    ])
+    @FetchRequest(sortDescriptors: BrowserRule.sortDescriptors)
     var browserRules: FetchedResults<BrowserRule>
 
     @EnvironmentObject var preferencesVM: PreferencesVM
@@ -111,10 +109,7 @@ struct BrowserRulesSettingsView: View {
     }
 
     func removeRules() {
-        for selectedRule in selectedRules {
-            preferencesVM.deleteBrowserRule(selectedRule)
-        }
-        selectedRules.removeAll()
+        if preferencesVM.deleteBrowserRules(selectedRules) { selectedRules.removeAll() }
     }
 
     func isEnableFor(_ browser: Browser) -> Binding<Bool> {
