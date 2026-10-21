@@ -18,7 +18,8 @@ The first launch opens the old `Input Source Pro/Main.sqlite` store read-only.
 Only app and browser rules are copied, including selected input sources, matching
 patterns, enabled/disabled state, rule ordering and per-rule restore policy.
 No global preferences or retired-feature data are copied. New defaults apply to
-login launch, global restore policy, Enhanced Mode and browser enable switches.
+global restore policy, Enhanced Mode and browser enable switches. Login launch
+reflects the existing system registration and is never changed at startup.
 
 A successful save records a one-time marker. An existing InputFlow rule set is
 preserved even if the legacy store remains available. A migration failure leaves
@@ -42,7 +43,8 @@ the source of truth and no helper application is embedded.
 
 `./scripts/build-and-run.sh --verify` builds successfully before quitting the
 running InputFlow instance. It launches against normal InputFlow storage. XCTest
-suppresses normal application startup; migration tests use in-memory stores.
+suppresses normal application startup; migration tests use in-memory and temporary
+SQLite stores. Tests do not open the user’s live configuration.
 
 The native `InputFlow.icon` is compiled by Xcode's Icon Composer pipeline. Keep its
 SVG layers and icon.json in source; system-generated icon renditions are build

@@ -1,39 +1,45 @@
-# Repository Guidelines
+# InputFlow repository guidelines
 
-## Project Structure & Module Organization
-- `Input Source Pro.xcodeproj` is the Xcode project; open it to build and run.
-- `Input Source Pro/` holds the app source code.
-  - `Controllers/`, `Models/`, `Persistence/`, `System/`, `UI/`, `Utilities/`, `Window/` group the core logic and UI.
-  - `Resources/` contains `Info.plist`, `Signing.entitlements`, localized strings (`*.lproj`), and assets in `Resources/Assets.xcassets`.
-  - `Preview Content/` includes SwiftUI preview assets.
-- `imgs/` is used for README media.
+## Identity and scope
 
-## Build, Test, and Development Commands
-- Open `Input Source Pro.xcodeproj` in Xcode and use:
-  - `Cmd+B` to build, `Cmd+R` to run, `Cmd+U` to run tests.
-- CLI builds use the shared scheme name:
-  - `xcodebuild -scheme "Input Source Pro" -configuration Debug build`
-  - `xcodebuild -scheme "Input Source Pro" -configuration Debug test`
+This is a private customization of Input Source Pro. Keep changes local unless
+Frank explicitly requests publication or a remote operation. Preserve GPL-3.0
+attribution. The internal Xcode project/scheme and Swift module retain their
+upstream names for Core Data compatibility; the installed product is InputFlow.
+Preserve its bundle ID, storage location and existing valid rules during updates.
 
-## Coding Style & Naming Conventions
-- Swift-only codebase; follow Swift API Design Guidelines and existing conventions.
-- Indentation is 4 spaces; keep declarations and SwiftUI views formatted like nearby files.
-- Naming:
-  - Types use `UpperCamelCase` (e.g., `IndicatorWindowController`).
-  - Files follow type names, and extensions use `Type+Feature.swift` (e.g., `IndicatorWindowController+Activation.swift`).
-- No repo-wide formatter or linter config is present; do not introduce reformatting-only diffs.
+## Development
 
-## Testing Guidelines
-- The Xcode scheme includes a `Tests` target; add new tests there as `*Tests.swift` using XCTest.
-- If you add tests, ensure they run via `Cmd+U` or `xcodebuild test` before opening a PR.
+- Swift files use four-space indentation and existing Swift API conventions.
+- Type/file names use `UpperCamelCase`; extensions use `Type+Feature.swift`.
+- Keep changes focused; avoid formatting-only rewrites or new unused abstractions.
+- Use conventional commit messages and descriptive branch names.
+- Source lives in `Input Source Pro/`; tests live in `Tests/`.
+- For build/signing/storage details, read [personal-build.md](docs/personal-build.md).
+- Use `./scripts/build-personal.sh Debug test` and `./scripts/build-personal.sh Release`.
+  The shared Xcode scheme remains `Input Source Pro`.
 
-## Commit & Pull Request Guidelines
-- Commit messages follow conventional commits with optional scopes, e.g., `feat(UI): add indicator toggle` or `fix: handle nil input source`.
-- Branch names are descriptive and prefixed (e.g., `feature/add-xyz-support`, `fix/indicator-crash`).
-- PRs should include: purpose, linked issues (e.g., `Closes #123`), summary of changes, and testing notes. Add screenshots or screen recordings for UI changes.
+## Test and data boundaries
 
-## Release Changelog Review
-- Before creating or updating release notes or publishing a release, send a draft changelog message in chat for the user to review. Wait for approval of the wording before saving it to release-note files, updating the website changelog, or publishing. Approval already given in the conversation counts; incorporate requested revisions and show the revised draft when approval is still pending.
-- Draft from changes since the preceding published stable release. Describe user-facing changes, verify contributor GitHub usernames, and credit each change with relevant pull request links, following the 2.12.0 release style.
-- After approval, save the changelog as `docs/release-notes/<version>.md` (for example, `2.13.0.md`, without a `v` prefix) and include it in the commit to be tagged. The release script uses it for GitHub and Sparkle notes. See `docs/releases.md` for the release workflow.
-- For a stable release, create the version tag locally and push `main` and that tag together with `git push --atomic origin main refs/tags/<version>`. Do not push `main` first: the beta check must see the stable tag to skip the duplicate build.
+XCTest uses the application as its host, so startup and callback isolation must
+remain intact. Tests use in-memory/temporary stores, injected system services and
+isolated preferences. They must not switch the real input source, register login
+items, request administrator authorization or alter the system cursor flag.
+Keep regression assertions for automatic switching when removing optional features.
+
+Rule edits use the shared validation and save boundary. Imports require explicit
+confirmation and a verified recovery backup before replacement. Preserve the
+version-1 backup contract and Core Data compatibility fields; those fields do not
+authorize restoring retired runtime features.
+
+## Local delivery
+
+For installation or packaging, follow [releases.md](docs/releases.md). Record the
+actual source, version, test result, signature and archive checks. Verify current
+rules and preferences before and after replacement. Keep automated checks separate
+from real permission, login, keyboard and reboot observations. Retain only the
+installed app uncompressed after verification to avoid ambiguous app resolution.
+
+Public distribution is outside the current scope. If explicitly requested later,
+show draft release notes in chat and obtain wording approval before saving or
+publishing them. Stable publication must push `main` and its version tag atomically.
