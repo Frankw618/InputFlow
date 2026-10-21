@@ -15,6 +15,8 @@
 
 "System" = "システム";
 "Launch at Login" = "ログイン時に起動";
+"Hide Menu Bar Icon" = "メニューバーアイコンを隠す";
+"Hide Menu Bar Icon Description" = "入力ソースの自動切り替えは続行されます。Spotlight または「アプリケーション」から InputFlow を開くと、設定に戻れます。";
 "Enhanced Mode" = "拡張モード";
 "Enhanced Mode Description" = "アクセシビリティ権限を使用して Web サイトを検出し、Spotlight などのアプリに対応します。";
 "Enhanced Mode Permission Description" = "InputFlowは**拡張モード**を有効にするためにアクセシビリティの権限が必要です。";

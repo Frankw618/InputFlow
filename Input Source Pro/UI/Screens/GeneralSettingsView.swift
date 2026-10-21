@@ -64,6 +64,29 @@ struct GeneralSettingsView: View {
                         .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
 
                     LoginItemToggle()
+                        .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+
+                    HStack(alignment: .firstTextBaseline) {
+                        Toggle("Hide Menu Bar Icon".i18n(), isOn: Binding(
+                            get: { preferencesVM.preferences.isMenuBarIconHidden },
+                            set: { isHidden in
+                                preferencesVM.update { $0.isMenuBarIconHidden = isHidden }
+                            }
+                        ))
+                        .labelsHidden()
+                        .accessibilityHint("Hide Menu Bar Icon Description".i18n())
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Hide Menu Bar Icon".i18n())
+                            Text("Hide Menu Bar Icon Description".i18n())
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        Spacer()
+                    }
+                    .padding()
                 }
 
                 SettingsSection(title: "Settings Backup") {

@@ -124,6 +124,7 @@ struct Preferences {
     private enum Key {
         static let prevInstalledBuildVersion = "prevInstalledBuildVersion"
         static let isLaunchAtLogin = "isLaunchAtLogin"
+        static let isMenuBarIconHidden = "isMenuBarIconHidden"
         static let isEnhancedModeEnabled = "isDetectSpotlightLikeApp"
         static let isRestorePreviouslyUsedInputSource = "isRestorePreviouslyUsedInputSource"
         static let systemWideDefaultKeyboardId = "systemWideDefaultKeyboardId"
@@ -158,6 +159,10 @@ struct Preferences {
     // Retained for version-1 backup compatibility. The live control reads
     // SMAppService through LoginItemModel; launch never changes registration.
     var isLaunchAtLogin = false
+
+    // Local presentation only; importing a settings backup must not hide the app.
+    @UserDefault(Preferences.Key.isMenuBarIconHidden)
+    var isMenuBarIconHidden = false
 
     @UserDefault(Preferences.Key.isEnhancedModeEnabled)
     var isEnhancedModeEnabled = false

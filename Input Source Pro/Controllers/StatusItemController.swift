@@ -1,4 +1,5 @@
 import Cocoa
+import Combine
 
 @MainActor
 class StatusItemController {
@@ -13,6 +14,7 @@ class StatusItemController {
 
     var statusItem: NSStatusItem?
     var hasPreferencesShown = false
+    private var visibilitySubscription: AnyCancellable?
 
     var addRuleMenu: NSMenuItem? {
         guard let app = applicationVM.appKind?.getApp() else { return nil }
@@ -155,12 +157,23 @@ class StatusItemController {
         self.applicationVM = applicationVM
         self.inputSourceVM = inputSourceVM
 
+        // Keep the original icon in the standard single-icon slot.
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem?.button?.image = NSImage(named: "MenuBarIcon")
         statusItem?.button?.image?.size = NSSize(width: 16, height: 16)
         statusItem?.button?.image?.isTemplate = true
+        statusItem?.button?.setAccessibilityLabel("InputFlow")
+        statusItem?.button?.toolTip = "InputFlow"
         statusItem?.button?.target = self
         statusItem?.button?.action = #selector(displayMenu)
+
+        visibilitySubscription = preferencesVM.$preferences
+            .map(\.isMenuBarIconHidden)
+            .removeDuplicates()
+            .sink { [weak self] isHidden in
+                // Keep the item and the switching services alive while hidden.
+                self?.statusItem?.isVisible = !isHidden
+            }
     }
 
     @objc func displayMenu() {

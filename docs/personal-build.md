@@ -50,6 +50,12 @@ The native `InputFlow.icon` is compiled by Xcode's Icon Composer pipeline. Keep 
 SVG layers and icon.json in source; system-generated icon renditions are build
 artifacts. The original indicator resources and updater frameworks are absent.
 
+The menu bar keeps the original Input Source Pro icon and standard item width.
+General → System → Hide Menu Bar Icon hides only the icon; automatic switching
+continues. Reopen InputFlow from Spotlight or Applications to return to Settings
+and show it again. Visibility is a local preference and is not included in
+settings backups.
+
 ## Troubleshooting
 
 The optional typing/cursor-lag workaround controls macOS's machine-wide

@@ -15,6 +15,8 @@
 
 "System" = "시스템";
 "Launch at Login" = "로그인 시 시작";
+"Hide Menu Bar Icon" = "메뉴 막대 아이콘 숨기기";
+"Hide Menu Bar Icon Description" = "입력 소스는 계속 자동으로 전환됩니다. Spotlight 또는 응용 프로그램에서 InputFlow를 열면 설정으로 돌아갈 수 있습니다.";
 "Enhanced Mode" = "고급 모드";
 "Enhanced Mode Description" = "손쉬운 사용 권한으로 웹사이트를 감지하고 Spotlight 같은 앱을 지원합니다.";
 "Enhanced Mode Permission Description" = "InputFlow는 **고급 모드**를 활성화하기 위해 접근성 권한이 필요합니다.";

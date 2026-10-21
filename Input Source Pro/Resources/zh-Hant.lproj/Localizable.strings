@@ -15,6 +15,8 @@
 
 "System" = "系統";
 "Launch at Login" = "在登入時啟動";
+"Hide Menu Bar Icon" = "隱藏選單列圖示";
+"Hide Menu Bar Icon Description" = "自動切換仍會繼續。透過 Spotlight 或「應用程式」開啟 InputFlow，即可返回設定。";
 "Support Spotlight-Like Apps" = "支援 Spotlight 類應用程式";
 "Enhanced Mode" = "增強模式";
 "Enhanced Mode Description" = "使用輔助使用權限辨識網頁，並支援 Spotlight 等 App。";

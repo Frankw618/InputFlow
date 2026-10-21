@@ -1,18 +1,11 @@
 #!/usr/bin/env swift
-import CoreGraphics
 import Foundation
-import ImageIO
-import UniformTypeIdentifiers
 
 // Original vector artwork. Icon Composer supplies masking, glass, and shadows.
 let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
 let icon = root.appendingPathComponent("Input Source Pro/Resources/InputFlow.icon")
 let assets = icon.appendingPathComponent("Assets")
-let menu = root.appendingPathComponent("Input Source Pro/Resources/Assets.xcassets/MenuBarIcon.imageset")
-let previews = root.appendingPathComponent("dist/icon-preview")
-for directory in [assets, menu, previews] {
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-}
+try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
 
 func svg(_ body: String) -> String {
     """
@@ -117,48 +110,5 @@ let document: [String: Any] = [
 let json = try JSONSerialization.data(withJSONObject: document, options: [.prettyPrinted, .sortedKeys])
 try json.write(to: icon.appendingPathComponent("icon.json"), options: .atomic)
 
-func drawMenuMark(_ context: CGContext) {
-    context.setStrokeColor(CGColor(gray: 0, alpha: 1))
-    context.setLineWidth(1.65)
-    context.setLineCap(.round)
-    context.setLineJoin(.round)
-    context.move(to: CGPoint(x: 2.3, y: 11))
-    context.addLine(to: CGPoint(x: 13.2, y: 11))
-    context.move(to: CGPoint(x: 10.4, y: 13.7))
-    context.addLine(to: CGPoint(x: 13.2, y: 11))
-    context.addLine(to: CGPoint(x: 10.4, y: 8.3))
-    context.move(to: CGPoint(x: 13.7, y: 5))
-    context.addLine(to: CGPoint(x: 2.8, y: 5))
-    context.move(to: CGPoint(x: 5.6, y: 7.7))
-    context.addLine(to: CGPoint(x: 2.8, y: 5))
-    context.addLine(to: CGPoint(x: 5.6, y: 2.3))
-    context.strokePath()
-}
-var page = CGRect(x: 0, y: 0, width: 16, height: 16)
-let consumer = CGDataConsumer(url: menu.appendingPathComponent("menu.pdf") as CFURL)!
-let pdf = CGContext(consumer: consumer, mediaBox: &page, nil)!
-pdf.beginPDFPage(nil)
-drawMenuMark(pdf)
-pdf.endPDFPage()
-pdf.closePDF()
-let contents: [String: Any] = [
-    "images": [["filename": "menu.pdf", "idiom": "mac"]],
-    "info": ["author": "xcode", "version": 1],
-    "properties": ["preserves-vector-representation": true, "template-rendering-intent": "template"],
-]
-try JSONSerialization.data(withJSONObject: contents, options: [.prettyPrinted, .sortedKeys])
-    .write(to: menu.appendingPathComponent("Contents.json"), options: .atomic)
-let oldMenu = menu.appendingPathComponent("menu 1.pdf")
-if FileManager.default.fileExists(atPath: oldMenu.path) { try FileManager.default.removeItem(at: oldMenu) }
-
-let bitmap = CGContext(data: nil, width: 128, height: 128, bitsPerComponent: 8, bytesPerRow: 512,
-                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-bitmap.setFillColor(CGColor(gray: 1, alpha: 1))
-bitmap.fill(CGRect(x: 0, y: 0, width: 128, height: 128))
-bitmap.scaleBy(x: 8, y: 8)
-drawMenuMark(bitmap)
-let destination = CGImageDestinationCreateWithURL(previews.appendingPathComponent("menu-mark.png") as CFURL,
-                                                  UTType.png.identifier as CFString, 1, nil)!
-CGImageDestinationAddImage(destination, bitmap.makeImage()!, nil)
-CGImageDestinationFinalize(destination)
-print("Generated InputFlow.icon and original monochrome menu mark")
+// Keep the upstream MenuBarIcon resource intact; it is not generated artwork.
+print("Generated InputFlow.icon")
