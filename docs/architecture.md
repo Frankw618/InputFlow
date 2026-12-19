@@ -550,6 +550,43 @@ session-only diagnostics, like menu visibility and cursor-flag restoration
 metadata, are excluded from settings exports. Parameters and verification limits
 are centralized in [Cursor service recovery](building.md#cursor-service-recovery).
 
+### Cursor recovery tests
+
+Build 24 includes 106 tests for the new service recovery path. The suites
+inject process observations, signal results and time. They do not stall or
+terminate a running macOS service.
+
+| Test suite | Cases | Example failure it covers |
+| --- | ---: | --- |
+| [Recovery policy](../Tests/CursorServiceRecoveryPolicyTests.swift) | 42 | Three rapid failures arrive before the four-second confirmation window. |
+| [System adapter](../Tests/CursorServiceSystemTests.swift) | 28 | macOS reuses a PID or replaces a process during the final check. |
+| [Monitor](../Tests/CursorServiceMonitorTests.swift) | 26 | A worker returns after cancellation or its deadline. |
+| [Settings model](../Tests/CursorServiceRecoveryModelTests.swift) | 10 | An unsupported saved mode could accidentally enable recovery. |
+
+The [README animation](images/input-lag-recovery.gif) shows the actual SwiftUI
+panel driven by the recovery policy with a simulated hung process, exit and
+responsive replacement. The [browser rules](images/browser-rules.png),
+[rule editor](images/rule-editor.gif) and [general settings](images/general.png)
+use an in-memory store, example domains and simulated permission and login state.
+
+## Comparing with Beta 1175
+
+InputFlow branches from [Input Source Pro Beta 1175](https://github.com/runjuu/InputSourcePro/tree/11e86641146b557c9725c88812fe6aa8bea2bb31).
+The original commits are preserved. To inspect just the new recovery code and
+tests, then the complete application diff, run the following from the root.
+
+```sh
+git log --oneline 11e8664..HEAD
+git diff 11e8664 HEAD -- ':(glob)Input Source Pro/**/CursorService*.swift' 'Tests/CursorService*'
+git diff 11e8664 HEAD -- "Input Source Pro" Tests
+```
+
+The first nine InputFlow commits retain their original file trees. Ten subsequent
+commits reconstruct previously uncommitted work from source inventories for
+builds 7–9 and 18–24. The build 18 commit includes the intervening work since
+build 9. These commits record when the snapshots were assembled. Each pairs the
+app, Xcode project, build scripts and tests from the same build.
+
 ## Upstream compatibility versus active functionality
 
 InputFlow retains application/website rules, restore policy, input-source choice,
