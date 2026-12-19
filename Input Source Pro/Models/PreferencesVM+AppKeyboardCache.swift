@@ -11,16 +11,6 @@ extension PreferencesVM {
         return global ? !appUsesDefault : appRestores
     }
 
-    func appNeedCacheKeyboard(_ appKind: AppKind) -> Bool {
-        let appRule = getAppCustomization(app: appKind.getApp())
-        return Self.shouldRestoreKeyboard(
-            global: preferences.isRestorePreviouslyUsedInputSource,
-            appRestores: appRule?.doRestoreKeyboard == true,
-            appUsesDefault: appRule?.doNotRestoreKeyboard == true,
-            websiteStrategy: appKind.getBrowserInfo()?.rule?.keyboardRestoreStrategy
-        )
-    }
-
     func pruneKeyboardCache(globalRestore: Bool? = nil) {
         let restore = globalRestore ?? preferences.isRestorePreviouslyUsedInputSource
         var applicationPolicies: [String: (restores: Bool, usesDefault: Bool)] = [:]
@@ -74,22 +64,6 @@ extension PreferencesVM {
         }
     }
 
-    func cacheKeyboardFor(_ appKind: AppKind, keyboard: InputSource) {
-        // A context that does not restore history has no use for a default
-        // source lookup (including a fresh enumeration of enabled input sources).
-        guard appNeedCacheKeyboard(appKind) else {
-            appKeyboardCache.remove(appKind)
-            return
-        }
-        let defaultKeyboard = getAppDefaultKeyboard(appKind)
-
-        if defaultKeyboard?.persistentIdentifier != keyboard.persistentIdentifier {
-            appKeyboardCache.save(appKind, keyboard: keyboard)
-        } else {
-            appKeyboardCache.remove(appKind)
-        }
-    }
-
     func removeKeyboardCacheFor(bundleId: String) {
         appKeyboardCache.remove(byBundleId: bundleId)
     }
@@ -109,40 +83,74 @@ extension PreferencesVM {
         }
     }
 
-    func getAppAutoSwitchKeyboard(
-        _ appKind: AppKind
-    ) -> AppAutoSwitchKeyboardStatus? {
-        // A transient AX read failure does not mean that navigation selected
-        // the browser's app-wide default or its unrelated app-level history.
-        guard !appKind.isUnresolvedWebsite else { return nil }
-
-        if let cachedKeyboard = getAppCachedKeyboard(appKind) {
-            return .cached(cachedKeyboard)
+    /// Scoped to a single reducer action. History can change during that action,
+    /// so only immutable policy values and the selectable source list are shared.
+    @MainActor
+    final class KeyboardDecision {
+        private struct Policy {
+            let restores: Bool
+            let usesDefault: Bool
+            let source: String?
         }
 
-        if let defaultKeyboard = getAppDefaultKeyboard(appKind) {
-            return .specified(defaultKeyboard)
+        private let preferencesVM: PreferencesVM
+        private var policies: [String: Policy] = [:]
+        private lazy var sources = InputSource.sources
+
+        init(_ preferencesVM: PreferencesVM) { self.preferencesVM = preferencesVM }
+
+        private func policy(for app: AppKind) -> Policy {
+            let bundle = app.getApp().bundleId()
+            if let bundle, let cached = policies[bundle] { return cached }
+            let rule = preferencesVM.getAppCustomization(bundleId: bundle)
+            let result = Policy(restores: rule?.doRestoreKeyboard == true,
+                                usesDefault: rule?.doNotRestoreKeyboard == true,
+                                source: rule?.inputSourceId)
+            if let bundle { policies[bundle] = result }
+            return result
         }
 
-        return nil
-    }
-
-    func getAppCachedKeyboard(_ appKind: AppKind) -> InputSource? {
-        guard !appKind.isUnresolvedWebsite, appNeedCacheKeyboard(appKind) else { return nil }
-        return appKeyboardCache.retrieveValidated(appKind)
-    }
-
-    func getAppDefaultKeyboard(_ appKind: AppKind) -> InputSource? {
-        if appKind.getBrowserInfo()?.isFocusedOnAddressBar == true,
-           let browserAddressKeyboard = browserAddressDefaultKeyboard
-        {
-            return browserAddressKeyboard
+        private func shouldRestore(_ app: AppKind) -> Bool {
+            let policy = policy(for: app)
+            return PreferencesVM.shouldRestoreKeyboard(
+                global: preferencesVM.preferences.isRestorePreviouslyUsedInputSource,
+                appRestores: policy.restores, appUsesDefault: policy.usesDefault,
+                websiteStrategy: app.getBrowserInfo()?.rule?.keyboardRestoreStrategy
+            )
         }
 
-        if let inputSource = appKind.getBrowserInfo()?.rule?.forcedKeyboard {
-            return inputSource
+        private func resolve(_ raw: String?) -> InputSource? {
+            guard let raw, !raw.isEmpty else { return nil }
+            return InputSource.resolvePersistedIdentifier(raw, in: sources)
         }
 
-        return getAppCustomization(app: appKind.getApp())?.forcedKeyboard ?? systemWideDefaultKeyboard
+        private func defaultSource(_ app: AppKind) -> InputSource? {
+            let preferences = preferencesVM.preferences
+            if let browser = app.getBrowserInfo() {
+                if browser.isFocusedOnAddressBar, let source = resolve(preferences.browserAddressDefaultKeyboardId) {
+                    return source
+                }
+                if let source = resolve(browser.rule?.inputSourceId) { return source }
+            }
+            return resolve(policy(for: app).source) ?? resolve(preferences.systemWideDefaultKeyboardId)
+        }
+
+        func selection(for app: AppKind) -> AppAutoSwitchKeyboardStatus? {
+            guard !app.isUnresolvedWebsite, !app.getApp().isTerminated else { return nil }
+            if shouldRestore(app), let source = resolve(preferencesVM.appKeyboardCache.validatedSourceID(app)) {
+                return .cached(source)
+            }
+            return defaultSource(app).map(AppAutoSwitchKeyboardStatus.specified)
+        }
+
+        func remember(_ source: InputSource, for app: AppKind) {
+            guard app.getId() != nil else { return }
+            let cache = preferencesVM.appKeyboardCache
+            if shouldRestore(app), defaultSource(app) != source {
+                cache.save(app, keyboard: source)
+            } else {
+                cache.remove(app)
+            }
+        }
     }
 }

@@ -5,11 +5,28 @@ import XCTest
 final class CursorServiceMonitorTests: XCTestCase {
     private static let signalDenied = CursorServiceIssue(stage: .sendSignal, reason: .systemError, code: EPERM, pid: 101)
 
+    func testControlChangeReplaysAnUnchangedDetectorFailureWithoutRestartingWorker() throws {
+        let fixture = MonitorFixture()
+        defer { fixture.monitor.stop() }
+        let issue = CursorServiceIssue(stage: .checkResponsiveness, reason: .detectorUnavailable)
+        fixture.setObservation(.unavailable(issue))
+        fixture.monitor.setMode(.observe)
+        try fixture.fire(after: 5, at: 5)
+        try fixture.fire(after: 5, at: 10)
+        try fixture.fire(after: 5, at: 15)
+        _ = try fixture.waitForStatus(.needsAttention(issue))
+        let count = fixture.snapshotCount
+        fixture.monitor.setMode(.automatic)
+        try fixture.waitForSnapshotCount(count + 1)
+        XCTAssertEqual(fixture.latestSnapshot?.status, .needsAttention(issue))
+        XCTAssertEqual(fixture.signalCount, 0)
+    }
+
     func testDeadlineItselfBlocksSignalEvenBeforeTimeoutCallbackRuns() throws {
         let gate = CursorServiceOperationGate()
         let generation = gate.setMode(.automatic)
         let ticket = try XCTUnwrap(gate.begin(generation: generation, expiresAt: 10))
-        XCTAssertEqual(gate.authorize(ticket, now: 10) {
+        XCTAssertEqual(gate.authorize(ticket, clock: { 10 }) {
             XCTFail("A delayed timer callback must not extend signal authorization")
             return .sent
         }, .cancelled)
@@ -80,7 +97,7 @@ final class CursorServiceMonitorTests: XCTestCase {
         let gate = CursorServiceOperationGate()
         let generation = gate.setMode(.automatic)
         let ticket = try XCTUnwrap(gate.begin(generation: generation))
-        XCTAssertEqual(gate.authorize(ticket, now: 19) { .failed(Self.signalDenied) }, .failed(Self.signalDenied))
+        XCTAssertEqual(gate.authorize(ticket, clock: { 19 }) { .failed(Self.signalDenied) }, .failed(Self.signalDenied))
         let completion = try XCTUnwrap(gate.finish(ticket)?.authorization)
         XCTAssertEqual(completion.result, .failed(Self.signalDenied))
         XCTAssertEqual(completion.attemptedAt, 19)
@@ -625,7 +642,8 @@ private final class MonitorFixture: @unchecked Sendable {
                 observe: { [weak self] in self?.observe() ?? .unavailable(CursorServiceIssue(stage: .observeService, reason: .unexpectedFailure)) },
                 terminate: { [weak self] identity, authorize in self?.terminate(identity, authorize: authorize) ?? .cancelled },
                 now: { [weak self] in self?.readNow() ?? 0 },
-                date: { [weak self] in Date(timeIntervalSinceReferenceDate: self?.withLock { self?.clock ?? 0 } ?? 0) }
+                date: { [weak self] in Date(timeIntervalSinceReferenceDate: self?.withLock { self?.clock ?? 0 } ?? 0) },
+                qos: .userInteractive
             ),
             scheduleAfter: { [weak self] delay, item in self?.withLock { self?.scheduled.append(.init(delay: delay, item: item)) } },
             deliver: { [weak self] work in
@@ -695,6 +713,15 @@ private final class MonitorFixture: @unchecked Sendable {
         let deadline = Date().addingTimeInterval(3)
         while true {
             if let snapshot = snapshots.last(where: { matches($0.status) }) { return snapshot }
+            guard condition.wait(until: deadline) else { throw Failure() }
+        }
+    }
+
+    func waitForSnapshotCount(_ count: Int) throws {
+        condition.lock()
+        defer { condition.unlock() }
+        let deadline = Date().addingTimeInterval(3)
+        while snapshots.count < count {
             guard condition.wait(until: deadline) else { throw Failure() }
         }
     }

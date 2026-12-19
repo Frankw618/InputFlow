@@ -13,6 +13,29 @@ final class TestHarnessTests: XCTestCase {
 }
 
 final class DiagnosticLoggingTests: XCTestCase {
+    func testLogRotationNeverDeletesDirectoriesOrFollowsOtherFiles() throws {
+        let manager = FileManager.default
+        let dir = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? manager.removeItem(at: dir) }
+        let files = DiagnosticLogFiles(directory: dir)
+        let handle = try files.openCurrent()
+        try handle.write(contentsOf: Data("demo".utf8))
+        try handle.close()
+        let current = dir.appendingPathComponent("input-source.log")
+        let prior = dir.appendingPathComponent("input-source-previous.log")
+        try manager.createDirectory(at: prior, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try files.rotate())
+        XCTAssertTrue(manager.fileExists(atPath: prior.path))
+        try manager.removeItem(at: prior)
+        try files.rotate()
+        try manager.createSymbolicLink(at: current, withDestinationURL: prior)
+        XCTAssertThrowsError(try files.openCurrent())
+        try manager.removeItem(at: current)
+        try manager.linkItem(at: prior, to: current)
+        XCTAssertThrowsError(try files.openCurrent())
+        XCTAssertEqual(try Data(contentsOf: prior), Data("demo".utf8))
+    }
+
     func testBlockedSinkKeepsOneScheduledDrainAndBoundedPendingBytes() {
         var scheduled: [@Sendable () -> Void] = []
         var written: [String] = []

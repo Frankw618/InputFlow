@@ -13,15 +13,18 @@ struct ApplicationPicker: View {
     let keyboardIconSize: CGFloat = 16
 
     var body: some View {
+        let sources = InputSource.sources
         VStack(spacing: 0) {
             List(appCustomizations, id: \.self, selection: $selectedApp) { app in
                 ApplicationPickerRow(
                     app: app,
+                    sources: sources,
                     isSelected: selectedApp.contains(app),
                     appIconSize: appIconSize,
                     keyboardIconSize: keyboardIconSize
                 )
             }
+            .scrollContentBackground(.hidden)
             .listRowInsets(EdgeInsets())
         }
         .onAppear {
@@ -34,8 +37,10 @@ struct ApplicationPicker: View {
 private struct ApplicationPickerRow: View {
     @ObservedObject var app: AppRule
 
+    @EnvironmentObject var permissionsVM: PermissionsVM
     @EnvironmentObject var preferencesVM: PreferencesVM
 
+    let sources: [InputSource]
     let isSelected: Bool
     let appIconSize: CGFloat
     let keyboardIconSize: CGFloat
@@ -57,7 +62,7 @@ private struct ApplicationPickerRow: View {
 
             Spacer()
 
-            if preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: app.bundleId) {
+            if PreferencesVM.needsEnhancedModePrompt(bundleIdentifier: app.bundleId, enabled: preferencesVM.preferences.isEnhancedModeEnabled, trusted: permissionsVM.isAccessibilityEnabled) {
                 RuleSettingIcon(
                     systemName: "exclamationmark.triangle.fill",
                     color: Color(red: 1.0, green: 0.84, blue: 0.0)
@@ -76,7 +81,7 @@ private struct ApplicationPickerRow: View {
                 }
             }
 
-            if let icon = app.forcedKeyboard?.icon {
+            if let icon = InputSource.resolvePersistedIdentifier(app.inputSourceId ?? "", in: sources)?.icon {
                 SwiftUI.Image(nsImage: icon)
                     .resizable()
                     .scaledToFit()

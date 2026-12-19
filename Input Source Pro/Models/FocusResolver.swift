@@ -1,0 +1,161 @@
+import AppKit
+import AXSwift
+
+/// Treat an unanswered AX request as uncertainty, never as confirmation that a
+/// nonactivating panel closed. Only system-wide focus can establish ownership.
+enum FocusResolver {
+    enum Reading<Owner> {
+        case focused(Owner)
+        case missing
+        case unreachable
+        case denied
+    }
+
+    enum Decision<Owner> {
+        case confirmed(Owner?)
+        case pending
+        case permissionLost
+    }
+
+    static func resolve<Owner: Equatable>(
+        frontmost: Owner?,
+        usesAccessibility: Bool,
+        readApplication: () -> Reading<Owner>,
+        readElement: () -> Reading<Owner>,
+        isPanel: (Owner) -> Bool,
+        checkingPanel: Bool,
+        confirmsExit: () -> Bool = { false }
+    ) -> Decision<Owner> {
+        guard usesAccessibility else { return .confirmed(frontmost) }
+        let focused = readApplication()
+        switch focused {
+        case .denied: return .permissionLost
+        case let .focused(app) where !checkingPanel && !isPanel(app):
+            return .confirmed(app)
+        default: break
+        }
+        switch readElement() {
+        case .denied: return .permissionLost
+        case let .focused(element):
+            if case let .focused(app) = focused, element != app {
+                if isPanel(app) || isPanel(element) { return .pending }
+                return .confirmed(app)
+            }
+            // A remote UI helper must not steal ordinary application history.
+            if isPanel(element) || frontmost == element { return .confirmed(element) }
+            if case let .focused(app) = focused { return .confirmed(app) }
+            return .pending
+        case .unreachable:
+            // A timeout while AXFocusedApplication temporarily reports the
+            // host cannot prove that the user has closed the panel.
+            if case let .focused(app) = focused, isPanel(app) { return .confirmed(app) }
+            return .pending
+        case .missing:
+            if case let .focused(app) = focused { return .confirmed(app) }
+            if case .missing = focused, frontmost != nil, confirmsExit() { return .confirmed(frontmost) }
+            return .pending
+        }
+    }
+
+    @MainActor
+    static func system(checkingPanel: Bool, previous: NSRunningApplication?) -> (Decision<NSRunningApplication>, UIElement?) {
+        let host = NSWorkspace.shared.frontmostApplication
+        var window: UIElement?
+        func read(_ attribute: Attribute) -> Reading<NSRunningApplication> {
+            do {
+                guard let element: UIElement = try systemWideElement.attribute(attribute),
+                      let app = NSRunningApplication(processIdentifier: try element.pid()),
+                      !app.isTerminated else { return .missing }
+                if attribute == .focusedUIElement, NSApplication.isSpotlightApp(app.bundleIdentifier) {
+                    // Use only the window containing the system-focused element.
+                    // A process-local focusedWindow can outlive the search panel.
+                    if let candidate: UIElement = try? element.attribute(.window),
+                       (try? candidate.pid()) == app.processIdentifier {
+                        window = candidate
+                    }
+                }
+                return .focused(app)
+            } catch {
+                let code = error as? AXError
+                InputSourceDiagnostics.record("focus.read attribute=\(attribute.rawValue) error=\(code?.rawValue ?? 0)")
+                switch code {
+                case .apiDisabled: return .denied
+                case .noValue: return .missing
+                default: return .unreachable
+                }
+            }
+        }
+        let result = resolve(
+            frontmost: host, usesAccessibility: true,
+            readApplication: { read(.focusedApplication) },
+            readElement: { read(.focusedUIElement) },
+            isPanel: { NSApplication.isFloatingApp($0.bundleIdentifier) },
+            checkingPanel: checkingPanel,
+            confirmsExit: {
+                // Dismissing the status menu over Spotlight can leave both
+                // system attributes at noValue indefinitely. A successful empty
+                // window list plus a live, focused host window proves departure.
+                guard let previous, NSApplication.isFloatingApp(previous.bundleIdentifier),
+                      let host, host != previous, !host.isTerminated else { return false }
+                if previous.isTerminated { return true }
+                let panel = AXUIElementCreateApplication(previous.processIdentifier)
+                var count: CFIndex = -1
+                guard AXUIElementGetAttributeValueCount(panel, kAXWindowsAttribute as CFString, &count) == .success,
+                      count == 0, let hostAX = Application(host),
+                      let focused: UIElement = try? hostAX.attribute(.focusedWindow),
+                      (try? focused.pid()) == host.processIdentifier,
+                      NSWorkspace.shared.frontmostApplication == host else { return false }
+                InputSourceDiagnostics.record("focus.exit emptyPanel pid=\(previous.processIdentifier)")
+                return true
+            }
+        )
+        return (result, window)
+    }
+}
+
+/// A missing window is not evidence of a new session. A confirmed change of
+/// owner, or two distinct verified windows on the same owner, is an edge.
+struct FocusSession<Owner: Equatable, Window: Equatable> {
+    private(set) var owner: Owner?
+    private var window: Window?
+
+    mutating func accept(_ newOwner: Owner?, window newWindow: Window?) -> Bool {
+        if owner != newOwner {
+            owner = newOwner
+            window = newWindow
+            return true
+        }
+        guard let newWindow else { return false }
+        defer { window = newWindow }
+        return window != nil && window != newWindow
+    }
+}
+
+/// Focus correction is immediate. Replacing the observer additionally needs
+/// a stable independent sample after the close animation has had a chance to
+/// deliver its last AX notification. A TIS burst is a single piece of evidence.
+struct PanelHealth<Owner: Equatable> {
+    private var missed: (panel: Owner, owner: Owner?, verifyAt: TimeInterval)?
+
+    mutating func receivedEvent(from panel: Owner) {
+        if missed?.panel == panel { missed = nil }
+    }
+
+    mutating func independent(
+        previous: Owner?, current: Owner?, now: TimeInterval = ProcessInfo.processInfo.systemUptime,
+        isPanel: (Owner) -> Bool
+    ) -> Owner? {
+        if previous != current {
+            missed = nil
+            if let panel = [previous, current].compactMap({ $0 }).first(where: isPanel) {
+                missed = (panel, current, now + 1)
+            }
+            return nil
+        }
+        guard let pending = missed else { return nil }
+        guard pending.owner == current else { missed = nil; return nil }
+        guard now >= pending.verifyAt else { return nil }
+        missed = nil
+        return pending.panel
+    }
+}

@@ -1,5 +1,3 @@
-import CoreData
-import Darwin
 import Foundation
 
 enum SettingsBackupError: LocalizedError {
@@ -22,34 +20,9 @@ enum SettingsBackupError: LocalizedError {
     }
 }
 
-struct SettingsBackup: Codable {
+struct SettingsBackup: Codable, Sendable, Equatable {
     static let currentSchemaVersion = 1
     static let maximumFileSize = 10 * 1024 * 1024
-
-    static func readData(from url: URL) throws -> Data {
-        guard url.isFileURL, !url.path.utf8.contains(0) else { throw SettingsBackupError.invalidFile }
-        // A URL request can point to a FIFO or device. Open without waiting for
-        // a writer, then validate the actual descriptor before reading bytes.
-        let descriptor = open(url.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
-        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-        defer { try? handle.close() }
-        var metadata = stat()
-        guard fstat(descriptor, &metadata) == 0 else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
-        guard metadata.st_mode & S_IFMT == S_IFREG else { throw SettingsBackupError.invalidFile }
-        guard metadata.st_size <= maximumFileSize else { throw SettingsBackupError.fileTooLarge }
-
-        // Bound each read too: a file can grow after fstat. No rules are
-        // replaced until this complete, bounded snapshot has been decoded.
-        var data = Data()
-        while let chunk = try handle.read(upToCount: min(65_536, maximumFileSize - data.count + 1)), !chunk.isEmpty {
-            guard chunk.count <= maximumFileSize - data.count else { throw SettingsBackupError.fileTooLarge }
-            data.append(chunk)
-        }
-        return data
-    }
 
     static func decode(from data: Data) throws -> SettingsBackup {
         guard data.count <= maximumFileSize else { throw SettingsBackupError.fileTooLarge }
@@ -60,15 +33,14 @@ struct SettingsBackup: Codable {
         return backup
     }
 
-    func encodedData() throws -> Data {
+    func verifiedExport() throws -> SettingsExport {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(self)
         // A successful export must be accepted by the same format, rule and
         // size checks as an import, including recovery exports before replacement.
-        _ = try Self.decode(from: data)
-        return data
+        return try SettingsExport(data: data)
     }
 
     fileprivate static func decodeCreatedAt<Key: CodingKey>(
@@ -144,49 +116,13 @@ struct SettingsBackup: Codable {
         try container.encode([String: String](), forKey: .keyboardShortcuts)
     }
 
-    func validate() throws {
-        guard schemaVersion == Self.currentSchemaVersion else {
-            throw SettingsBackupError.unsupportedSchemaVersion(schemaVersion)
-        }
-        try Self.validateRules(appRules: appRules, browserRules: browserRules)
-    }
-
-    static func validateRules(appRules: [SettingsBackupAppRule], browserRules: [SettingsBackupBrowserRule]) throws {
-        var appIdentifiers = Set<String>()
-        for rule in appRules {
-            guard let identifier = rule.bundleId,
-                  !identifier.isEmpty,
-                  identifier == identifier.trimmingCharacters(in: .whitespacesAndNewlines),
-                  let name = rule.bundleName, !name.isEmpty,
-                  rule.createdAt != nil, rule.url?.isFileURL == true
-            else { throw RuleValidationError.invalidApplicationRule }
-            guard appIdentifiers.insert(identifier).inserted else {
-                throw RuleValidationError.duplicateApplicationRule
-            }
-        }
-        var browserMatches = Set<String>()
-        for rule in browserRules {
-            guard let rawType = rule.typeValue, let type = BrowserRuleType(rawValue: rawType) else {
-                throw RuleValidationError.invalidRuleType
-            }
-            let value = try BrowserRule.validatedValue(type: type, value: rule.value)
-            guard browserMatches.insert("\(rawType):\(value)").inserted else {
-                throw RuleValidationError.duplicateBrowserRule
-            }
-            if let strategy = rule.keyboardRestoreStrategyRaw, !strategy.isEmpty,
-               KeyboardRestoreStrategy(rawValue: strategy) == nil {
-                throw RuleValidationError.invalidRestoreStrategy
-            }
-        }
-    }
-
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, app, exportedAt, preferences, appRules, browserRules
         case keyboardConfigs, hotKeyGroups, keyboardShortcuts
     }
 }
 
-struct SettingsBackupApp: Codable {
+struct SettingsBackupApp: Codable, Sendable, Equatable {
     let bundleIdentifier: String?
     let shortVersion: String
     let buildVersion: Int
@@ -206,7 +142,7 @@ struct SettingsBackupApp: Codable {
     )
 }
 
-struct SettingsBackupPreferences: Codable {
+struct SettingsBackupPreferences: Codable, Sendable, Equatable {
     var isLaunchAtLogin: Bool?
     var isEnhancedModeEnabled: Bool?
     var isRestorePreviouslyUsedInputSource: Bool?
@@ -239,24 +175,9 @@ struct SettingsBackupPreferences: Codable {
         isRestorePreviouslyUsedInputSource = preferences.isRestorePreviouslyUsedInputSource
         systemWideDefaultKeyboardId = preferences.systemWideDefaultKeyboardId
         browserAddressDefaultKeyboardId = preferences.browserAddressDefaultKeyboardId
-        isEnableURLSwitchForSafari = preferences.isEnableURLSwitchForSafari
-        isEnableURLSwitchForSafariTechnologyPreview = preferences.isEnableURLSwitchForSafariTechnologyPreview
-        isEnableURLSwitchForChrome = preferences.isEnableURLSwitchForChrome
-        isEnableURLSwitchForChromium = preferences.isEnableURLSwitchForChromium
-        isEnableURLSwitchForArc = preferences.isEnableURLSwitchForArc
-        isEnableURLSwitchForEdge = preferences.isEnableURLSwitchForEdge
-        isEnableURLSwitchForBrave = preferences.isEnableURLSwitchForBrave
-        isEnableURLSwitchForBraveBeta = preferences.isEnableURLSwitchForBraveBeta
-        isEnableURLSwitchForBraveNightly = preferences.isEnableURLSwitchForBraveNightly
-        isEnableURLSwitchForVivaldi = preferences.isEnableURLSwitchForVivaldi
-        isEnableURLSwitchForOpera = preferences.isEnableURLSwitchForOpera
-        isEnableURLSwitchForThorium = preferences.isEnableURLSwitchForThorium
-        isEnableURLSwitchForFirefox = preferences.isEnableURLSwitchForFirefox
-        isEnableURLSwitchForFirefoxDeveloperEdition = preferences.isEnableURLSwitchForFirefoxDeveloperEdition
-        isEnableURLSwitchForFirefoxNightly = preferences.isEnableURLSwitchForFirefoxNightly
-        isEnableURLSwitchForZen = preferences.isEnableURLSwitchForZen
-        isEnableURLSwitchForDia = preferences.isEnableURLSwitchForDia
-        isEnableURLSwitchForHelium = preferences.isEnableURLSwitchForHelium
+        for browser in Browser.allCases {
+            self[keyPath: browser.profile.backup] = preferences[browser]
+        }
     }
 
     func apply(to preferences: inout Preferences) {
@@ -269,36 +190,13 @@ struct SettingsBackupPreferences: Codable {
         if let browserAddressDefaultKeyboardId {
             preferences.browserAddressDefaultKeyboardId = browserAddressDefaultKeyboardId
         }
-        if let isEnableURLSwitchForSafari { preferences.isEnableURLSwitchForSafari = isEnableURLSwitchForSafari }
-        if let isEnableURLSwitchForSafariTechnologyPreview {
-            preferences.isEnableURLSwitchForSafariTechnologyPreview = isEnableURLSwitchForSafariTechnologyPreview
+        for browser in Browser.allCases {
+            if let enabled = self[keyPath: browser.profile.backup] { preferences[browser] = enabled }
         }
-        if let isEnableURLSwitchForChrome { preferences.isEnableURLSwitchForChrome = isEnableURLSwitchForChrome }
-        if let isEnableURLSwitchForChromium { preferences.isEnableURLSwitchForChromium = isEnableURLSwitchForChromium }
-        if let isEnableURLSwitchForArc { preferences.isEnableURLSwitchForArc = isEnableURLSwitchForArc }
-        if let isEnableURLSwitchForEdge { preferences.isEnableURLSwitchForEdge = isEnableURLSwitchForEdge }
-        if let isEnableURLSwitchForBrave { preferences.isEnableURLSwitchForBrave = isEnableURLSwitchForBrave }
-        if let isEnableURLSwitchForBraveBeta { preferences.isEnableURLSwitchForBraveBeta = isEnableURLSwitchForBraveBeta }
-        if let isEnableURLSwitchForBraveNightly {
-            preferences.isEnableURLSwitchForBraveNightly = isEnableURLSwitchForBraveNightly
-        }
-        if let isEnableURLSwitchForVivaldi { preferences.isEnableURLSwitchForVivaldi = isEnableURLSwitchForVivaldi }
-        if let isEnableURLSwitchForOpera { preferences.isEnableURLSwitchForOpera = isEnableURLSwitchForOpera }
-        if let isEnableURLSwitchForThorium { preferences.isEnableURLSwitchForThorium = isEnableURLSwitchForThorium }
-        if let isEnableURLSwitchForFirefox { preferences.isEnableURLSwitchForFirefox = isEnableURLSwitchForFirefox }
-        if let isEnableURLSwitchForFirefoxDeveloperEdition {
-            preferences.isEnableURLSwitchForFirefoxDeveloperEdition = isEnableURLSwitchForFirefoxDeveloperEdition
-        }
-        if let isEnableURLSwitchForFirefoxNightly {
-            preferences.isEnableURLSwitchForFirefoxNightly = isEnableURLSwitchForFirefoxNightly
-        }
-        if let isEnableURLSwitchForZen { preferences.isEnableURLSwitchForZen = isEnableURLSwitchForZen }
-        if let isEnableURLSwitchForDia { preferences.isEnableURLSwitchForDia = isEnableURLSwitchForDia }
-        if let isEnableURLSwitchForHelium { preferences.isEnableURLSwitchForHelium = isEnableURLSwitchForHelium }
     }
 }
 
-struct SettingsBackupAppRule: Codable {
+struct SettingsBackupAppRule: Codable, Sendable, Equatable {
     let bundleId: String?
     let bundleName: String?
     let createdAt: Date?
@@ -307,17 +205,6 @@ struct SettingsBackupAppRule: Codable {
     let inputSourceId: String?
     let removed: Bool?
     let url: URL?
-
-    init(_ rule: AppRule) {
-        bundleId = rule.bundleId
-        bundleName = rule.bundleName
-        createdAt = rule.createdAt
-        doNotRestoreKeyboard = rule.doNotRestoreKeyboard
-        doRestoreKeyboard = rule.doRestoreKeyboard
-        inputSourceId = rule.inputSourceId
-        removed = rule.removed
-        url = rule.url
-    }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -353,26 +240,11 @@ struct SettingsBackupAppRule: Codable {
         try container.encodeIfPresent(bundleName, forKey: .bundleName)
         try container.encodeIfPresent(createdAt, forKey: .createdAt)
         try container.encodeIfPresent(createdAt?.timeIntervalSinceReferenceDate, forKey: .createdAtTimeIntervalSinceReferenceDate)
-        try container.encodeIfPresent(doNotRestoreKeyboard, forKey: .doNotRestoreKeyboard)
-        try container.encodeIfPresent(doRestoreKeyboard, forKey: .doRestoreKeyboard)
+        try container.encode(doNotRestoreKeyboard ?? false, forKey: .doNotRestoreKeyboard)
+        try container.encode(doRestoreKeyboard ?? false, forKey: .doRestoreKeyboard)
         try container.encodeIfPresent(inputSourceId, forKey: .inputSourceId)
-        try container.encodeIfPresent(removed, forKey: .removed)
+        try container.encode(removed ?? false, forKey: .removed)
         try container.encodeIfPresent(url, forKey: .url)
-    }
-
-    func insert(in context: NSManagedObjectContext) {
-        let rule = NSEntityDescription.insertNewObject(
-            forEntityName: "AppRule",
-            into: context
-        ) as! AppRule
-        rule.bundleId = bundleId
-        rule.bundleName = bundleName
-        rule.createdAt = createdAt
-        rule.inputSourceId = inputSourceId
-        rule.doNotRestoreKeyboard = doNotRestoreKeyboard ?? false
-        rule.doRestoreKeyboard = doRestoreKeyboard ?? false
-        rule.removed = removed ?? false
-        rule.url = url
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -389,7 +261,7 @@ struct SettingsBackupAppRule: Codable {
     }
 }
 
-struct SettingsBackupBrowserRule: Codable {
+struct SettingsBackupBrowserRule: Codable, Sendable, Equatable {
     let createdAt: Date?
     let disabled: Bool?
     let inputSourceId: String?
@@ -397,16 +269,6 @@ struct SettingsBackupBrowserRule: Codable {
     let sample: String?
     let typeValue: Int32?
     let value: String?
-
-    init(_ rule: BrowserRule) {
-        createdAt = rule.createdAt
-        disabled = rule.disabled
-        inputSourceId = rule.inputSourceId
-        keyboardRestoreStrategyRaw = rule.keyboardRestoreStrategyRaw
-        sample = rule.sample
-        typeValue = rule.typeValue
-        value = rule.value
-    }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -425,7 +287,7 @@ struct SettingsBackupBrowserRule: Codable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(createdAt, forKey: .createdAt)
         try container.encodeIfPresent(createdAt?.timeIntervalSinceReferenceDate, forKey: .createdAtTimeIntervalSinceReferenceDate)
-        try container.encodeIfPresent(disabled, forKey: .disabled)
+        try container.encode(disabled ?? false, forKey: .disabled)
         try container.encodeIfPresent(inputSourceId, forKey: .inputSourceId)
         try container.encodeIfPresent(keyboardRestoreStrategyRaw, forKey: .keyboardRestoreStrategyRaw)
         try container.encodeIfPresent(sample, forKey: .sample)
@@ -436,77 +298,5 @@ struct SettingsBackupBrowserRule: Codable {
     private enum CodingKeys: String, CodingKey {
         case createdAt, createdAtTimeIntervalSinceReferenceDate, disabled, inputSourceId
         case keyboardRestoreStrategyRaw, sample, typeValue, value
-    }
-
-    func insert(in context: NSManagedObjectContext) {
-        let rule = NSEntityDescription.insertNewObject(
-            forEntityName: "BrowserRule",
-            into: context
-        ) as! BrowserRule
-        rule.createdAt = createdAt
-        rule.disabled = disabled ?? false
-        rule.inputSourceId = inputSourceId
-        rule.keyboardRestoreStrategyRaw = keyboardRestoreStrategyRaw
-        rule.sample = sample
-        rule.typeValue = typeValue ?? BrowserRuleType.domainSuffix.rawValue
-        rule.value = value
-    }
-}
-
-extension PreferencesVM {
-    func exportSettingsBackupData() throws -> Data {
-        try makeSettingsBackup().encodedData()
-    }
-
-    func readSettingsBackup(from url: URL) throws -> SettingsBackup {
-        try Self.decodeSettingsBackup(from: SettingsBackup.readData(from: url))
-    }
-
-    static func decodeSettingsBackup(from data: Data) throws -> SettingsBackup {
-        try SettingsBackup.decode(from: data)
-    }
-
-    func importSettingsBackup(_ backup: SettingsBackup) throws {
-        try backup.replaceRules(in: container.viewContext)
-        update { backup.preferences.apply(to: &$0) }
-        clearKeyboardCache()
-        notifyRuntimeRulesChanged()
-    }
-}
-
-private extension PreferencesVM {
-    func makeSettingsBackup() throws -> SettingsBackup {
-        let appRequest = AppRule.fetchRequest()
-        appRequest.sortDescriptors = [
-            NSSortDescriptor(key: "createdAt", ascending: true),
-            NSSortDescriptor(key: "bundleId", ascending: true),
-        ]
-        let browserRequest = BrowserRule.fetchRequest()
-        browserRequest.sortDescriptors = BrowserRule.sortDescriptors
-
-        var exportedPreferences = SettingsBackupPreferences(preferences)
-        exportedPreferences.isLaunchAtLogin = LoginItemModel.systemStatus().isRequested
-
-        return SettingsBackup(
-            app: .current,
-            preferences: exportedPreferences,
-            appRules: try container.viewContext.fetch(appRequest).map(SettingsBackupAppRule.init),
-            browserRules: try container.viewContext.fetch(browserRequest).map(SettingsBackupBrowserRule.init)
-        )
-    }
-}
-
-extension SettingsBackup {
-    /// Replace only active rule entities. Retired records stay untouched so the
-    /// existing store remains compatible without a destructive migration.
-    @MainActor
-    func replaceRules(in context: NSManagedObjectContext) throws {
-        try validate()
-        try RuleStore.performChanges(in: context) {
-            for rule in try context.fetch(AppRule.fetchRequest()) { context.delete(rule) }
-            for rule in try context.fetch(BrowserRule.fetchRequest()) { context.delete(rule) }
-            appRules.forEach { $0.insert(in: context) }
-            browserRules.forEach { $0.insert(in: context) }
-        }
     }
 }

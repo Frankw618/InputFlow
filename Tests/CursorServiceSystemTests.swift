@@ -1,8 +1,94 @@
 import Darwin
+import MachO
 import XCTest
 @testable import Input_Source_Pro
 
 final class CursorServiceSystemTests: XCTestCase {
+    func testDeletedUnrelatedImageDoesNotBlockDiscoveryOrFinalScan() throws {
+        let fixture = Fixture()
+        fixture.pids.append(43)
+        fixture.missingPath = { try Self.readMissingPath() }
+        let system = fixture.makeSystem()
+        assertUnresponsive(system.observe(), identity: fixture.target)
+        XCTAssertEqual(system.terminate(fixture.target), .sent)
+        XCTAssertEqual(fixture.signals, [42])
+    }
+
+    func testUnreadableOrPossiblyMatchingImageStillBlocksBothScans() {
+        let unknowns: [() throws -> CursorServiceIdentity?] = [
+            { try Self.readMissingPath(code: EPERM) },
+            { try Self.readMissingPath(known: nil) },
+            { try Self.readMissingPath(known: []) },
+            { try Self.readMissingPath(known: [Self.foreign, Self.target]) },
+            { try Self.readMissingPath(image: nil) },
+            { try Self.readMissingPath(changedImage: true) },
+            { try Self.readMissingPath(changedInstance: true) },
+            { try Self.readMissingPath(command: "CursorUIViewSer") },
+            { try Self.readMissingPath(command: "") },
+        ]
+        for unknown in unknowns {
+            let fixture = Fixture()
+            let system = fixture.makeSystem()
+            assertUnresponsive(system.observe(), identity: fixture.target)
+            fixture.pids.append(43)
+            fixture.missingPath = unknown
+            guard case .deferred = system.terminate(fixture.target),
+                  case .unavailable = fixture.makeSystem().observe() else {
+                return XCTFail("Unverified process cannot be excluded")
+            }
+            XCTAssertTrue(fixture.signals.isEmpty)
+        }
+    }
+
+    func testTruncatedOrMalformedMachOIsNotNegativeEvidence() {
+        var header = mach_header_64()
+        header.magic = MH_MAGIC_64
+        header.filetype = UInt32(MH_EXECUTE)
+        header.ncmds = 1
+        header.sizeofcmds = UInt32(MemoryLayout<uuid_command>.size)
+        var command = uuid_command()
+        command.cmd = UInt32(LC_UUID)
+        command.cmdsize = header.sizeofcmds
+        command.uuid = Self.target.uuid
+        var bytes = withUnsafeBytes(of: header) { Data($0) }
+        let block = withUnsafeBytes(of: command) { Data($0) }
+        bytes.append(block)
+        XCTAssertEqual(bytes.withUnsafeBytes(CursorServiceImage.sliceUUID), Self.target)
+        for cut in 0..<bytes.count {
+            XCTAssertNil(bytes.prefix(cut).withUnsafeBytes(CursorServiceImage.sliceUUID))
+        }
+        command.cmdsize = 0
+        bytes = withUnsafeBytes(of: header) { Data($0) } + withUnsafeBytes(of: command) { Data($0) }
+        XCTAssertNil(bytes.withUnsafeBytes(CursorServiceImage.sliceUUID))
+    }
+
+    private static let target = UUID()
+    private static let foreign = UUID()
+
+    private static func readMissingPath(
+        code: Int32 = ENOENT, known: Set<UUID>? = [target], image: UUID? = foreign,
+        changedImage: Bool = false, changedInstance: Bool = false, command: String = "OtherExtension"
+    ) throws -> CursorServiceIdentity? {
+        var info = proc_bsdinfo()
+        info.pbi_pid = 43
+        info.pbi_uid = 501
+        info.pbi_start_tvsec = 12
+        withUnsafeMutableBytes(of: &info.pbi_comm) { $0.copyBytes(from: command.utf8.prefix($0.count)) }
+        var reads = 0
+        return try CursorServiceSystem.readIdentity(
+            pid: 43, bsd: { _ in
+                defer { if changedInstance { info.pbi_start_tvsec += 1 } }
+                return info
+            },
+            path: { throw CursorServiceIssue(stage: .inspectProcess, reason: .systemError, code: code, pid: $0) },
+            image: { _ in
+                reads += 1
+                return image.map { .init(uuid: $0, started: changedImage ? UInt64(reads) : 99) }
+            },
+            targetImages: { known }
+        )
+    }
+
     func testStableTargetUsesCachedIdentityWithoutRepeatedEnumeration() {
         let fixture = Fixture()
         let system = fixture.makeSystem()
@@ -340,6 +426,7 @@ final class CursorServiceSystemTests: XCTestCase {
         var signals: [Int32] = []
         var unresponsive = true
         var onProbe: ((Int32) -> Void)?
+        var missingPath: (() throws -> CursorServiceIdentity?)?
         var listFailure: Error?
         var identityFailures: [Int32: Error] = [:]
         var probeFailure: Error?
@@ -370,6 +457,7 @@ final class CursorServiceSystemTests: XCTestCase {
                     return self.pids
                 },
                 readIdentity: { pid in
+                    if pid == 43, let missingPath = self.missingPath { return try missingPath() }
                     if let error = self.identityFailures[pid] { throw error }
                     return self.identities[pid]
                 },

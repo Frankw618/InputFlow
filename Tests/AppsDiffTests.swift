@@ -244,7 +244,7 @@ final class AppsDiffTests: XCTestCase {
                     return SourceReconciliationCore.Dependencies(
                         readActual: { self.actual },
                         rule: { (self.cache.sourceID(for: $0.key) ?? "EN", true) },
-                        select: { source, _, _ in self.actual = source; return true },
+                        select: { source, _, _, _ in self.actual = source; return .accepted },
                         cache: self.writeHistory,
                         noChanges: false, system: false
                     )

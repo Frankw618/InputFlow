@@ -1,7 +1,6 @@
 import AppKit
 import AXSwift
 
-// Update BrowserThatCanWatchBrowserAddressFocus as well
 enum Browser: String, CaseIterable {
     case Safari = "com.apple.Safari"
     case SafariTechnologyPreview = "com.apple.SafariTechnologyPreview"
@@ -22,45 +21,57 @@ enum Browser: String, CaseIterable {
     case Dia = "company.thebrowser.dia"
     case Helium = "net.imput.helium"
 
-    var displayName: String {
+    enum AddressDetector {
+        case safari, chromium, firefox, arc, vivaldi, opera
+    }
+
+    /// Preference names are the legacy UserDefaults keys and version-1 JSON fields.
+    var profile: (name: String, detector: AddressDetector, key: String,
+                  backup: WritableKeyPath<SettingsBackupPreferences, Bool?>) {
         switch self {
         case .Safari:
-            return "Safari"
+            return ("Safari", .safari, "isEnableURLSwitchForSafari", \.isEnableURLSwitchForSafari)
         case .SafariTechnologyPreview:
-            return "Safari Technology Preview"
+            return ("Safari Technology Preview", .safari, "isEnableURLSwitchForSafariTechnologyPreview", \.isEnableURLSwitchForSafariTechnologyPreview)
         case .Chrome:
-            return "Chrome"
+            return ("Chrome", .chromium, "isEnableURLSwitchForChrome", \.isEnableURLSwitchForChrome)
         case .Chromium:
-            return "Chromium"
+            return ("Chromium", .chromium, "isEnableURLSwitchForChromium", \.isEnableURLSwitchForChromium)
         case .Arc:
-            return "Arc"
+            return ("Arc", .arc, "isEnableURLSwitchForArc", \.isEnableURLSwitchForArc)
         case .Edge:
-            return "Edge"
+            return ("Edge", .chromium, "isEnableURLSwitchForEdge", \.isEnableURLSwitchForEdge)
         case .Brave:
-            return "Brave"
+            return ("Brave", .chromium, "isEnableURLSwitchForBrave", \.isEnableURLSwitchForBrave)
         case .BraveBeta:
-            return "Brave Beta"
+            return ("Brave Beta", .chromium, "isEnableURLSwitchForBraveBeta", \.isEnableURLSwitchForBraveBeta)
         case .BraveNightly:
-            return "Brave Nightly"
+            return ("Brave Nightly", .chromium, "isEnableURLSwitchForBraveNightly", \.isEnableURLSwitchForBraveNightly)
         case .Vivaldi:
-            return "Vivaldi"
+            return ("Vivaldi", .vivaldi, "isEnableURLSwitchForVivaldi", \.isEnableURLSwitchForVivaldi)
         case .Opera:
-            return "Opera"
+            return ("Opera", .opera, "isEnableURLSwitchForOpera", \.isEnableURLSwitchForOpera)
         case .Thorium:
-            return "Thorium"
+            return ("Thorium", .chromium, "isEnableURLSwitchForThorium", \.isEnableURLSwitchForThorium)
         case .Firefox:
-            return "Firefox"
+            return ("Firefox", .firefox, "isEnableURLSwitchForFirefox", \.isEnableURLSwitchForFirefox)
         case .FirefoxDeveloperEdition:
-            return "Firefox Developer Edition"
+            return ("Firefox Developer Edition", .firefox, "isEnableURLSwitchForFirefoxDeveloperEdition", \.isEnableURLSwitchForFirefoxDeveloperEdition)
         case .FirefoxNightly:
-            return "Firefox Nightly"
+            return ("Firefox Nightly", .firefox, "isEnableURLSwitchForFirefoxNightly", \.isEnableURLSwitchForFirefoxNightly)
         case .Zen:
-            return "Zen"
+            return ("Zen", .firefox, "isEnableURLSwitchForZen", \.isEnableURLSwitchForZen)
         case .Dia:
-            return "Dia"
+            return ("Dia", .chromium, "isEnableURLSwitchForDia", \.isEnableURLSwitchForDia)
         case .Helium:
-            return "Helium"
+            return ("Helium", .chromium, "isEnableURLSwitchForHelium", \.isEnableURLSwitchForHelium)
         }
+    }
+
+    var displayName: String { profile.name }
+
+    func isEnabled(in preferences: Preferences) -> Bool {
+        preferences[self]
     }
 }
 
@@ -86,48 +97,5 @@ extension Browser {
         // Preserve fragments and query strings for URL-REGEX rules. A normal
         // webpage mentioning an internal URL is not itself a new-tab page.
         return url
-    }
-}
-
-extension Browser {
-    func isEnabled(in preferences: Preferences) -> Bool {
-        switch self {
-        case .Safari:
-            return preferences.isEnableURLSwitchForSafari
-        case .SafariTechnologyPreview:
-            return preferences.isEnableURLSwitchForSafariTechnologyPreview
-        case .Chrome:
-            return preferences.isEnableURLSwitchForChrome
-        case .Chromium:
-            return preferences.isEnableURLSwitchForChromium
-        case .Arc:
-            return preferences.isEnableURLSwitchForArc
-        case .Edge:
-            return preferences.isEnableURLSwitchForEdge
-        case .Brave:
-            return preferences.isEnableURLSwitchForBrave
-        case .BraveBeta:
-            return preferences.isEnableURLSwitchForBraveBeta
-        case .BraveNightly:
-            return preferences.isEnableURLSwitchForBraveNightly
-        case .Vivaldi:
-            return preferences.isEnableURLSwitchForVivaldi
-        case .Opera:
-            return preferences.isEnableURLSwitchForOpera
-        case .Thorium:
-            return preferences.isEnableURLSwitchForThorium
-        case .Firefox:
-            return preferences.isEnableURLSwitchForFirefox
-        case .FirefoxDeveloperEdition:
-            return preferences.isEnableURLSwitchForFirefoxDeveloperEdition
-        case .FirefoxNightly:
-            return preferences.isEnableURLSwitchForFirefoxNightly
-        case .Zen:
-            return preferences.isEnableURLSwitchForZen
-        case .Dia:
-            return preferences.isEnableURLSwitchForDia
-        case .Helium:
-            return preferences.isEnableURLSwitchForHelium
-        }
     }
 }

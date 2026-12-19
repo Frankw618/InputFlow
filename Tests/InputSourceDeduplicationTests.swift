@@ -18,10 +18,10 @@ final class InputSourceDeduplicationTests: XCTestCase {
                 return actual == "late-completion"
             },
             onSelectionAttempt: { steps.append("attempt") },
-            select: { _ in steps.append("select"); return true }
+            select: { _ in steps.append("select"); return .accepted }
         )
 
-        XCTAssertFalse(selected)
+        XCTAssertEqual(selected, .revoked)
         XCTAssertEqual(actual, "manual-choice")
         XCTAssertEqual(steps, ["resolve", "authorize"])
     }
@@ -34,16 +34,16 @@ final class InputSourceDeduplicationTests: XCTestCase {
             resolve: { now = 1; return "target" },
             authorizeSelection: { now < 1 },
             onSelectionAttempt: { attempts += 1 },
-            select: { _ in selections += 1; return true }
+            select: { _ in selections += 1; return .accepted }
         )
 
-        XCTAssertFalse(selected)
+        XCTAssertEqual(selected, .revoked)
         XCTAssertEqual(attempts, 0)
         XCTAssertEqual(selections, 0)
     }
 
     func testResolvedSelectionAuthorizesBeforeRecordingAttemptAndPreservesNativeResult() {
-        for nativeResult in [false, true] {
+        for nativeResult in [InputSelectionResult.rejected(-50), .accepted] {
             var steps: [String] = []
             let selected = InputSourceSwitcher.selectResolvedInputSource(
                 resolve: { steps.append("resolve"); return "resolved-target" },
@@ -66,12 +66,12 @@ final class InputSourceDeduplicationTests: XCTestCase {
             resolve: { nil as String? },
             authorizeSelection: { XCTFail("No native target is available"); return true },
             onSelectionAttempt: { XCTFail("No selection was attempted") },
-            select: { _ in XCTFail("There is no source to select"); return true }
+            select: { _ in XCTFail("There is no source to select"); return .accepted }
         )
-        XCTAssertFalse(selected)
+        XCTAssertEqual(selected, .unavailable)
     }
 
-    func testOrdinarySelectionKeepsOneActualReadAndItsExistingAttemptOrder() {
+    func testOrdinarySelectionRecordsAttemptAtResolvedBoundary() {
         var steps: [String] = []
         let selected = InputSourceVM.selectIfNeeded(
             "target",
@@ -79,14 +79,14 @@ final class InputSourceDeduplicationTests: XCTestCase {
             performSelection: { target in
                 InputSourceSwitcher.selectResolvedInputSource(
                     resolve: { steps.append("resolve"); return target },
-                    select: { _ in steps.append("select"); return true }
+                    onSelectionAttempt: { steps.append("attempt") },
+                    select: { _ in steps.append("select"); return .accepted }
                 )
-            },
-            onSelectionAttempt: { steps.append("attempt") }
+            }
         )
 
-        XCTAssertTrue(selected)
-        XCTAssertEqual(steps, ["read", "attempt", "resolve", "select"])
+        XCTAssertEqual(selected, .accepted)
+        XCTAssertEqual(steps, ["read", "resolve", "attempt", "select"])
     }
 
     func testGuardedSelectionRecordsAttemptOnlyAtTheResolvedBoundary() {
@@ -99,12 +99,12 @@ final class InputSourceDeduplicationTests: XCTestCase {
                     resolve: { steps.append("resolve"); return target },
                     authorizeSelection: { steps.append("authorize"); return true },
                     onSelectionAttempt: { steps.append("attempt") },
-                    select: { _ in steps.append("select"); return true }
+                    select: { _ in steps.append("select"); return .accepted }
                 )
             }
         )
 
-        XCTAssertTrue(selected)
+        XCTAssertEqual(selected, .accepted)
         XCTAssertEqual(steps, ["read", "resolve", "authorize", "attempt", "select"])
     }
 
@@ -119,9 +119,9 @@ final class InputSourceDeduplicationTests: XCTestCase {
     }
 
     func testSharedModeIDDoesNotSelectADifferentInputMethod() throws {
-        let first = InputSourceSwitcher.Descriptor(localizedName: "First", inputSourceID: "method.first",
+        let first = InputSourceSwitcher.Descriptor(inputSourceID: "method.first",
                                                   inputModeID: "shared.mode", isEnabled: true, isSelectable: true)
-        let requested = InputSourceSwitcher.Descriptor(localizedName: "Requested", inputSourceID: "method.requested",
+        let requested = InputSourceSwitcher.Descriptor(inputSourceID: "method.requested",
                                                       inputModeID: "shared.mode", isEnabled: true, isSelectable: true)
         let result = try XCTUnwrap(InputSourceSwitcher.matchingSource(
             sourceID: requested.inputSourceID, inputModeID: requested.inputModeID,
@@ -131,7 +131,7 @@ final class InputSourceDeduplicationTests: XCTestCase {
     }
 
     func testMissingRequestedSourceDoesNotFallBackToAnotherMethodsMode() {
-        let other = InputSourceSwitcher.Descriptor(localizedName: "Other", inputSourceID: "method.other",
+        let other = InputSourceSwitcher.Descriptor(inputSourceID: "method.other",
                                                   inputModeID: "shared.mode", isEnabled: true, isSelectable: true)
         XCTAssertNil(InputSourceSwitcher.matchingSource(
             sourceID: "method.missing", inputModeID: "shared.mode", in: [other], describe: { $0 }
@@ -139,9 +139,9 @@ final class InputSourceDeduplicationTests: XCTestCase {
     }
 
     func testInputSourceSelectionRejectsUnavailableOrWrongMode() {
-        let unavailable = InputSourceSwitcher.Descriptor(localizedName: "Unavailable", inputSourceID: "method.target",
+        let unavailable = InputSourceSwitcher.Descriptor(inputSourceID: "method.target",
                                                         inputModeID: "wanted", isEnabled: true, isSelectable: false)
-        let otherMode = InputSourceSwitcher.Descriptor(localizedName: "Other mode", inputSourceID: "method.target",
+        let otherMode = InputSourceSwitcher.Descriptor(inputSourceID: "method.target",
                                                       inputModeID: "other", isEnabled: true, isSelectable: true)
         XCTAssertNil(InputSourceSwitcher.matchingSource(
             sourceID: "method.target", inputModeID: "wanted", in: [unavailable, otherMode], describe: { $0 }

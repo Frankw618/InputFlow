@@ -349,9 +349,17 @@ final class AppKeyboardCacheTests: XCTestCase {
     }
 
     func testEverySupportedBrowserHasAnAddressBarDetectorIncludingThorium() {
-        XCTAssertEqual(Set(Browser.allCases.map(\.rawValue)), Set(BrowserThatCanWatchBrowserAddressFocus.allBundleIdentifiers))
-        XCTAssertEqual(BrowserThatCanWatchBrowserAddressFocus.createBy(bundleIdentifier: Browser.Thorium.rawValue)?.browser,
-                       .Thorium)
+        XCTAssertEqual(Browser.allCases.count, 18)
+        XCTAssertEqual(Set(Browser.allCases.map { $0.profile.key }).count, 18)
+        XCTAssertEqual(Set(Browser.allCases.map { $0.profile.backup }).count, 18)
+        XCTAssertEqual(Browser.Thorium.profile.detector, .chromium)
+        for browser in Browser.allCases {
+            XCTAssertFalse(browser.displayName.isEmpty)
+            var backup = SettingsBackupPreferences()
+            backup[keyPath: browser.profile.backup] = true
+            let record = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(backup)) as? [String: Bool]
+            XCTAssertEqual(record, [browser.profile.key: true])
+        }
     }
 
     private func save(_ key: String, source: String = "EN", in cache: AppKeyboardCache) {

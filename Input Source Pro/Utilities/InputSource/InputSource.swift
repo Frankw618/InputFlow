@@ -6,11 +6,6 @@ import CryptoKit
 class InputSource {
     private static let persistentIdentifierSeparator = "::"
 
-    static let logger = ISPLogger(
-        category: "🤖 " + String(describing: InputSource.self),
-        disabled: true
-    )
-
     let tisInputSource: TISInputSource
 
 
@@ -33,17 +28,7 @@ class InputSource {
             return image.markTemplateIfGrayScaleOrPdf()
         }
 
-        guard let imageURL = self.tisInputSource.iconImageURL else {
-            if #available(macOS 11.0, *) {
-                return nil
-            } else {
-                if let iconRef = self.tisInputSource.iconRef {
-                    return NSImage(iconRef: iconRef).markTemplateIfGrayScaleOrPdf()
-                } else {
-                    return nil
-                }
-            }
-        }
+        guard let imageURL = tisInputSource.iconImageURL else { return nil }
 
         for url in [imageURL.retinaImageURL, imageURL.tiffImageURL, imageURL] {
             if let image = NSImage(contentsOf: url) {
@@ -64,16 +49,6 @@ class InputSource {
         self.tisInputSource = tisInputSource
     }
 
-    @discardableResult
-    func select(
-        authorizeSelection: (() -> Bool)? = nil,
-        onSelectionAttempt: () -> Void = {}
-    ) -> Bool {
-        return InputSourceSwitcher.switchToInputSource(
-            self, authorizeSelection: authorizeSelection, onSelectionAttempt: onSelectionAttempt
-        )
-    }
-
     private var normalizedInputModeID: String? {
         guard let inputModeID, !inputModeID.isEmpty else { return nil }
         return inputModeID
@@ -87,8 +62,6 @@ extension InputSource: @preconcurrency Equatable {
 }
 
 extension InputSource {
-    private static var cancelBag = CancelBag()
-
     @MainActor
     static func getCurrentInputSource() -> InputSource {
         return InputSource(tisInputSource: TISCopyCurrentKeyboardInputSource().takeRetainedValue())
@@ -99,39 +72,6 @@ extension InputSource {
 
         let sources = Self.sources
         return resolvePersistedIdentifier(persistedIdentifier, in: sources)
-    }
-
-    static func resolvePersistedIdentifiers(
-        _ persistedIdentifiers: [String],
-        expandingLegacySourceIDs: Bool = false
-    ) -> [InputSource] {
-        let sources = Self.sources
-        var result: [InputSource] = []
-        var seen = Set<String>()
-
-        for persistedIdentifier in persistedIdentifiers where !persistedIdentifier.isEmpty {
-            let matches: [InputSource]
-            let (_, inputModeID) = splitPersistedIdentifier(persistedIdentifier)
-
-            if expandingLegacySourceIDs, inputModeID == nil {
-                let legacyMatches = sources.filter { $0.id == persistedIdentifier }
-                matches = legacyMatches.isEmpty
-                    ? resolvePersistedIdentifier(persistedIdentifier, in: sources).map { [$0] } ?? []
-                    : legacyMatches
-            } else {
-                matches = resolvePersistedIdentifier(persistedIdentifier, in: sources).map { [$0] } ?? []
-            }
-
-            for match in matches where seen.insert(match.persistentIdentifier).inserted {
-                result.append(match)
-            }
-        }
-
-        return result
-    }
-
-    static func hasModeAwareIdentifier(_ persistedIdentifier: String) -> Bool {
-        return splitPersistedIdentifier(persistedIdentifier).inputModeID != nil
     }
 
     /// Reuse a caller's source snapshot for selection and menu contents.
@@ -170,7 +110,7 @@ extension InputSource {
 extension InputSource {
     static var sources: [InputSource] {
         let inputSourceNSArray = TISCreateInputSourceList(nil, false).takeRetainedValue() as NSArray
-        let inputSourceList = inputSourceNSArray as! [TISInputSource]
+        guard let inputSourceList = inputSourceNSArray as? [TISInputSource] else { return [] }
 
         let selectableSources = inputSourceList
             .filter { $0.category == TISInputSource.Category.keyboardInputSource && $0.isSelectable }

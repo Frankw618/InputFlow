@@ -17,7 +17,6 @@
 "Launch at Login" = "在登入時啟動";
 "Hide Menu Bar Icon" = "隱藏選單列圖示";
 "Hide Menu Bar Icon Description" = "自動切換仍會繼續。透過 Spotlight 或「應用程式」開啟 InputFlow，即可返回設定。";
-"Support Spotlight-Like Apps" = "支援 Spotlight 類應用程式";
 "Enhanced Mode" = "增強模式";
 "Enhanced Mode Description" = "使用輔助使用權限辨識網頁，並支援 Spotlight 等 App。";
 "Enhanced Mode Permission Description" = "為了啟用「增強模式」，InputFlow 需要您為其開啟系統的「輔助功能」權限。";
@@ -29,7 +28,6 @@
 "Troubleshooting" = "故障排除";
 "Enhanced Mode Required" = "需要增強模式";
 
-"Enhanced" = "實驗性功能";
 
 "%@ App(s) Selected" = "已選取 %@ 個應用程式";
 "System-Wide" = "全域";

@@ -1,27 +1,5 @@
-import AppKit
-import os
-
-class ISPLogger {
-    let category: String
-
-    var disabled: Bool
-
-    init(category: String, disabled: Bool = false) {
-        self.category = category
-        self.disabled = disabled
-    }
-
-    func debug(_ getString: () -> String) {
-        if disabled { return }
-        // TODO: - Add toggle
-        #if DEBUG
-            let str = getString()
-            let formatter = DateFormatter()
-            formatter.dateFormat = "H:mm:ss.SSSS"
-            print(formatter.string(from: Date()), "[\(category)]", str)
-        #endif
-    }
-}
+import Darwin
+import Foundation
 
 /// One scheduled drain owns the sink. Pending records live in fixed slots, so
 /// a blocked filesystem cannot create an unbounded queue of captured strings.
@@ -223,15 +201,7 @@ enum InputSourceDiagnostics {
         }
 
         private func openHandle() throws {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            let url = directory.appendingPathComponent("input-source.log")
-            if !FileManager.default.fileExists(atPath: url.path) {
-                guard FileManager.default.createFile(atPath: url.path, contents: nil,
-                                                     attributes: [.posixPermissions: 0o600]) else {
-                    throw CocoaError(.fileWriteUnknown)
-                }
-            }
-            let opened = try FileHandle(forWritingTo: url)
+            let opened = try DiagnosticLogFiles(directory: directory).openCurrent()
             handle = opened
             byteCount = try opened.seekToEnd()
         }
@@ -239,13 +209,7 @@ enum InputSourceDiagnostics {
         private func rotate() throws {
             try handle?.close()
             handle = nil
-            let previous = directory.appendingPathComponent("input-source-previous.log")
-            if FileManager.default.fileExists(atPath: previous.path) {
-                try FileManager.default.removeItem(at: previous)
-            }
-            try FileManager.default.moveItem(
-                at: directory.appendingPathComponent("input-source.log"), to: previous
-            )
+            try DiagnosticLogFiles(directory: directory).rotate()
         }
 
         private func write(_ data: Data) throws {
@@ -255,5 +219,61 @@ enum InputSourceDiagnostics {
         }
 
         deinit { try? handle?.close() }
+    }
+}
+
+/// Work only with owned, unlinked-to-elsewhere regular log entries. Rotation
+/// replaces a file atomically and never recursively removes a directory.
+struct DiagnosticLogFiles {
+    let directory: URL
+    private let current = "input-source.log"
+    private let previous = "input-source-previous.log"
+
+    private func folder() throws -> Int32 {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let fd = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_uid == getuid(), info.st_mode & 0o022 == 0 else {
+            close(fd)
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        return fd
+    }
+
+    private func valid(_ info: stat) -> Bool {
+        info.st_mode & S_IFMT == S_IFREG && info.st_uid == getuid() && info.st_nlink == 1
+    }
+
+    private func requireOrdinaryFile(_ name: String, at folder: Int32, mayBeMissing: Bool) throws {
+        var info = stat()
+        if fstatat(folder, name, &info, AT_SYMLINK_NOFOLLOW) == 0 {
+            guard valid(info) else { throw CocoaError(.fileWriteNoPermission) }
+        } else if !mayBeMissing || errno != ENOENT {
+            throw CocoaError(.fileWriteUnknown)
+        }
+    }
+
+    func openCurrent() throws -> FileHandle {
+        let dir = try folder()
+        defer { close(dir) }
+        try requireOrdinaryFile(current, at: dir, mayBeMissing: true)
+        let fd = openat(dir, current, O_APPEND | O_CREAT | O_WRONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, valid(info), fchmod(fd, 0o600) == 0 else {
+            close(fd)
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    }
+
+    func rotate() throws {
+        let dir = try folder()
+        defer { close(dir) }
+        try requireOrdinaryFile(current, at: dir, mayBeMissing: false)
+        try requireOrdinaryFile(previous, at: dir, mayBeMissing: true)
+        guard renameat(dir, current, dir, previous) == 0 else { throw CocoaError(.fileWriteUnknown) }
     }
 }

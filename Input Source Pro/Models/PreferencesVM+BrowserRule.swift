@@ -75,22 +75,3 @@ extension PreferencesVM {
         browserRuleLookupCache.lookup(matching: url)
     }
 }
-
-extension PreferencesVM {
-    func isBrowserAndEnabled(_ app: NSRunningApplication) -> Bool {
-        guard let browser = NSApplication.getBrowser(app)
-        else { return false }
-
-        return isBrowserEnabled(browser)
-    }
-
-    func isBrowserEnabled(_ browser: Browser) -> Bool {
-        browser.isEnabled(in: preferences)
-    }
-
-    func getBrowserInfo(app: NSRunningApplication) -> (url: URL, rule: BrowserRule?)? {
-        guard let url = getBrowserURL(app.bundleIdentifier, application: Application(app)) else { return nil }
-
-        return (url, getBrowserRule(url: url))
-    }
-}

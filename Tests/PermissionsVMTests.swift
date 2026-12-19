@@ -4,6 +4,19 @@ import XCTest
 
 @MainActor
 final class PermissionsVMTests: XCTestCase {
+    @MainActor
+    func testFloatingRulePromptRequiresBothModeAndLivePermission() {
+        for enabled in [true, false] {
+            for trusted in [true, false] {
+                XCTAssertEqual(PreferencesVM.needsEnhancedModePrompt(bundleIdentifier: "com.apple.campo",
+                                                                      enabled: enabled, trusted: trusted),
+                               !(enabled && trusted))
+                XCTAssertFalse(PreferencesVM.needsEnhancedModePrompt(bundleIdentifier: "com.example.app",
+                                                                      enabled: enabled, trusted: trusted))
+            }
+        }
+    }
+
     func testGrantRevokeAndRegrantAreAllPublishedWithoutRepeatedValues() {
         let events = PassthroughSubject<Void, Never>()
         var permitted = false
@@ -46,7 +59,7 @@ final class PermissionsVMTests: XCTestCase {
             receiveCancel: { cancellations += 1 }
         ).eraseToAnyPublisher()
         var model: PermissionsVM? = PermissionsVM(check: { checks += 1; return false }, refreshEvents: refreshEvents)
-        weak var weakModel = model
+        weak let weakModel = model
         XCTAssertEqual(subscriptions, 1)
         events.send(())
         XCTAssertEqual(checks, 2)

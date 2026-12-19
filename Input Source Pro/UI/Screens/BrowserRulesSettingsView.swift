@@ -21,9 +21,7 @@ struct BrowserRulesSettingsView: View {
         let selectedID = InputSource.resolvePersistedIdentifier(rawSelection, in: sources)?.persistentIdentifier ?? rawSelection
         let inputSourceItems = PickerItem.includingInputSourceSelection(
             selectedID,
-            in: [PickerItem.empty] + sources.map {
-                PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
-            }
+            in: PickerItem.sourceChoices(sources)
         )
         let isShowPermissionRequest = Binding(
             get: { permissionRequest != nil },
@@ -58,8 +56,9 @@ struct BrowserRulesSettingsView: View {
             .border(width: 1, edges: [.bottom], color: NSColor.border.color)
 
             List(browserRules, id: \.self, selection: $ruleSelection.browsers) { rule in
-                BrowserRuleRow(isSelected: ruleSelection.browsers.contains(rule), rule: rule)
+                BrowserRuleRow(isSelected: ruleSelection.browsers.contains(rule), rule: rule, sources: sources)
             }
+            .scrollContentBackground(.hidden)
 
             HStack(spacing: 0) {
                 HStack(spacing: 5) {
@@ -139,14 +138,13 @@ struct BrowserRulesSettingsView: View {
 
     func isEnableFor(_ browser: Browser) -> Binding<Bool> {
         Binding(
-            get: { preferencesVM.isBrowserEnabled(browser) },
+            get: { browser.isEnabled(in: preferencesVM.preferences) },
             set: { enableFor(browser, enable: $0) }
         )
     }
 
     func enableFor(_ browser: Browser, enable: Bool) {
         if enable {
-            // TODO: replace `isAccessibilityEnabled` with enhance mode
             if permissionsVM.isAccessibilityEnabled {
                 toggle(browser: browser, isEnable: true)
             } else {
@@ -170,44 +168,7 @@ struct BrowserRulesSettingsView: View {
                 $0.isEnhancedModeEnabled = true
             }
 
-            switch browser {
-            case .Chrome:
-                $0.isEnableURLSwitchForChrome = isEnable
-            case .Chromium:
-                $0.isEnableURLSwitchForChromium = isEnable
-            case .Arc:
-                $0.isEnableURLSwitchForArc = isEnable
-            case .Safari:
-                $0.isEnableURLSwitchForSafari = isEnable
-            case .SafariTechnologyPreview:
-                $0.isEnableURLSwitchForSafariTechnologyPreview = isEnable
-            case .Edge:
-                $0.isEnableURLSwitchForEdge = isEnable
-            case .Brave:
-                $0.isEnableURLSwitchForBrave = isEnable
-            case .BraveBeta:
-                $0.isEnableURLSwitchForBraveBeta = isEnable
-            case .BraveNightly:
-                $0.isEnableURLSwitchForBraveNightly = isEnable
-            case .Vivaldi:
-                $0.isEnableURLSwitchForVivaldi = isEnable
-            case .Opera:
-                $0.isEnableURLSwitchForOpera = isEnable
-            case .Thorium:
-                $0.isEnableURLSwitchForThorium = isEnable
-            case .Firefox:
-                $0.isEnableURLSwitchForFirefox = isEnable
-            case .FirefoxDeveloperEdition:
-                $0.isEnableURLSwitchForFirefoxDeveloperEdition = isEnable
-            case .FirefoxNightly:
-                $0.isEnableURLSwitchForFirefoxNightly = isEnable
-            case .Zen:
-                $0.isEnableURLSwitchForZen = isEnable
-            case .Dia:
-                $0.isEnableURLSwitchForDia = isEnable
-            case .Helium:
-                $0.isEnableURLSwitchForHelium = isEnable
-            }
+            $0[browser] = isEnable
         }
     }
 

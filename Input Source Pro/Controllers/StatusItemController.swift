@@ -17,102 +17,49 @@ class StatusItemController {
     var onPreferencesClosed: (() -> Void)?
     private var visibilitySubscription: AnyCancellable?
 
-    var addRuleMenu: NSMenuItem? {
-        guard let app = applicationVM.appKind?.getApp() else { return nil }
-        let sources = InputSource.sources
-        let selection = RuleMenuSelection(
-            changes: preferencesVM.runtimeRuleChanges,
-            inputSourceKeyPath: \AppRule.inputSourceId,
-            lookup: { [preferencesVM] in preferencesVM.getAppCustomization(app: app) },
-            resolveSourceID: Self.sourceResolver(in: sources)
-        )
-
-        var items: [NSMenuItem] = [
-            AppRuleMenuItem(app: app, preferencesVM: preferencesVM, inputSourceVM: inputSourceVM, inputSource: nil, selection: selection),
-            NSMenuItem.separator(),
-        ]
-
-        items[0].toolTip = "Default Keyboard Tooltip".i18n()
-
-        items += sources.map {
-            AppRuleMenuItem(app: app, preferencesVM: preferencesVM, inputSourceVM: inputSourceVM, inputSource: $0, selection: selection)
+    private var currentRuleMenu: NSMenuItem? {
+        guard let context = applicationVM.appKind else { return nil }
+        let app = context.getApp()
+        if let url = context.getBrowserInfo()?.url, let host = url.host {
+            return ruleMenu(for: app, name: host, sourceKey: \BrowserRule.inputSourceId,
+                            lookup: { [preferencesVM] in preferencesVM.getBrowserRule(url: url) },
+                            save: { [preferencesVM] in preferencesVM.setBrowserInputSource($0, for: url) })
         }
-
-        items
-            .filter { (($0 as? AppRuleMenuItem) != nil) ? true : false }
-            .enumerated()
-            .forEach { index, item in
-                if index < 10 {
-                    item.keyEquivalent = "\(index)"
-                    item.keyEquivalentModifierMask = .command
-                }
-            }
-
-        let menu = NSMenuItem(
-            title: String(format: "Default Keyboard for %@".i18n(), app.ruleDisplayName),
-            submenuItems: items
-        )
-
+        let menu = ruleMenu(for: app, name: app.ruleDisplayName, sourceKey: \AppRule.inputSourceId,
+                            lookup: { [preferencesVM] in preferencesVM.getAppCustomization(app: app) },
+                            save: { [preferencesVM] in preferencesVM.setForceKeyboard(for: app, $0) })
         menu.toolTip = app.bundleIdentifier
-
         return menu
     }
 
-    var addBrowserRuleMenu: NSMenuItem? {
-        guard let appKind = applicationVM.appKind,
-              let browserInfo = appKind.getBrowserInfo(),
-              let browserURL = browserInfo.url,
-              let host = browserURL.host
-        else { return nil }
-
-        let app = appKind.getApp()
+    private func ruleMenu<Rule: NSObject>(
+        for app: NSRunningApplication, name: String,
+        sourceKey: KeyPath<Rule, String?>,
+        lookup: @escaping () -> Rule?, save: @escaping (String) -> Bool
+    ) -> NSMenuItem {
         let sources = InputSource.sources
         let selection = RuleMenuSelection(
-            changes: preferencesVM.runtimeRuleChanges,
-            inputSourceKeyPath: \BrowserRule.inputSourceId,
-            lookup: { [preferencesVM] in preferencesVM.getBrowserRule(url: browserURL) },
-            resolveSourceID: Self.sourceResolver(in: sources)
+            changes: preferencesVM.runtimeRuleChanges, inputSourceKeyPath: sourceKey,
+            lookup: lookup, resolveSourceID: Self.sourceResolver(in: sources)
         )
-
-        var items: [NSMenuItem] = [
-            BrowserRuleMenuItem(
-                app: app,
-                url: browserURL,
-                preferencesVM: preferencesVM,
-                inputSourceVM: inputSourceVM,
-                inputSource: nil,
-                selection: selection
-            ),
-            NSMenuItem.separator(),
-        ]
-
-        items[0].toolTip = "Default Keyboard Tooltip".i18n()
-
-        items += sources.map {
-            BrowserRuleMenuItem(
-                app: app,
-                url: browserURL,
-                preferencesVM: preferencesVM,
-                inputSourceVM: inputSourceVM,
-                inputSource: $0,
-                selection: selection
-            )
-        }
-
-        items
-            .filter { (($0 as? BrowserRuleMenuItem) != nil) ? true : false }
-            .enumerated()
-            .forEach { index, item in
-                if index < 10 {
-                    item.keyEquivalent = "\(index)"
-                    item.keyEquivalentModifierMask = .command
-                }
+        let choices: [InputSource?] = [nil] + sources
+        var items: [NSMenuItem] = []
+        for (index, source) in choices.enumerated() {
+            let item = RuleMenuItem(source: source, selection: selection) { [inputSourceVM] in
+                guard save(source?.persistentIdentifier ?? ""), let source else { return }
+                inputSourceVM.select(inputSource: source, app: app)
             }
-
-        return NSMenuItem(
-            title: String(format: "Default Keyboard for %@".i18n(), host),
-            submenuItems: items
-        )
+            if index < 10 {
+                item.keyEquivalent = String(index)
+                item.keyEquivalentModifierMask = .command
+            }
+            items.append(item)
+            if index == 0 {
+                item.toolTip = "Default Keyboard Tooltip".i18n()
+                items.append(.separator())
+            }
+        }
+        return NSMenuItem(title: String(format: "Default Keyboard for %@".i18n(), name), submenuItems: items)
     }
 
     private static func sourceResolver(in sources: [InputSource]) -> (String?) -> String? {
@@ -138,7 +85,7 @@ class StatusItemController {
 
         let items = [
             NSMenuItem(title: "InputFlow".i18n(), action: nil, keyEquivalent: ""),
-            addBrowserRuleMenu ?? addRuleMenu,
+            currentRuleMenu,
             NSMenuItem.separator(),
             settingsMenu,
             NSMenuItem.separator(),

@@ -1,102 +1,6 @@
 import Foundation
 import os
 
-/// Synchronizes disable/sleep/timeouts with the final signal syscall, without
-/// holding a lock while querying another process or WindowServer.
-final class CursorServiceOperationGate: @unchecked Sendable {
-    struct Ticket: Equatable {
-        let generation: UInt64
-        let operation: UInt64
-        let expiresAt: TimeInterval
-    }
-
-    struct Authorization: Equatable {
-        let result: CursorServiceTerminationResult
-        let attemptedAt: TimeInterval
-    }
-
-    struct Completion: Equatable {
-        let authorization: Authorization?
-    }
-
-    struct Invalidation {
-        let ticket: Ticket
-        let completion: Completion
-    }
-
-    private let lock = NSLock()
-    private var generation: UInt64 = 0
-    private var operation: UInt64 = 0
-    private var mode: CursorServiceRecoveryPolicy.Mode = .off
-    private var suspensions: Set<String> = []
-    private var ticket: Ticket?
-    private var authorization: Authorization?
-
-    func setMode(_ value: CursorServiceRecoveryPolicy.Mode,
-                 enqueue: (UInt64, Invalidation?) -> Void = { _, _ in }) -> UInt64 {
-        lock.lock()
-        defer { lock.unlock() }
-        let interrupted = ticket.map { Invalidation(ticket: $0, completion: Completion(authorization: authorization)) }
-        mode = value
-        generation &+= 1
-        ticket = nil
-        enqueue(generation, interrupted)
-        return generation
-    }
-
-    func setSuspended(_ value: Bool, reason: String,
-                      enqueue: (UInt64, Bool, Invalidation?) -> Void = { _, _, _ in }) -> (generation: UInt64, suspended: Bool) {
-        lock.lock()
-        defer { lock.unlock() }
-        let interrupted = ticket.map { Invalidation(ticket: $0, completion: Completion(authorization: authorization)) }
-        if value { suspensions.insert(reason) } else { suspensions.remove(reason) }
-        generation &+= 1
-        ticket = nil
-        enqueue(generation, !suspensions.isEmpty, interrupted)
-        return (generation, !suspensions.isEmpty)
-    }
-
-    func isCurrent(_ expected: UInt64) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return generation == expected
-    }
-
-    func begin(generation expected: UInt64, expiresAt: TimeInterval = .infinity) -> Ticket? {
-        lock.lock()
-        defer { lock.unlock() }
-        guard generation == expected, mode != .off, suspensions.isEmpty, ticket == nil else { return nil }
-        operation &+= 1
-        let next = Ticket(generation: generation, operation: operation, expiresAt: expiresAt)
-        ticket = next
-        authorization = nil
-        return next
-    }
-
-    func authorize(_ expected: Ticket, now: TimeInterval = ProcessInfo.processInfo.systemUptime,
-                   send: () -> CursorServiceTerminationResult) -> CursorServiceTerminationResult {
-        lock.lock()
-        defer { lock.unlock() }
-        guard ticket == expected, generation == expected.generation,
-              mode == .automatic, suspensions.isEmpty, authorization == nil,
-              now < expected.expiresAt else { return .cancelled }
-        let result = send()
-        authorization = Authorization(result: result, attemptedAt: now)
-        return result
-    }
-
-    /// Also invalidates a delayed worker. Returns nil for an already invalidated
-    /// operation. A valid completion preserves the real syscall result, including
-    /// a failure that must not be replaced with a generic timeout.
-    func finish(_ expected: Ticket) -> Completion? {
-        lock.lock()
-        defer { lock.unlock() }
-        guard ticket == expected, generation == expected.generation else { return nil }
-        ticket = nil
-        return Completion(authorization: authorization)
-    }
-}
-
 struct CursorServiceMonitorSnapshot: Equatable {
     let status: CursorServiceRecoveryPolicy.Status
     let lastRecoveryAt: Date?
@@ -126,6 +30,9 @@ final class CursorServiceMonitor: CursorServiceMonitoring, @unchecked Sendable {
         let terminate: (CursorServiceIdentity, AuthorizeSignal) -> CursorServiceTerminationResult
         let now: () -> TimeInterval
         let date: () -> Date
+        // Fixtures default to no production side effects, including unified logging.
+        var logger: Logger? = nil
+        var qos: DispatchQoS = .utility
 
         static func live() -> Dependencies {
             let system = CursorServiceSystem()
@@ -133,7 +40,8 @@ final class CursorServiceMonitor: CursorServiceMonitoring, @unchecked Sendable {
                 observe: { system.observe() },
                 terminate: { system.terminate($0, authorizeSignal: $1) },
                 now: { ProcessInfo.processInfo.systemUptime },
-                date: Date.init
+                date: Date.init,
+                logger: Logger(subsystem: "com.frank.InputFlow", category: "CursorRecovery")
             )
         }
     }
@@ -161,13 +69,13 @@ final class CursorServiceMonitor: CursorServiceMonitoring, @unchecked Sendable {
         var settlementResult: CursorServiceTerminationResult?
     }
 
-    private let controlQueue = DispatchQueue(label: "com.frank.InputFlow.cursor-recovery.control", qos: .utility)
-    private let workerQueue = DispatchQueue(label: "com.frank.InputFlow.cursor-recovery.probe", qos: .utility)
+    private let controlQueue: DispatchQueue
+    private let workerQueue: DispatchQueue
     private let gate = CursorServiceOperationGate()
     private let dependencies: Dependencies
     private let operationTimeout: TimeInterval
     private let delivery: LatestDelivery
-    private let logger = Logger(subsystem: "com.frank.InputFlow", category: "CursorRecovery")
+    private var logger: Logger? { dependencies.logger }
     private var policy: CursorServiceRecoveryPolicy
     private let scheduleAfter: (TimeInterval, DispatchWorkItem) -> Void
     private var poll: DispatchWorkItem?
@@ -189,6 +97,9 @@ final class CursorServiceMonitor: CursorServiceMonitoring, @unchecked Sendable {
         onUpdate: @escaping (CursorServiceMonitorSnapshot) -> Void
     ) {
         precondition(operationTimeout > 0)
+        let controlQueue = DispatchQueue(label: "com.frank.InputFlow.cursor-recovery.control", qos: dependencies.qos)
+        self.controlQueue = controlQueue
+        workerQueue = DispatchQueue(label: "com.frank.InputFlow.cursor-recovery.probe", qos: dependencies.qos)
         self.dependencies = dependencies
         self.operationTimeout = operationTimeout
         policy = CursorServiceRecoveryPolicy(now: dependencies.now())
@@ -244,7 +155,7 @@ final class CursorServiceMonitor: CursorServiceMonitoring, @unchecked Sendable {
         guard gate.isCurrent(generation) else { return }
         deadline?.cancel()
         deadline = nil
-        publish(decision.status)
+        publish(decision.status, synchronize: true)
         schedule(decision.nextDelay, generation: generation)
     }
 
@@ -325,7 +236,7 @@ final class CursorServiceMonitor: CursorServiceMonitoring, @unchecked Sendable {
                 self.controlQueue.async { [weak self] in self?.observed(result, ticket: ticket) }
             case let .terminate(identity):
                 let result = self.dependencies.terminate(identity) { send in
-                    self.gate.authorize(ticket, now: self.dependencies.now(), send: send)
+                    self.gate.authorize(ticket, clock: self.dependencies.now, send: send)
                 }
                 self.controlQueue.async { [weak self] in self?.terminated(identity, result: result, ticket: ticket) }
             }
@@ -400,11 +311,11 @@ final class CursorServiceMonitor: CursorServiceMonitoring, @unchecked Sendable {
         // delayed. Log settlement here, not only when that callback returns.
         switch result {
         case .sent:
-            logger.notice("Cursor recovery signal sent pid=\(identity.pid) start=\(identity.startSeconds).\(identity.startMicroseconds) uptime=\(signalTime ?? self.dependencies.now())")
+            logger?.notice("Cursor recovery signal sent pid=\(identity.pid) start=\(identity.startSeconds).\(identity.startMicroseconds) uptime=\(signalTime ?? self.dependencies.now())")
         case let .failed(issue), let .deferred(issue):
-            logger.error("Cursor recovery not sent pid=\(identity.pid) start=\(identity.startSeconds).\(identity.startMicroseconds) issue=\(issue.diagnosticDescription, privacy: .public)")
+            logger?.error("Cursor recovery not sent pid=\(identity.pid) start=\(identity.startSeconds).\(identity.startMicroseconds) issue=\(issue.diagnosticDescription, privacy: .public)")
         case .cancelled:
-            logger.info("Cursor recovery cancelled pid=\(identity.pid), no signal sent")
+            logger?.info("Cursor recovery cancelled pid=\(identity.pid), no signal sent")
         }
         return decision
     }
@@ -428,7 +339,7 @@ final class CursorServiceMonitor: CursorServiceMonitoring, @unchecked Sendable {
         schedule(decision.nextDelay, generation: ticket.generation)
     }
 
-    private func publish(_ status: CursorServiceRecoveryPolicy.Status) {
+    private func publish(_ status: CursorServiceRecoveryPolicy.Status, synchronize: Bool = false) {
         if status == .recovered, lastSnapshot?.status != .recovered { lastRecoveryAt = dependencies.date() }
         let nextDeadline: TimeInterval?
         switch status {
@@ -441,22 +352,27 @@ final class CursorServiceMonitor: CursorServiceMonitoring, @unchecked Sendable {
             retryDate = nextDeadline.map { dependencies.date().addingTimeInterval(max(0, $0 - dependencies.now())) }
         }
         let snapshot = CursorServiceMonitorSnapshot(status: status, lastRecoveryAt: lastRecoveryAt, nextRetryAt: retryDate)
-        guard snapshot != lastSnapshot else { return }
+        guard snapshot != lastSnapshot else {
+            // A new control generation needs the actual state even when its
+            // error is unchanged. Never log a second signal/recovery for this.
+            if synchronize { delivery.send(snapshot) }
+            return
+        }
         lastSnapshot = snapshot
         switch status {
         case let .unavailable(issue):
-            logger.notice("Cursor monitoring unavailable: \(issue.diagnosticDescription, privacy: .public)")
+            logger?.notice("Cursor monitoring unavailable: \(issue.diagnosticDescription, privacy: .public)")
         case let .retryScheduled(issue, notBefore):
-            logger.notice("Cursor recovery retry scheduled uptime=\(notBefore), issue=\(issue.diagnosticDescription, privacy: .public)")
+            logger?.notice("Cursor recovery retry scheduled uptime=\(notBefore), issue=\(issue.diagnosticDescription, privacy: .public)")
         case let .rateLimited(until):
-            logger.notice("Cursor recovery rate limited until uptime=\(until); monitoring continues")
+            logger?.notice("Cursor recovery rate limited until uptime=\(until); monitoring continues")
         case let .needsAttention(issue):
-            logger.error("Cursor recovery needs attention: \(issue.diagnosticDescription, privacy: .public)")
+            logger?.error("Cursor recovery needs attention: \(issue.diagnosticDescription, privacy: .public)")
         case .originalDidNotExit:
-            logger.error("Cursor original instance did not exit; monitoring continues without repeating its signal")
+            logger?.error("Cursor original instance did not exit; monitoring continues without repeating its signal")
         case .workerBlocked:
-            logger.error("Cursor native operation has not returned for 30 seconds; no additional worker is started")
-        case .recovered: logger.notice("Cursor replacement confirmed responsive")
+            logger?.error("Cursor native operation has not returned for 30 seconds; no additional worker is started")
+        case .recovered: logger?.notice("Cursor replacement confirmed responsive")
         default: break
         }
         delivery.send(snapshot)

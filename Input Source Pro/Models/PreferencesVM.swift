@@ -1,5 +1,4 @@
 import AppKit
-import AXSwift
 import Combine
 import CoreData
 
@@ -25,11 +24,9 @@ final class PreferencesVM: ObservableObject {
     @Published
     var preferences = Preferences()
 
-    var permissionsVM: PermissionsVM
+    let permissionsVM: PermissionsVM
 
-    var cancelBag = CancelBag()
-
-    var appKeyboardCache = AppKeyboardCache()
+    let appKeyboardCache = AppKeyboardCache()
 
     let runtimeRuleChangeNotifier = RuntimeRuleChangeNotifier()
 
@@ -40,7 +37,6 @@ final class PreferencesVM: ObservableObject {
     let container: NSPersistentContainer
     lazy var browserRuleLookupCache = BrowserRuleLookupCache(context: container.viewContext)
     private(set) var startupError: Error?
-    private(set) var legacyRuleMigrationResult: LegacyRuleMigration.Result?
 
     let versionStr = Bundle.main.displayVersion
 
@@ -51,7 +47,7 @@ final class PreferencesVM: ObservableObject {
         container = NSPersistentContainer(name: "Main")
         do {
             try InputFlowStorage.loadStore(in: container)
-            legacyRuleMigrationResult = try LegacyRuleMigration.migrateIfNeeded(into: container.viewContext)
+            _ = try LegacyRuleMigration.migrateIfNeeded(into: container.viewContext)
         } catch {
             startupError = error
             return
@@ -96,21 +92,7 @@ final class PreferencesVM: ObservableObject {
 }
 
 extension PreferencesVM {
-    func getBrowserURL(_ bundleIdentifier: String?, application: Application?) -> URL? {
-        Self.browserURL(
-            for: bundleIdentifier,
-            isAccessibilityEnabled: permissionsVM.isAccessibilityEnabled,
-            isEnabled: { $0.isEnabled(in: preferences) },
-            readURL: { browser in
-                guard let application,
-                      let focusedWindow: UIElement = try? application.attribute(.focusedWindow)
-                else { return nil }
-                return browser.getCurrentTabURL(focusedWindow: focusedWindow)
-            }
-        )
-    }
-
-    static func browserURL(
+    nonisolated static func browserURL(
         for bundleIdentifier: String?,
         isAccessibilityEnabled: Bool,
         isEnabled: (Browser) -> Bool,
@@ -147,28 +129,18 @@ struct Preferences {
         static let isRestorePreviouslyUsedInputSource = "isRestorePreviouslyUsedInputSource"
         static let systemWideDefaultKeyboardId = "systemWideDefaultKeyboardId"
         static let browserAddressDefaultKeyboardId = "browserAddressDefaultKeyboardId"
-
-        static let isEnableURLSwitchForSafari = "isEnableURLSwitchForSafari"
-        static let isEnableURLSwitchForSafariTechnologyPreview = "isEnableURLSwitchForSafariTechnologyPreview"
-        static let isEnableURLSwitchForChrome = "isEnableURLSwitchForChrome"
-        static let isEnableURLSwitchForChromium = "isEnableURLSwitchForChromium"
-        static let isEnableURLSwitchForArc = "isEnableURLSwitchForArc"
-        static let isEnableURLSwitchForEdge = "isEnableURLSwitchForEdge"
-        static let isEnableURLSwitchForBrave = "isEnableURLSwitchForBrave"
-        static let isEnableURLSwitchForBraveBeta = "isEnableURLSwitchForBraveBeta"
-        static let isEnableURLSwitchForBraveNightly = "isEnableURLSwitchForBraveNightly"
-        static let isEnableURLSwitchForVivaldi = "isEnableURLSwitchForVivaldi"
-        static let isEnableURLSwitchForOpera = "isEnableURLSwitchForOpera"
-        static let isEnableURLSwitchForThorium = "isEnableURLSwitchForThorium"
-        static let isEnableURLSwitchForFirefox = "isEnableURLSwitchForFirefox"
-        static let isEnableURLSwitchForFirefoxDeveloperEdition = "isEnableURLSwitchForFirefoxDeveloperEdition"
-        static let isEnableURLSwitchForFirefoxNightly = "isEnableURLSwitchForFirefoxNightly"
-        static let isEnableURLSwitchForZen = "isEnableURLSwitchForZen"
-        static let isEnableURLSwitchForDia = "isEnableURLSwitchForDia"
-        static let isEnableURLSwitchForHelium = "isEnableURLSwitchForHelium"
     }
 
-    init() {}
+    private let browserDefaults: UserDefaults
+
+    init(browserDefaults: UserDefaults = .standard) {
+        self.browserDefaults = browserDefaults
+    }
+
+    subscript(browser: Browser) -> Bool {
+        get { browserDefaults.bool(forKey: browser.profile.key) }
+        set { browserDefaults.set(newValue, forKey: browser.profile.key) }
+    }
 
     @UserDefault(Preferences.Key.prevInstalledBuildVersion)
     var prevInstalledBuildVersion = 0
@@ -193,80 +165,14 @@ struct Preferences {
 
     @UserDefault(Preferences.Key.browserAddressDefaultKeyboardId)
     var browserAddressDefaultKeyboardId = ""
-
-    @UserDefault(Preferences.Key.isEnableURLSwitchForSafari)
-    var isEnableURLSwitchForSafari = false
-
-    @UserDefault(Preferences.Key.isEnableURLSwitchForSafariTechnologyPreview)
-    var isEnableURLSwitchForSafariTechnologyPreview = false
-
-    @UserDefault(Preferences.Key.isEnableURLSwitchForChrome)
-    var isEnableURLSwitchForChrome = false
-
-    @UserDefault(Preferences.Key.isEnableURLSwitchForChromium)
-    var isEnableURLSwitchForChromium = false
-
-    @UserDefault(Preferences.Key.isEnableURLSwitchForArc)
-    var isEnableURLSwitchForArc = false
-
-    @UserDefault(Preferences.Key.isEnableURLSwitchForEdge)
-    var isEnableURLSwitchForEdge = false
-
-    @UserDefault(Preferences.Key.isEnableURLSwitchForBrave)
-    var isEnableURLSwitchForBrave = false
-
-    @UserDefault(Preferences.Key.isEnableURLSwitchForBraveBeta)
-    var isEnableURLSwitchForBraveBeta = false
-
-    @UserDefault(Preferences.Key.isEnableURLSwitchForBraveNightly)
-    var isEnableURLSwitchForBraveNightly = false
-
-    @UserDefault(Preferences.Key.isEnableURLSwitchForVivaldi)
-    var isEnableURLSwitchForVivaldi = false
-
-    @UserDefault(Preferences.Key.isEnableURLSwitchForOpera)
-    var isEnableURLSwitchForOpera = false
-
-    @UserDefault(Preferences.Key.isEnableURLSwitchForThorium)
-    var isEnableURLSwitchForThorium = false
-
-    @UserDefault(Preferences.Key.isEnableURLSwitchForFirefox)
-    var isEnableURLSwitchForFirefox = false
-
-    @UserDefault(Preferences.Key.isEnableURLSwitchForFirefoxDeveloperEdition)
-    var isEnableURLSwitchForFirefoxDeveloperEdition = false
-
-    @UserDefault(Preferences.Key.isEnableURLSwitchForFirefoxNightly)
-    var isEnableURLSwitchForFirefoxNightly = false
-
-    @UserDefault(Preferences.Key.isEnableURLSwitchForZen)
-    var isEnableURLSwitchForZen = false
-    
-    @UserDefault(Preferences.Key.isEnableURLSwitchForDia)
-    var isEnableURLSwitchForDia = false
-
-    @UserDefault(Preferences.Key.isEnableURLSwitchForHelium)
-    var isEnableURLSwitchForHelium = false
 }
 
 extension Preferences {
-    var shortVersion: String { Bundle.main.shortVersion }
-
     var buildVersion: Int { Bundle.main.buildVersion }
 }
 
 extension PreferencesVM {
-    var systemWideDefaultKeyboard: InputSource? {
-        return InputSource.resolvePersistedIdentifier(preferences.systemWideDefaultKeyboardId)
-    }
-
-    var browserAddressDefaultKeyboard: InputSource? {
-        return InputSource.resolvePersistedIdentifier(preferences.browserAddressDefaultKeyboardId)
-    }
-}
-
-extension PreferencesVM {
-    func needDisplayEnhancedModePrompt(bundleIdentifier: String?) -> Bool {
-        NSApplication.isFloatingApp(bundleIdentifier) && !preferences.isEnhancedModeEnabled
+    static func needsEnhancedModePrompt(bundleIdentifier: String?, enabled: Bool, trusted: Bool) -> Bool {
+        NSApplication.isFloatingApp(bundleIdentifier) && !(enabled && trusted)
     }
 }

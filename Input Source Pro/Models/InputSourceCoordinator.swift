@@ -32,6 +32,7 @@ final class InputSourceCoordinator {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
             return AnyCancellable { work.cancel() }
         },
+        awaitingPage: { [weak self] in self?.applicationVM.awaitingBrowserPage == true },
         beforeApplyingPending: { [weak self] in
             guard let self else { return }
             let actual = InputSource.getCurrentInputSource()
@@ -107,20 +108,23 @@ final class InputSourceCoordinator {
             initial: state,
             dependencies: { [weak self] in
                 guard let self else { return nil }
-                let preferencesVM = self.preferencesVM
+                let decision = PreferencesVM.KeyboardDecision(self.preferencesVM)
                 let inputSourceVM = self.inputSourceVM
                 return SourceReconciliationCore.Dependencies(
                     readActual: { InputSource.getCurrentInputSource() },
                     rule: { app in
-                        guard let status = preferencesVM.getAppAutoSwitchKeyboard(app) else { return nil }
+                        guard let status = decision.selection(for: app) else { return nil }
                         return (status.inputSource, .appSpecified(status))
                     },
-                    select: { source, app, correction in
+                    select: { source, expected, app, correction in
                         inputSourceVM.select(
-                            inputSource: source, app: app?.getApp(),
+                            inputSource: source, app: app.getApp(), expected: expected,
                             authorizeSelection: correction.map { request in
-                                { request.allowsSelection(actual: InputSource.getCurrentInputSource(),
-                                                          at: ProcessInfo.processInfo.systemUptime) }
+                                {
+                                    self.applicationVM.stillFocused(app) &&
+                                        request.allowsSelection(actual: InputSource.getCurrentInputSource(),
+                                                                at: ProcessInfo.processInfo.systemUptime)
+                                }
                             },
                             onSelectionAttempt: { self.automaticChanges.recordSelectionAttempt() }
                         )
@@ -129,17 +133,19 @@ final class InputSourceCoordinator {
                         Self.cacheObservedSource(
                             context: app, source: source,
                             isTerminated: { $0.getApp().isTerminated },
-                            write: { preferencesVM.cacheKeyboardFor($0, keyboard: $1) }
+                            write: { decision.remember($1, for: $0) }
                         )
                     },
                     noChanges: .noChanges,
                     system: .system,
                     shouldDeferSelection: { context, changed in
-                        self.automaticChanges.deferSelectionIfNeeded(.appChanged(context), externalChangeDuringEvaluation: changed)
+                        self.automaticChanges.deferSelectionIfNeeded(.deferredContext(context), externalChangeDuringEvaluation: changed)
                     },
                     didFinishContext: { self.automaticChanges.cancelPending() },
                     didObserveExternalChange: { self.automaticChanges.cancelPending() },
                     enqueueLateCorrection: { self.actions.send(.correctLateSelection($0)) },
+                    enqueueRetry: { self.automaticChanges.retryOnce(.retryRejected($0)) },
+                    hasCurrentFocus: { self.applicationVM.stillFocused($0) },
                     hasPendingAutomaticSelection: { self.automaticChanges.hasPendingContext },
                     shouldDeferLateCorrection: {
                         self.automaticChanges.deferSelectionIfNeeded(.correctLateSelection($0))
@@ -150,11 +156,21 @@ final class InputSourceCoordinator {
         )
         .assign(to: &$state)
 
+        // Invalidate delayed work at the edit boundary, even if the browser
+        // needs an asynchronous refresh before publishing the revised context.
+        applicationVM.pendingSelectionInvalidations
+            .sink { [weak self] in self?.automaticChanges.cancelPending() }
+            .store(in: cancelBag)
+
+        applicationVM.pageVerifications
+            .sink { [weak self] in self?.automaticChanges.pageVerified() }
+            .store(in: cancelBag)
+
         applicationVM.$appKind
             .sink { [weak self] context in
                 guard let self else { return }
+                self.automaticChanges.cancelPending()
                 guard let context else {
-                    self.automaticChanges.cancelPending()
                     self.actions.send(.contextObserved(nil))
                     return
                 }

@@ -5,6 +5,13 @@ struct PickerItem: Equatable, Identifiable {
     static let mixed = PickerItem(id: "mixed", title: "Mixed", toolTip: nil)
     static let empty = PickerItem(id: "", title: "", toolTip: nil)
 
+    @MainActor
+    static func sourceChoices(_ sources: [InputSource]) -> [PickerItem] {
+        [.empty] + sources.map {
+            PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
+        }
+    }
+
     static func unavailableInputSource(_ rawID: String) -> PickerItem {
         PickerItem(id: rawID, title: "Unavailable Input Source".i18n(), toolTip: rawID)
     }

@@ -104,40 +104,4 @@ extension AppKind {
             isRuleLookupComplete: isRuleLookupComplete
         )
     }
-
-    static func from(_ app: NSRunningApplication?, preferencesVM: PreferencesVM) -> AppKind? {
-        if let app = app {
-            return .from(app, preferencesVM: preferencesVM)
-        } else {
-            return nil
-        }
-    }
-
-    static func from(_ app: NSRunningApplication, preferencesVM: PreferencesVM) -> AppKind {
-        let isBrowserEnabled = preferencesVM.preferences.isEnhancedModeEnabled
-            && preferencesVM.permissionsVM.isAccessibilityEnabled
-            && preferencesVM.isBrowserAndEnabled(app)
-        let application = isBrowserEnabled ? app.getApplication(preferencesVM: preferencesVM) : nil
-        let focusedElement = app.focuedUIElement(application: application)
-
-        if isBrowserEnabled {
-            let isFocusOnBrowserAddress = preferencesVM.isFocusOnBrowserAddress(
-                app: app,
-                focusedElement: focusedElement
-            )
-            let browserURL = preferencesVM
-                .getBrowserURL(app.bundleIdentifier, application: application)
-            let ruleLookup = browserURL.map { preferencesVM.getBrowserRuleResult(url: $0) }
-
-            let browserInfo = makeBrowserInfo(
-                url: browserURL,
-                rule: ruleLookup?.rule,
-                isFocusedOnAddressBar: isFocusOnBrowserAddress,
-                isRuleLookupComplete: ruleLookup?.isComplete ?? false
-            )
-            return .browser(app: app, info: browserInfo)
-        }
-
-        return .normal(app: app)
-    }
 }

@@ -315,15 +315,25 @@ final class CursorLagFixTests: XCTestCase {
     }
 
     @MainActor
-    func testAuthorizationScriptCompilesWithoutExecutingOrPrompting() throws {
+    func testAuthorizationScriptCompilesWithoutExecutingOrPrompting() async throws {
         let request = CursorLagFixService.Request(
             fileURL: CursorLagFixService.systemURL,
             before: .init(value: .missing, hasFlagDictionary: false, fingerprint: nil),
             desired: .disabled
         )
-        let script = try XCTUnwrap(NSAppleScript(source: CursorLagFixService.authorizationScript(for: request)))
-        var error: NSDictionary?
-        XCTAssertTrue(script.compileAndReturnError(&error), String(describing: error))
+        let source = CursorLagFixService.authorizationScript(for: request)
+        // Compile only. osacompile never evaluates the authorization command.
+        let result = try await Task.detached {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".scpt")
+            defer { try? FileManager.default.removeItem(at: file) }
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/osacompile")
+            process.arguments = ["-o", file.path, "-e", source]
+            try process.run()
+            process.waitUntilExit()
+            return process.terminationStatus
+        }.value
+        XCTAssertEqual(result, 0)
     }
 
     @MainActor
@@ -428,6 +438,24 @@ final class CursorLagFixTests: XCTestCase {
                 return XCTFail("A failed osascript invocation must remain uncertain")
             }
         }
+    }
+
+    @MainActor
+    func testMissingBootIDAcquiresBaselineBeforeClearingReminder() {
+        defaults.set("unknown", forKey: CursorLagFixModel.restartBootSessionKey)
+        var identifier: String?
+        let model = CursorLagFixModel(service: makeService(), defaults: defaults,
+                                      bootSessionIdentifier: { identifier })
+        XCTAssertTrue(model.requiresRestart)
+        identifier = "one"
+        model.refresh()
+        XCTAssertTrue(model.requiresRestart)
+        XCTAssertEqual(defaults.string(forKey: CursorLagFixModel.restartBootSessionKey), "one")
+        model.refresh()
+        XCTAssertTrue(model.requiresRestart)
+        identifier = "two"
+        model.refresh()
+        XCTAssertFalse(model.requiresRestart)
     }
 
     @MainActor

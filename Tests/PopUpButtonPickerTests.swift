@@ -7,17 +7,17 @@ final class PopUpButtonPickerTests: XCTestCase {
     func testSelectionOnlyUpdateReusesMenuItemsAndUsesLatestAction() {
         var oldSelections: [String] = []
         var newSelections: [String] = []
-        let original = picker(items: ["first", "second"], selected: "first") {
+        let original = picker(items: ["first", "second"], selected: "first", onSelect: {
             oldSelections.append($0)
-        }
+        })
         let coordinator = original.makeCoordinator()
         let control = makeControl()
         coordinator.update(control, parent: original)
         let menuItems = control.itemArray
 
-        let updated = picker(items: ["first", "second"], selected: "second") {
+        let updated = picker(items: ["first", "second"], selected: "second", onSelect: {
             newSelections.append($0)
-        }
+        })
         coordinator.update(control, parent: updated)
 
         XCTAssertEqual(control.indexOfSelectedItem, 1)
@@ -68,9 +68,9 @@ final class PopUpButtonPickerTests: XCTestCase {
         coordinator.update(control, parent: original)
         let previousFirst = control.itemArray[0]
 
-        let updated = picker(items: ["second", "first"], selected: "second", title: { _ in "Same" }) {
+        let updated = picker(items: ["second", "first"], selected: "second", title: { _ in "Same" }, onSelect: {
             selections.append($0)
-        }
+        })
         coordinator.update(control, parent: updated)
 
         XCTAssertEqual(control.numberOfItems, 2)
@@ -88,9 +88,9 @@ final class PopUpButtonPickerTests: XCTestCase {
         coordinator.update(control, parent: original)
         let menuItems = control.itemArray
 
-        let updated = picker(items: ["first", "second"], selected: "unavailable") {
+        let updated = picker(items: ["first", "second"], selected: "unavailable", onSelect: {
             selections.append($0)
-        }
+        })
         coordinator.update(control, parent: updated)
 
         XCTAssertNil(control.selectedItem)

@@ -37,19 +37,11 @@ extension TISInputSource {
         return getProperty(kTISPropertyInputSourceIsEnabled) as? Bool ?? false
     }
 
-    var sourceLanguages: [String] {
-        return getProperty(kTISPropertyInputSourceLanguages) as? [String] ?? []
-    }
-
     var inputModeID: String? {
         return getProperty(kTISPropertyInputModeID) as? String
     }
 
     var iconImageURL: URL? {
         return getProperty(kTISPropertyIconImageURL) as? URL
-    }
-
-    var iconRef: IconRef? {
-        return OpaquePointer(TISGetInputSourceProperty(self, kTISPropertyIconRef))
     }
 }

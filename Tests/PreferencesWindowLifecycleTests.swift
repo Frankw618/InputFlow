@@ -112,7 +112,7 @@ final class PreferencesWindowLifecycleTests: XCTestCase {
         let window = try XCTUnwrap(fixture.controller.window)
         fixture.controller.showPreferences()
         fixture.actions.runAll()
-        weak var originalContent = window.contentViewController
+        weak let originalContent = window.contentViewController
         window.close()
         fixture.controller.showPreferences()
 

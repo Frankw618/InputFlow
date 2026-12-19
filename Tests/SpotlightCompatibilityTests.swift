@@ -26,8 +26,7 @@ final class SpotlightCompatibilityTests: XCTestCase {
     func testBothSpotlightProcessesAreRecognizedAsFloatingApps() {
         for bundleId in ["com.apple.Spotlight", "com.apple.campo"] {
             XCTAssertTrue(NSApplication.isFloatingApp(bundleId))
-            XCTAssertTrue(NSApplication.isFloatingApp(bundleId, windowLayer: 23))
-            XCTAssertTrue(NSApplication.isSpotlightLikeApp(bundleId))
+            XCTAssertTrue(NSApplication.isSpotlightApp(bundleId))
         }
         XCTAssertFalse(NSApplication.isFloatingApp("com.apple.siri.launcher"))
         XCTAssertFalse(NSApplication.isFloatingApp(nil))

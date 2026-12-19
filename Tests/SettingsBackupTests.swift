@@ -5,7 +5,7 @@ import XCTest
 final class SettingsBackupTests: XCTestCase {
     func testEncodedBackupCanBeReadByTheSharedImportBoundary() throws {
         let backup = try decode(Self.legacyBackup)
-        let data = try backup.encodedData()
+        let data = try backup.verifiedExport().data
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
         defer { try? FileManager.default.removeItem(at: url) }
         try data.write(to: url)
@@ -24,7 +24,7 @@ final class SettingsBackupTests: XCTestCase {
         let rule = try JSONDecoder().decode(SettingsBackupBrowserRule.self, from: ruleData)
         let backup = SettingsBackup(app: .unknown, preferences: SettingsBackupPreferences(), appRules: [], browserRules: [rule])
 
-        XCTAssertThrowsError(try backup.encodedData()) { error in
+        XCTAssertThrowsError(try backup.verifiedExport().data) { error in
             guard case SettingsBackupError.fileTooLarge = error else {
                 return XCTFail("Expected oversized exports to fail, got \(error)")
             }
@@ -37,7 +37,7 @@ final class SettingsBackupTests: XCTestCase {
             from: Data(#"{"typeValue":1,"value":"https://not-a-domain"}"#.utf8)
         )
         let backup = SettingsBackup(app: .unknown, preferences: SettingsBackupPreferences(), appRules: [], browserRules: [invalid])
-        XCTAssertThrowsError(try backup.encodedData())
+        XCTAssertThrowsError(try backup.verifiedExport().data)
     }
 
     @MainActor
@@ -68,11 +68,11 @@ final class SettingsBackupTests: XCTestCase {
             appRules: [SettingsBackupAppRule(app)],
             browserRules: [SettingsBackupBrowserRule(first), SettingsBackupBrowserRule(second)]
         )
-        let restored = try SettingsBackup.decode(from: backup.encodedData())
+        let restored = try SettingsBackup.decode(from: backup.verifiedExport().data)
         XCTAssertEqual(restored.appRules.first?.createdAt, early)
         XCTAssertEqual(restored.browserRules.map(\.createdAt), [early, later])
         let destination = try makeContext()
-        try restored.replaceRules(in: destination)
+        try PreparedSettingsImport(restored, over: .init()).replaceRules(in: destination)
         let importedRules = try destination.fetch(BrowserRule.fetchRequest())
         XCTAssertEqual(BrowserRule.firstEnabledRule(matching: url, in: importedRules)?.inputSourceId, "first")
     }
@@ -87,7 +87,7 @@ final class SettingsBackupTests: XCTestCase {
             sourceJSON[collection] = records
         }
         let backup = try SettingsBackup.decode(from: JSONSerialization.data(withJSONObject: sourceJSON))
-        let data = try backup.encodedData()
+        let data = try backup.verifiedExport().data
         let legacyDecoder = JSONDecoder()
         legacyDecoder.dateDecodingStrategy = .iso8601
         let legacy = try legacyDecoder.decode(LegacyDateEnvelope.self, from: data)
@@ -261,7 +261,7 @@ final class SettingsBackupTests: XCTestCase {
         let colorsID = colors.objectID
         let shortcutsID = shortcuts.objectID
 
-        try decode(Self.legacyBackup).replaceRules(in: context)
+        try PreparedSettingsImport(decode(Self.legacyBackup), over: .init()).replaceRules(in: context)
 
         let appRules = try context.fetch(AppRule.fetchRequest())
         let browserRules = try context.fetch(BrowserRule.fetchRequest())

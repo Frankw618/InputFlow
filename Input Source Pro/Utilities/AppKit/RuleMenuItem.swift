@@ -40,50 +40,24 @@ final class RuleMenuSelection<Rule: NSObject> {
 }
 
 @MainActor
-class AppRuleMenuItem: NSMenuItem {
-    let app: NSRunningApplication
-    let preferencesVM: PreferencesVM
-    let inputSourceVM: InputSourceVM
-    let inputSource: InputSource?
-    let selection: RuleMenuSelection<AppRule>
+final class RuleMenuItem: NSMenuItem {
+    private let selection: AnyObject
+    private let perform: () -> Void
+    private var selectedSource: AnyCancellable?
 
-    var cancelBag = CancelBag()
-
-    init(
-        app: NSRunningApplication,
-        preferencesVM: PreferencesVM,
-        inputSourceVM: InputSourceVM,
-        inputSource: InputSource?,
-        selection: RuleMenuSelection<AppRule>
-    ) {
-        self.app = app
-        self.preferencesVM = preferencesVM
-        self.inputSourceVM = inputSourceVM
-        self.inputSource = inputSource
+    init<Rule>(source: InputSource?, selection: RuleMenuSelection<Rule>, perform: @escaping () -> Void) {
         self.selection = selection
-
-        super.init(title: inputSource?.name ?? "", action: #selector(forceKeyboard(_:)), keyEquivalent: "")
-
+        self.perform = perform
+        super.init(title: source?.name ?? "", action: #selector(choose), keyEquivalent: "")
         target = self
-
-        selection.$selectedInputSourceID.sink { [weak self] selectedID in
-            guard let self else { return }
-            self.state = selectedID == self.inputSource?.persistentIdentifier ? .on : .off
-        }.store(in: cancelBag)
+        let sourceID = source?.persistentIdentifier
+        selectedSource = selection.$selectedInputSourceID.sink { [weak self] value in
+            self?.state = value == sourceID ? .on : .off
+        }
     }
 
     @available(*, unavailable)
-    required init(coder _: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
+    required init(coder: NSCoder) { fatalError("Unavailable") }
 
-    @objc func forceKeyboard(_: Any) {
-        let inputSourceId = inputSource?.persistentIdentifier ?? ""
-
-        guard preferencesVM.setForceKeyboard(for: app, inputSourceId) else { return }
-
-        if let inputSource {
-            inputSourceVM.select(inputSource: inputSource, app: app)
-        }
-    }
+    @objc private func choose() { perform() }
 }

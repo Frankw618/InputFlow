@@ -39,21 +39,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         super.init()
     }
 
-    /// `false` until the view models are ready in `applicationDidFinishLaunching`.
-    /// URLs that arrive before then are queued in `pendingURLs` and drained once.
+    @MainActor private lazy var urlRouter = AppURLRouter()
     private var isReadyForURLs = false
-    private var pendingURLs = PendingURLRequests()
-    private var isHandlingURLs = false
-    private var isPresentingURLWarning = false
     private var preferencesOpenWork: DispatchWorkItem?
     private var preferencesOpenRevision: UInt64 = 0
-
-    /// Timestamp of the most recent `inputflow://` action. An activation that
-    /// lands within `urlActivationSuppressionWindow` of it is the foregrounding
-    /// `open` triggers, so it must not also pop Preferences. A timestamp (vs. a
-    /// one-shot flag) auto-expires — it can't linger and swallow a later genuine
-    /// activation — and it absorbs every activation in the same `open` burst.
-    private var lastURLActionAt: Date?
 
     /// How recently a URL action must have happened for an activation to be
     /// attributed to it.
@@ -81,6 +70,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Hosted tests must not open the user's store, switch input sources,
         // register login items, or display production windows.
         guard shouldRunApplication else { return }
+        startServices()
+    }
+
+    @MainActor
+    private func startServices() {
         navigationVM = NavigationVM()
         loginItemModel = LoginItemModel()
         cursorLagFixModel = CursorLagFixModel()
@@ -101,8 +95,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             preferencesVM: preferencesVM,
             loginItemModel: loginItemModel
         )
-        applicationVM = ApplicationVM(preferencesVM: preferencesVM)
         inputSourceVM = InputSourceVM()
+        applicationVM = ApplicationVM(preferencesVM: preferencesVM, triggers: inputSourceVM.focusTriggers)
         inputSourceCoordinator = InputSourceCoordinator(
             preferencesVM: preferencesVM,
             applicationVM: applicationVM,
@@ -174,11 +168,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             self.preferencesOpenWork = nil
             // A save panel, alert, or sheet may have appeared during the grace
             // period. Never raise Settings over an interaction already in progress.
-            guard self.shouldRunApplication, self.isReadyForURLs,
+            guard self.shouldRunApplication, self.isReadyForURLs, !self.settingsImportCoordinator.isBusy,
                   NSApp.modalWindow == nil,
                   !NSApp.windows.contains(where: { $0.attachedSheet != nil })
             else { return }
-            if Self.shouldSuppressPreferences(lastURLActionAt: self.lastURLActionAt, now: Date()) {
+            if Self.shouldSuppressPreferences(lastURLActionAt: self.urlRouter.lastActionAt, now: Date()) {
                 return
             }
             self.statusItemController.openPreferences()
@@ -192,7 +186,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// and freshly-launched instances.
     func application(_: NSApplication, open urls: [URL]) {
         guard shouldRunApplication else { return }
-        urls.forEach(enqueueIncomingURL)
+        urls.forEach(urlRouter.enqueue)
         drainIncomingURLs()
     }
 
@@ -206,7 +200,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.urlActivationGrace) { [weak self] in
             guard let self, self.preferencesOpenRevision == requestedRevision,
                   self.shouldRunApplication, self.isReadyForURLs,
-                  self.lastURLActionAt == nil, self.pendingURLs.isEmpty,
+                  self.urlRouter.lastActionAt == nil, self.urlRouter.isEmpty,
                   NSApp.modalWindow == nil,
                   !NSApp.windows.contains(where: { $0.attachedSheet != nil })
             else { return }
@@ -228,39 +222,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @MainActor
-    private func enqueueIncomingURL(_ url: URL) {
-        guard shouldRunApplication, !isPresentingURLWarning,
-              url.scheme?.lowercased() == AppURLScheme.scheme else { return }
-        // Check length before URLComponents allocates decoded query strings.
-        guard url.absoluteString.utf8.count <= PendingURLRequests.maximumURLBytes else {
-            pendingURLs.append(url)
-            return
-        }
-        guard AppURLAction(url: url) != .unsupported else { return }
-
-        // `open` also activates the app; record the moment so the activation it
-        // triggers doesn't also pop Preferences on top of the result alert. The
-        // drain refreshes the timestamp near each alert.
-        lastURLActionAt = Date()
-
-        pendingURLs.append(url)
-    }
-
-    @MainActor
     private func drainIncomingURLs() {
-        guard isReadyForURLs, !isHandlingURLs else { return }
-        isHandlingURLs = true
-        defer { isHandlingURLs = false }
-        var processed = 0
-        while processed < PendingURLRequests.maximumPerDrain,
-              let url = pendingURLs.popFirst() {
-            processed += 1
-            lastURLActionAt = Date()
-            performURLAction(AppURLAction(url: url))
-        }
-        if pendingURLs.finishDrain() {
-            isPresentingURLWarning = true
-            defer { isPresentingURLWarning = false }
+        guard isReadyForURLs else { return }
+        urlRouter.drain(handle: performURLAction) {
             presentResultAlert(title: "Import Request Limit Reached".i18n(),
                                message: "Import Request Limit Message".i18n(), style: .warning)
         }

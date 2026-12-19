@@ -13,26 +13,31 @@ esac
 # provisioning service. The override can select another existing identity.
 identities="$(security find-identity -v -p codesigning)"
 identity="${INPUTFLOW_SIGNING_IDENTITY:-}"
+# Run extraction in a subshell so cleanup owns exactly the directory it made.
+installed_identity() (
+    set -euo pipefail
+    # EXIT may run after local variables are destroyed on macOS Bash 3.
+    # This assignment is confined to this subshell, including its EXIT trap.
+    directory="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/inputflow-certificates.XXXXXX")" || exit 1
+    readonly directory
+    [[ -n "$directory" && -d "$directory" && ! -L "$directory" ]] || exit 1
+    trap '/bin/rm -f -- "$directory"/cert[0-9]*; /bin/rmdir "$directory"' EXIT
+    /usr/bin/codesign -d --extract-certificates="$directory/cert" /Applications/InputFlow.app
+    /usr/bin/openssl x509 -inform DER -in "$directory/cert0" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d ':'
+)
+
 if [[ -z "$identity" && -d /Applications/InputFlow.app ]]; then
-    certificates="$(mktemp -d "${TMPDIR:-/tmp}/inputflow-certificates.XXXXXX")"
-    trap 'rm -rf "$certificates"' EXIT
-    /usr/bin/codesign -d --extract-certificates="$certificates/cert" /Applications/InputFlow.app
-    identity="$(/usr/bin/openssl x509 -inform DER -in "$certificates/cert0" -noout -fingerprint -sha1 | cut -d= -f2 | tr -d ':')"
-    if ! awk -v identity="$identity" '$2 == identity { found=1 } END { exit !found }' <<< "$identities"; then
-        echo "The installed app's signing identity is unavailable. Select an existing identity with INPUTFLOW_SIGNING_IDENTITY." >&2
-        exit 1
-    fi
-fi
-if [[ -z "$identity" ]]; then
+    identity="$(installed_identity)"
+elif [[ -z "$identity" ]]; then
     identity="$(awk '/"Apple Development:/ { print $2; exit }' <<< "$identities")"
 fi
-if [[ -z "$identity" ]]; then
-    echo "An existing Apple Development signing identity is required." >&2
+identity="$(printf '%s' "$identity" | tr '[:lower:]' '[:upper:]')"
+if [[ ! "$identity" =~ ^[A-F0-9]{40}$ ]] ||
+   ! awk -v identity="$identity" '$2 == identity { found=1 } END { exit !found }' <<< "$identities"; then
+    echo "Select an existing signing certificate by hash with INPUTFLOW_SIGNING_IDENTITY." >&2
     exit 1
 fi
 
-# Remove public certificate copies before exec replaces the shell and its trap.
-if [[ -n "${certificates:-}" ]]; then rm -rf "$certificates"; trap - EXIT; fi
 exec xcodebuild \
     -project "$root/Input Source Pro.xcodeproj" \
     -scheme "Input Source Pro" \

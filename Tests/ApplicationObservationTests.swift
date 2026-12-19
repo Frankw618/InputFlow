@@ -75,7 +75,7 @@ final class ApplicationObservationTests: XCTestCase {
         let token = ApplicationObservation.browserChanges(
             observations.handleEvents(receiveSubscription: { _ in subscriptions += 1 }).eraseToAnyPublisher()
         ).sink { steps.append("snapshot:\($0)") }
-        let initial = AXObservationInitialRefresh(isEnabled: true) {
+        let initial = AXObservationInitialRefresh() {
             observations.send(("browser", true))
         }
         let session = AXObservationSession<String>()
@@ -87,7 +87,6 @@ final class ApplicationObservationTests: XCTestCase {
             registerApplication: { steps.append("register application"); return .connected() },
             currentWindow: { "window" },
             registerWindow: { _ in steps.append("register window"); return .connected() },
-            emitInitial: false, emit: { XCTFail("Initial events are owned by the shared refresh policy") },
             registrationDidFinish: initial.didFinishRegistration
         )
 
@@ -104,7 +103,7 @@ final class ApplicationObservationTests: XCTestCase {
         var snapshots: [String] = []
         let token = ApplicationObservation.browserChanges(observations.eraseToAnyPublisher())
             .sink { snapshots.append($0) }
-        let initial = AXObservationInitialRefresh(isEnabled: true) {
+        let initial = AXObservationInitialRefresh() {
             observations.send((page, true))
         }
         let session = AXObservationSession<String>()
@@ -118,8 +117,7 @@ final class ApplicationObservationTests: XCTestCase {
                 page = "page-b"
                 return .connected()
             },
-            currentWindow: { "window" }, registerWindow: { _ in .connected() },
-            emitInitial: false, emit: {}, registrationDidFinish: initial.didFinishRegistration
+            currentWindow: { "window" }, registerWindow: { _ in .connected() }, registrationDidFinish: initial.didFinishRegistration
         )
 
         XCTAssertEqual(snapshots, ["page-a", "page-b"])
@@ -134,7 +132,7 @@ final class ApplicationObservationTests: XCTestCase {
             var attempts = 0
             let token = ApplicationObservation.browserChanges(observations.eraseToAnyPublisher())
                 .sink { snapshots.append($0) }
-            let initial = AXObservationInitialRefresh(isEnabled: true) {
+            let initial = AXObservationInitialRefresh() {
                 observations.send((page, true))
             }
             let session = AXObservationSession<String>(schedule: scheduler.schedule)
@@ -150,8 +148,7 @@ final class ApplicationObservationTests: XCTestCase {
                     }
                     return .connected()
                 },
-                currentWindow: { nil }, registerWindow: { _ in .connected() },
-                emitInitial: false, emit: {}, registrationDidFinish: initial.didFinishRegistration
+                currentWindow: { nil }, registerWindow: { _ in .connected() }, registrationDidFinish: initial.didFinishRegistration
             )
             XCTAssertEqual(snapshots, ["unresolved browser"])
             page = "resolved browser"
@@ -168,7 +165,7 @@ final class ApplicationObservationTests: XCTestCase {
         var snapshots = 0
         let token = ApplicationObservation.browserChanges(observations.eraseToAnyPublisher())
             .sink { _ in snapshots += 1 }
-        let initial = AXObservationInitialRefresh(isEnabled: true) {
+        let initial = AXObservationInitialRefresh() {
             observations.send(("browser", true))
         }
         defer { initial.cancel(); token.cancel() }
@@ -187,7 +184,7 @@ final class ApplicationObservationTests: XCTestCase {
         var snapshots: [ContextSnapshot] = []
         let token = ApplicationObservation.browserChanges(observations.eraseToAnyPublisher())
             .sink { snapshots.append($0) }
-        let initial = AXObservationInitialRefresh(isEnabled: true) {
+        let initial = AXObservationInitialRefresh() {
             observations.send((page, true))
         }
         let session = AXObservationSession<String>()
@@ -199,8 +196,7 @@ final class ApplicationObservationTests: XCTestCase {
                 page = ContextSnapshot(url: "https://example.com", isComplete: true)
                 return .connected()
             },
-            currentWindow: { nil }, registerWindow: { _ in .connected() },
-            emitInitial: false, emit: {}, registrationDidFinish: initial.didFinishRegistration
+            currentWindow: { nil }, registerWindow: { _ in .connected() }, registrationDidFinish: initial.didFinishRegistration
         )
         initial.didFinishRegistration(true)
 
@@ -212,7 +208,7 @@ final class ApplicationObservationTests: XCTestCase {
         var snapshots: [String] = []
         let token = ApplicationObservation.browserChanges(observations.eraseToAnyPublisher())
             .sink { snapshots.append($0) }
-        let initial = AXObservationInitialRefresh(isEnabled: true) {
+        let initial = AXObservationInitialRefresh() {
             observations.send(("old browser", true))
         }
         initial.start()
@@ -231,7 +227,7 @@ final class ApplicationObservationTests: XCTestCase {
 
     func testCancellingBrowserObservationCancelsUpstreamAndReleasesItsOwner() {
         var owner: ObservationResource? = ObservationResource()
-        weak var observedOwner = owner
+        weak let observedOwner = owner
         var cancellations = 0
         var snapshots: [String] = []
         let observations = AnyPublisher<(application: String, isInitial: Bool), Never>.create { [weak owner] observer in
@@ -260,7 +256,7 @@ final class ApplicationObservationTests: XCTestCase {
     func testBrowserOwnerSurvivesPublisherCreationDeferredStartupAndRegistrationRetry() {
         let scheduler = RegistrationScheduler()
         var owner: ObservationResource? = ObservationResource()
-        weak var observedOwner = owner
+        weak let observedOwner = owner
         var attempts = 0
         var cancellations = 0
         var snapshots: [String] = []
@@ -296,7 +292,7 @@ final class ApplicationObservationTests: XCTestCase {
     func testCancellingBrowserBeforeDeferredStartupReleasesOwnerAndRejectsQueuedStart() {
         let scheduler = RegistrationScheduler()
         var owner: ObservationResource? = ObservationResource()
-        weak var observedOwner = owner
+        weak let observedOwner = owner
         var attempts = 0
         var token: AnyCancellable? = ApplicationObservation.browserChanges(
             deferredBrowserObservations(owner: owner!, scheduler: scheduler, attempt: {
@@ -331,7 +327,7 @@ final class ApplicationObservationTests: XCTestCase {
         let token = ApplicationObservation.updates(
             configurations: Just(true).eraseToAnyPublisher(),
             events: { _ in activations.eraseToAnyPublisher() },
-            currentApplication: { _ in current },
+            currentApplication: { _, _ in current },
             observe: { [self] app, _ in
                 let owner = ObservationResource()
                 if app == "A" { firstOwner = owner } else { secondOwner = owner }
@@ -389,11 +385,11 @@ final class ApplicationObservationTests: XCTestCase {
         var contexts: [String?] = []
         let floatingChanges = ApplicationObservation.floatingWindowChanges(
             applications: apps.eraseToAnyPublisher(), bundleIdentifier: { $0 },
-            observe: { _, _ in axEvents.eraseToAnyPublisher() }
+            observe: { _, _ in axEvents.map { AXNotification.focusedUIElementChanged as AXNotification? }.eraseToAnyPublisher() }
         )
         let token = ApplicationObservation.updates(
             configurations: Just(true).eraseToAnyPublisher(),
-            events: { _ in floatingChanges }, currentApplication: { _ in current },
+            events: { _ in floatingChanges }, currentApplication: { _, _ in current },
             observe: { app, _ in Just(app).eraseToAnyPublisher() }
         ).sink { contexts.append($0) }
         defer { token.cancel() }
@@ -410,7 +406,7 @@ final class ApplicationObservationTests: XCTestCase {
         let token = ApplicationObservation.floatingWindowChanges(
             applications: apps.eraseToAnyPublisher(), bundleIdentifier: { $0 },
             observe: { _, _ in Empty().eraseToAnyPublisher() }
-        ).sink { refreshes += 1 }
+        ).sink { _ in refreshes += 1 }
         defer { token.cancel() }
 
         XCTAssertEqual(refreshes, 0, "The context pipeline already supplies its initial snapshot")
@@ -432,7 +428,7 @@ final class ApplicationObservationTests: XCTestCase {
         let token = ApplicationObservation.updates(
             configurations: Just(true).eraseToAnyPublisher(),
             events: { _ in events.eraseToAnyPublisher() },
-            currentApplication: { _ in current },
+            currentApplication: { _, _ in current },
             observe: { app, _ in
                 // Use the same callback adapter as watchAX, with an isolated
                 // resource taking the place of the real system observer.
@@ -470,23 +466,25 @@ final class ApplicationObservationTests: XCTestCase {
 
     func testPanelFocusOverridesFrontmostHostIncludingInputFlowSettings() {
         for host in ["com.openai.codex", "com.frank.InputFlow"] {
-            XCTAssertEqual(ApplicationObservation.currentApplication(
-                frontmost: host, usesAccessibility: true, readFocused: { "com.apple.campo" }
-            ), "com.apple.campo")
+            let decision = FocusResolver.resolve(frontmost: host, usesAccessibility: true,
+                readApplication: { .focused("com.apple.campo") }, readElement: { .missing },
+                isPanel: { $0 == "com.apple.campo" }, checkingPanel: true)
+            guard case .confirmed("com.apple.campo") = decision else { return XCTFail() }
         }
     }
 
-    func testMissingAccessibilityFocusFallsBackToFrontmostApplication() {
-        XCTAssertEqual(ApplicationObservation.currentApplication(
-            frontmost: "host", usesAccessibility: true, readFocused: { nil }
-        ), "host")
+    func testMissingApplicationFocusUsesSystemElementBeforeHostFallback() {
+        let decision = FocusResolver.resolve(frontmost: "host", usesAccessibility: true,
+            readApplication: { .missing }, readElement: { .focused("panel") },
+            isPanel: { $0 == "panel" }, checkingPanel: true)
+        guard case .confirmed("panel") = decision else { return XCTFail() }
     }
 
     func testDisabledEnhancedModeDoesNotReadAccessibilityFocus() {
-        XCTAssertEqual(ApplicationObservation.currentApplication(
-            frontmost: "host", usesAccessibility: false,
-            readFocused: { XCTFail("Disabled mode must not query Accessibility"); return "panel" }
-        ), "host")
+        let decision = FocusResolver.resolve(frontmost: "host", usesAccessibility: false,
+            readApplication: { XCTFail(); return .missing }, readElement: { XCTFail(); return .missing },
+            isPanel: { _ in false }, checkingPanel: false)
+        guard case .confirmed("host") = decision else { return XCTFail() }
     }
 
     func testRemovingFloatingApplicationCancelsObserverAndPendingFocusRecheck() async {
@@ -500,9 +498,10 @@ final class ApplicationObservationTests: XCTestCase {
         let token = ApplicationObservation.floatingWindowChanges(
             applications: apps.eraseToAnyPublisher(), bundleIdentifier: { $0 },
             observe: { _, _ in
-                events.handleEvents(receiveCancel: { cancellations += 1 }).eraseToAnyPublisher()
+                events.map { AXNotification.windowCreated as AXNotification? }
+                    .handleEvents(receiveCancel: { cancellations += 1 }).eraseToAnyPublisher()
             }
-        ).sink {
+        ).sink { _ in
             updates += 1
             if updates == 1 { first.fulfill() }
             if updates > 2 { stale.fulfill() }
@@ -544,9 +543,9 @@ final class ApplicationObservationTests: XCTestCase {
         let token = ApplicationObservation.floatingWindowChanges(
             applications: Just(["com.apple.campo"]).eraseToAnyPublisher(), bundleIdentifier: { $0 },
             observe: { _, notifications in
-                focus.filter { notifications.contains($0) }.map { _ in () }.eraseToAnyPublisher()
+                focus.filter { notifications.contains($0) }.map(Optional.some).eraseToAnyPublisher()
             }
-        ).first().sink { refreshed.fulfill() }
+        ).first().sink { _ in refreshed.fulfill() }
         defer { token.cancel() }
 
         focus.send(.focusedUIElementChanged)
@@ -561,9 +560,9 @@ final class ApplicationObservationTests: XCTestCase {
         let token = ApplicationObservation.floatingWindowChanges(
             applications: Just(["com.apple.campo"]).eraseToAnyPublisher(), bundleIdentifier: { $0 },
             observe: { _, notifications in
-                events.filter { notifications.contains($0) }.map { _ in () }.eraseToAnyPublisher()
+                events.filter { notifications.contains($0) }.map(Optional.some).eraseToAnyPublisher()
             }
-        ).sink {
+        ).sink { _ in
             observations.append(focusedApplication)
             if focusedApplication == "panel" { resolved.fulfill() }
         }
@@ -585,7 +584,7 @@ final class ApplicationObservationTests: XCTestCase {
         let token = ApplicationObservation.updates(
             configurations: configuration.eraseToAnyPublisher(),
             events: { _ in activations.eraseToAnyPublisher() },
-            currentApplication: { _ in "browser" },
+            currentApplication: { _, _ in "browser" },
             observe: { app, _ in
                 subscriptions += 1
                 return tabs.prepend(app).eraseToAnyPublisher()
@@ -598,7 +597,7 @@ final class ApplicationObservationTests: XCTestCase {
         XCTAssertEqual(values, ["browser", "second tab"])
     }
 
-    func testSameApplicationWorkspaceEventRefreshesWindowAndCancelsOldObserver() {
+    func testSameApplicationWorkspaceEventRefreshesWithoutReplacingHealthyObserver() {
         let events = PassthroughSubject<Void, Never>()
         let windowChanges = PassthroughSubject<String, Never>()
         var currentWindow = "first window"
@@ -607,7 +606,8 @@ final class ApplicationObservationTests: XCTestCase {
         let token = ApplicationObservation.updates(
             configurations: Just(true).eraseToAnyPublisher(),
             events: { _ in events.eraseToAnyPublisher() },
-            currentApplication: { _ in "same browser process" },
+            currentApplication: { _, _ in "same browser process" },
+            refreshExisting: { _ in windowChanges.send(currentWindow) },
             observe: { _, _ in
                 windowChanges.prepend(currentWindow)
                     .handleEvents(receiveCancel: { cancellations += 1 })
@@ -619,7 +619,7 @@ final class ApplicationObservationTests: XCTestCase {
         currentWindow = "window on another Space"
         events.send(())
         XCTAssertEqual(values, ["first window", "window on another Space"])
-        XCTAssertEqual(cancellations, 1)
+        XCTAssertEqual(cancellations, 0)
         windowChanges.send("new tab after wake")
         XCTAssertEqual(values.last, "new tab after wake")
     }
@@ -668,7 +668,7 @@ final class ApplicationObservationTests: XCTestCase {
         let token = ApplicationObservation.updates(
             configurations: configuration.eraseToAnyPublisher(),
             events: { _ in activations.eraseToAnyPublisher() },
-            currentApplication: { _ in "browser" },
+            currentApplication: { _, _ in "browser" },
             observe: { app, permitted -> AnyPublisher<String, Never> in
                 guard permitted else { return Just("app-only").eraseToAnyPublisher() }
                 subscriptions += 1
@@ -696,7 +696,7 @@ final class ApplicationObservationTests: XCTestCase {
         let token = ApplicationObservation.updates(
             configurations: Just(true).eraseToAnyPublisher(),
             events: { _ in activations.eraseToAnyPublisher() },
-            currentApplication: { _ in current },
+            currentApplication: { _, _ in current },
             observe: { _, _ in changes.eraseToAnyPublisher() }
         ).sink { values.append($0) }
         defer { token.cancel() }
@@ -714,7 +714,7 @@ final class ApplicationObservationTests: XCTestCase {
         let token = ApplicationObservation.updates(
             configurations: Just(true).eraseToAnyPublisher(),
             events: { _ in events.eraseToAnyPublisher() },
-            currentApplication: { _ in current },
+            currentApplication: { _, _ in current },
             observe: { app, _ in Just(app).eraseToAnyPublisher() }
         ).removeDuplicates().sink { observed.append($0) }
         defer { token.cancel() }
@@ -739,7 +739,7 @@ final class ApplicationObservationTests: XCTestCase {
         cancel: @escaping () -> Void
     ) -> AnyPublisher<(application: String, isInitial: Bool), Never> {
         AnyPublisher.create { [weak owner] observer in
-            let initial = AXObservationInitialRefresh(isEnabled: true) {
+            let initial = AXObservationInitialRefresh() {
                 observer.send((application, true))
             }
             let connection = AXObservationRetry(schedule: scheduler.schedule) { [weak owner] in

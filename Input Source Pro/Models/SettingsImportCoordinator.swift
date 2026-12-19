@@ -24,9 +24,17 @@ final class SettingsImportCoordinator: ObservableObject {
     @Published private(set) var isBusy = false
     private var pendingURLs = PendingURLRequests()
     private var isPresentingQueueWarning = false
-    private let readBackup: (URL) throws -> SettingsBackup
-    private let exportCurrentSettings: () throws -> Data
-    private let applyBackup: (SettingsBackup) throws -> Void
+    struct Revision: Equatable {
+        let rules: Int
+        let preferences: SettingsBackupPreferences
+    }
+
+    private let io: SettingsBackupIO
+    private let revision: () -> Revision
+    private let readBackup: (URL) async throws -> SettingsBackup
+    private let exportCurrentSettings: () async throws -> SettingsExport
+    private let applyBackup: (PreparedSettingsImport) throws -> Void
+    private(set) var operation: Task<Void, Never>?
     private let updateLoginSetting: (Bool) throws -> Bool
     private let confirm: (SettingsBackup) -> Bool
     private let present: (String, String, NSAlert.Style) -> Void
@@ -34,10 +42,20 @@ final class SettingsImportCoordinator: ObservableObject {
     private let now: () -> Date
 
     convenience init(preferencesVM: PreferencesVM, loginItemModel: LoginItemModel) {
+        let io = SettingsBackupIO()
         self.init(
+            io: io,
+            revision: {
+                var preferences = SettingsBackupPreferences(preferencesVM.preferences)
+                preferences.isLaunchAtLogin = LoginItemModel.systemStatus().isRequested
+                return Revision(rules: preferencesVM.runtimeRuleChangeNotifier.version, preferences: preferences)
+            },
             backupDirectory: InputFlowStorage.directoryURL.appendingPathComponent("Backups", isDirectory: true),
-            readBackup: preferencesVM.readSettingsBackup,
-            exportCurrentSettings: preferencesVM.exportSettingsBackupData,
+            readBackup: { try await io.read($0) },
+            exportCurrentSettings: {
+                let snapshot = try preferencesVM.makeSettingsBackup()
+                return try await io.export(snapshot)
+            },
             applyBackup: preferencesVM.importSettingsBackup,
             updateLoginSetting: { enabled in
                 defer {
@@ -51,15 +69,19 @@ final class SettingsImportCoordinator: ObservableObject {
     }
 
     init(
+        io: SettingsBackupIO = SettingsBackupIO(),
+        revision: @escaping () -> Revision = { Revision(rules: 0, preferences: .init()) },
         backupDirectory: URL,
-        readBackup: @escaping (URL) throws -> SettingsBackup,
-        exportCurrentSettings: @escaping () throws -> Data,
-        applyBackup: @escaping (SettingsBackup) throws -> Void,
+        readBackup: @escaping (URL) async throws -> SettingsBackup,
+        exportCurrentSettings: @escaping () async throws -> SettingsExport,
+        applyBackup: @escaping (PreparedSettingsImport) throws -> Void,
         updateLoginSetting: @escaping (Bool) throws -> Bool,
         confirm: @escaping (SettingsBackup) -> Bool,
         present: @escaping (String, String, NSAlert.Style) -> Void,
         now: @escaping () -> Date = Date.init
     ) {
+        self.io = io
+        self.revision = revision
         self.backupDirectory = backupDirectory
         self.readBackup = readBackup
         self.exportCurrentSettings = exportCurrentSettings
@@ -74,10 +96,32 @@ final class SettingsImportCoordinator: ObservableObject {
         // Do not let the overload notice itself become another admission loop.
         guard !isPresentingQueueWarning else { return }
         pendingURLs.append(url)
+        startIfIdle()
+    }
+
+    func requestExport(to url: URL) {
+        startIfIdle(export: url)
+    }
+
+    private func startIfIdle(export: URL? = nil) {
         guard !isBusy else { return }
         isBusy = true
-        defer { isBusy = false }
+        operation = Task { [self] in
+            defer { operation = nil; isBusy = false }
+            if let export {
+                do {
+                    let snapshot = try await exportCurrentSettings()
+                    try await io.write(snapshot, to: export)
+                    present("Settings Exported".i18n(), "Settings Exported Message".i18n(), .informational)
+                } catch {
+                    present("Export Settings Failed".i18n(), error.localizedDescription, .critical)
+                }
+            }
+            await drain()
+        }
+    }
 
+    private func drain() async {
         // Each admitted request gets its own confirmation, with finite work
         // even when every nested dialog receives another external request.
         var processed = 0
@@ -85,7 +129,7 @@ final class SettingsImportCoordinator: ObservableObject {
               let nextURL = pendingURLs.popFirst() {
             processed += 1
             do {
-                switch try performImport(from: nextURL) {
+                switch try await performImport(from: nextURL) {
                 case .cancelled:
                     break
                 case let .imported(_, requiresLoginApproval):
@@ -108,13 +152,19 @@ final class SettingsImportCoordinator: ObservableObject {
         }
     }
 
-    func performImport(from url: URL) throws -> Outcome {
-        let backup = try readBackup(url)
-        try backup.validate()
+    func performImport(from url: URL) async throws -> Outcome {
+        let original = revision()
+        let backup = try await readBackup(url)
+        guard revision() == original else { throw RuleValidationError.pendingChanges }
         guard confirm(backup) else { return .cancelled }
-
-        let recoveryURL = try writeRecoveryBackup()
-        try applyBackup(backup)
+        guard revision() == original else { throw RuleValidationError.pendingChanges }
+        let current = try await exportCurrentSettings()
+        let (prepared, recoveryURL) = try await io.prepare(
+            backup, replacing: current, in: backupDirectory, now: now()
+        )
+        guard revision() == original else { throw RuleValidationError.pendingChanges }
+        try Task.checkCancellation()
+        try applyBackup(prepared)
 
         var requiresLoginApproval = false
         if let enabled = backup.preferences.isLaunchAtLogin {
@@ -127,57 +177,6 @@ final class SettingsImportCoordinator: ObservableObject {
             }
         }
         return .imported(backupURL: recoveryURL, requiresLoginApproval: requiresLoginApproval)
-    }
-
-    private func writeRecoveryBackup() throws -> URL {
-        let data = try exportCurrentSettings()
-        // Refuse a snapshot that could not restore the current state. Byte
-        // equality alone does not prove that its format, rules or size are valid.
-        _ = try SettingsBackup.decode(from: data)
-        try FileManager.default.createDirectory(at: backupDirectory, withIntermediateDirectories: true)
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd-HHmmssSSS"
-        let name = "settings-backup-\(formatter.string(from: now()))-\(UUID().uuidString.lowercased()).json"
-        let url = backupDirectory.appendingPathComponent(name)
-        try Self.writeVerifiedRecoveryBackup(data, to: url)
-        pruneRecoveryBackups(preserving: url)
-        return url
-    }
-
-    static func writeVerifiedRecoveryBackup(
-        _ data: Data,
-        to url: URL,
-        read: (URL) throws -> Data = SettingsBackup.readData
-    ) throws {
-        // This path is a newly allocated UUID, never an existing recovery file.
-        guard !FileManager.default.fileExists(atPath: url.path) else { throw CocoaError(.fileWriteFileExists) }
-        do {
-            try data.write(to: url, options: .atomic)
-            let storedData = try read(url)
-            guard storedData == data else { throw CocoaError(.fileWriteUnknown) }
-            _ = try SettingsBackup.decode(from: storedData)
-        } catch {
-            // Failed readback must not accumulate one unverified file per retry.
-            // Keep every older verified backup and preserve the original error.
-            try? FileManager.default.removeItem(at: url)
-            throw error
-        }
-    }
-
-    private func pruneRecoveryBackups(preserving currentURL: URL) {
-        guard let files = try? FileManager.default.contentsOfDirectory(
-            at: backupDirectory,
-            includingPropertiesForKeys: [.contentModificationDateKey]
-        ) else { return }
-        let older = files.filter {
-            $0 != currentURL && $0.lastPathComponent.hasPrefix("settings-backup-") && $0.pathExtension == "json"
-        }.sorted {
-            let lhs = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            let rhs = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            return lhs > rhs
-        }
-        for file in older.dropFirst(9) { try? FileManager.default.removeItem(at: file) }
     }
 
     private static func confirmReplacement(_ backup: SettingsBackup) -> Bool {

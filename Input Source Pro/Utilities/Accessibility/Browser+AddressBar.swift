@@ -83,87 +83,26 @@ private let chromiumSearchBarDescMap = [
     "주소창 및 검색창": true,
 ]
 
-enum BrowserThatCanWatchBrowserAddressFocus: CaseIterable {
-    static var allBundleIdentifiers = allCases.map { $0.bundleIdentifier }
-
-    static func createBy(bundleIdentifier: String?) -> BrowserThatCanWatchBrowserAddressFocus? {
-        if let bundleIdentifier = bundleIdentifier {
-            for item in allCases {
-                if item.bundleIdentifier == bundleIdentifier {
-                    return item
-                }
-            }
-        }
-
-        return nil
-    }
-
-    case Safari, SafariTechnologyPreview, Chrome, Chromium, Brave, BraveBeta, BraveNightly, Edge, Vivaldi, Arc, Opera, Thorium, Firefox, FirefoxNightly, FirefoxDeveloperEdition, Zen, Dia, Helium
-
-    var bundleIdentifier: String {
-        return browser.rawValue
-    }
-
-    var browser: Browser {
-        switch self {
-        case .Safari:
-            return .Safari
-        case .SafariTechnologyPreview:
-            return .SafariTechnologyPreview
-        case .Chrome:
-            return .Chrome
-        case .Chromium:
-            return .Chromium
-        case .Brave:
-            return .Brave
-        case .BraveBeta:
-            return .BraveBeta
-        case .BraveNightly:
-            return .BraveNightly
-        case .Edge:
-            return .Edge
-        case .Vivaldi:
-            return .Vivaldi
-        case .Arc:
-            return .Arc
-        case .Opera:
-            return .Opera
-        case .Thorium:
-            return .Thorium
-        case .Firefox:
-            return .Firefox
-        case .FirefoxNightly:
-            return .FirefoxNightly
-        case .FirefoxDeveloperEdition:
-            return .FirefoxDeveloperEdition
-        case .Zen:
-            return .Zen
-        case .Dia:
-            return .Dia
-        case .Helium:
-            return .Helium
-        }
-    }
-
+extension Browser {
     func isFocusOnBrowserAddress(focusedElement: UIElement?) -> Bool {
         guard let focusedElement = focusedElement
         else { return false }
 
-        switch self {
-        case .Safari, .SafariTechnologyPreview:
+        switch profile.detector {
+        case .safari:
             return focusedElement.domIdentifier() == "WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD"
 
-        case .Arc:
+        case .arc:
             return focusedElement.domIdentifier() == "commandBarTextField"
 
-        case .Vivaldi:
+        case .vivaldi:
             let classList = focusedElement.domClassList()
             return classList.contains("UrlBar-UrlField") && classList.contains("vivaldi-addressfield")
 
-        case .Opera:
+        case .opera:
             return focusedElement.domClassList().contains("AddressTextfieldView")
 
-        case .Chromium, .Chrome, .Brave, .BraveBeta, .BraveNightly, .Edge, .Thorium, .Dia, .Helium:
+        case .chromium:
             if focusedElement.domClassList().contains("OmniboxViewViews") {
                 if let description = focusedElement.safeString(attribute: .description),
                    chromiumSearchBarDescMap[description] == true
@@ -182,16 +121,8 @@ enum BrowserThatCanWatchBrowserAddressFocus: CaseIterable {
                 return false
             }
 
-        case .Firefox, .FirefoxNightly, .FirefoxDeveloperEdition, .Zen:
+        case .firefox:
             return focusedElement.firefoxDomIdentifier() == "urlbar-input"
         }
-    }
-}
-
-extension PreferencesVM {
-    func isFocusOnBrowserAddress(app: NSRunningApplication?, focusedElement: UIElement?) -> Bool {
-        return BrowserThatCanWatchBrowserAddressFocus
-            .createBy(bundleIdentifier: app?.bundleIdentifier)?
-            .isFocusOnBrowserAddress(focusedElement: focusedElement) ?? false
     }
 }

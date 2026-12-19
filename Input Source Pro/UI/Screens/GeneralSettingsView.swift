@@ -11,9 +11,7 @@ struct GeneralSettingsView: View {
         let selectedID = InputSource.resolvePersistedIdentifier(rawSelection, in: sources)?.persistentIdentifier ?? rawSelection
         let items = PickerItem.includingInputSourceSelection(
             selectedID,
-            in: [PickerItem.empty] + sources.map {
-                PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
-            }
+            in: PickerItem.sourceChoices(sources)
         )
         let keyboardRestoreStrategyBinding = Binding(
             get: { preferencesVM.preferences.isRestorePreviouslyUsedInputSource ?
@@ -96,6 +94,7 @@ struct GeneralSettingsView: View {
                             Spacer()
                         }
                     }
+                    .disabled(settingsImportCoordinator.isBusy)
                     .buttonStyle(SectionButtonStyle())
                     .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
 
@@ -146,21 +145,7 @@ struct GeneralSettingsView: View {
             url.appendPathExtension("json")
         }
 
-        do {
-            let data = try preferencesVM.exportSettingsBackupData()
-            try data.write(to: url, options: .atomic)
-            showSettingsBackupAlert(
-                title: "Settings Exported".i18n(),
-                message: "Settings Exported Message".i18n(),
-                style: .informational
-            )
-        } catch {
-            showSettingsBackupAlert(
-                title: "Export Settings Failed".i18n(),
-                message: error.localizedDescription,
-                style: .critical
-            )
-        }
+        settingsImportCoordinator.requestExport(to: url)
     }
 
     func importSettings() {
@@ -175,14 +160,5 @@ struct GeneralSettingsView: View {
         else { return }
 
         settingsImportCoordinator.requestImport(from: url)
-    }
-
-    func showSettingsBackupAlert(title: String, message: String, style: NSAlert.Style) {
-        let alert = NSAlert()
-        alert.alertStyle = style
-        alert.messageText = title
-        alert.informativeText = message
-        alert.addButton(withTitle: "OK")
-        alert.runModal()
     }
 }

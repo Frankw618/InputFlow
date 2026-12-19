@@ -5,11 +5,6 @@ struct RulesSettingsView: View {
 
     @EnvironmentObject var preferencesVM: PreferencesVM
 
-    var items: [PickerItem] {
-        [PickerItem.empty]
-            + InputSource.sources.map { PickerItem(id: $0.id, title: $0.name, toolTip: $0.id) }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {

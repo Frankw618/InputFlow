@@ -15,6 +15,102 @@ final class SettingsImportCoordinatorTests: XCTestCase {
         try FileManager.default.removeItem(at: directory)
     }
 
+    func testPruningRecognizesOnlyOwnedUnmodifiedFilesAndKeepsNewestTen() throws {
+        let store = RecoveryBackupStore(directory: backupDirectory)
+        let export = try SettingsExport(data: Self.recoveryData())
+        func save(_ index: Int) throws -> URL {
+            try store.save(export, now: Date(timeIntervalSince1970: Double(index)))
+        }
+        let first = try save(0)
+        let manager = FileManager.default
+        let manual = backupDirectory.appendingPathComponent("settings-backup-2000-01-01-000000000-\(UUID().uuidString.lowercased()).json")
+        try manager.copyItem(at: first, to: manual)
+        let folder = backupDirectory.appendingPathComponent("settings-backup-manual.json")
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        let child = folder.appendingPathComponent("keep")
+        try export.data.write(to: child)
+        let symlink = backupDirectory.appendingPathComponent("settings-backup-2001-01-01-000000000-\(UUID().uuidString.lowercased()).json")
+        try manager.createSymbolicLink(at: symlink, withDestinationURL: child)
+        let linked = try save(1)
+        try manager.linkItem(at: linked, to: directory.appendingPathComponent("linked"))
+        let modified = try save(2)
+        try Data("keep".utf8).write(to: modified)
+        var created = [first]
+        for index in 3..<16 { created.append(try save(index)) }
+        for file in created.dropLast(10) { XCTAssertFalse(manager.fileExists(atPath: file.path)) }
+        for file in created.suffix(10) { XCTAssertEqual(try Data(contentsOf: file), export.data) }
+        for file in [manual, linked, symlink, child] { XCTAssertEqual(try Data(contentsOf: file), export.data) }
+        XCTAssertEqual(try Data(contentsOf: modified), Data("keep".utf8))
+        XCTAssertEqual(try manager.destinationOfSymbolicLink(atPath: symlink.path), child.path)
+    }
+
+    func testReadbackFailurePreservesAReplacementEntry() throws {
+        let file = directory.appendingPathComponent("new.json")
+        let export = try SettingsExport(data: Self.recoveryData())
+        XCTAssertThrowsError(try RecoveryBackupStore.writeVerified(export, to: file, read: { url in
+            try FileManager.default.removeItem(at: url)
+            try Data("replacement".utf8).write(to: url)
+            return export.data
+        }))
+        XCTAssertEqual(try Data(contentsOf: file), Data("replacement".utf8))
+    }
+
+    func testSymlinkedRecoveryDirectoryCannotReceiveOrPruneFiles() throws {
+        let manager = FileManager.default
+        let other = directory.appendingPathComponent("other")
+        try manager.createDirectory(at: other, withIntermediateDirectories: true)
+        try manager.createSymbolicLink(at: backupDirectory, withDestinationURL: other)
+        let store = RecoveryBackupStore(directory: backupDirectory)
+        XCTAssertThrowsError(try store.save(SettingsExport(data: Self.recoveryData()), now: Date()))
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: other.path), [])
+    }
+
+    @MainActor
+    func testConcurrentEditInvalidatesImportBeforeCommitOrLoginChange() async {
+        for editRule in [true, false] {
+            var revision = SettingsImportCoordinator.Revision(rules: 0, preferences: .init())
+            let coordinator = SettingsImportCoordinator(
+                revision: { revision },
+                backupDirectory: backupDirectory,
+                readBackup: { _ in self.makeBackup(loginEnabled: true) },
+                exportCurrentSettings: {
+                    await Task.yield()
+                    var changed = SettingsBackupPreferences()
+                    if !editRule { changed.systemWideDefaultKeyboardId = "manual" }
+                    revision = .init(rules: editRule ? 1 : 0, preferences: changed)
+                    return try SettingsExport(data: Self.recoveryData())
+                },
+                applyBackup: { _ in XCTFail("Must not overwrite the edited state") },
+                updateLoginSetting: { _ in XCTFail("Must not update login"); return false },
+                confirm: { _ in true }, present: { _, _, _ in }
+            )
+            await assertImportFails(coordinator) { error in
+                guard case RuleValidationError.pendingChanges = error else { return XCTFail("\(error)") }
+            }
+        }
+    }
+
+    @MainActor
+    func testCompactImportThatWouldOverflowOnExportCannotCommit() async throws {
+        let prefix = #"{"schemaVersion":1,"preferences":{},"appRules":[],"browserRules":[{"typeValue":1,"value":"example.com","sample":""#
+        let suffix = #""}]}"#
+        let length = SettingsBackup.maximumFileSize - 100 - prefix.utf8.count - suffix.utf8.count
+        let incoming = Data((prefix + String(repeating: "x", count: length) + suffix).utf8)
+        let decoded = try SettingsBackup.decode(from: incoming)
+        let coordinator = SettingsImportCoordinator(
+            backupDirectory: backupDirectory,
+            readBackup: { _ in decoded },
+            exportCurrentSettings: { try SettingsExport(data: Self.recoveryData()) },
+            applyBackup: { _ in XCTFail("Must not make the next restoration impossible") },
+            updateLoginSetting: { _ in XCTFail(); return false },
+            confirm: { _ in true }, present: { _, _, _ in }
+        )
+        await assertImportFails(coordinator) { error in
+            guard case SettingsBackupError.fileTooLarge = error else { return XCTFail("\(error)") }
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: backupDirectory.path))
+    }
+
     @MainActor
     func testFailedRecoveryReadbackRemovesOnlyTheNewUnverifiedFile() throws {
         let older = directory.appendingPathComponent("verified.json")
@@ -22,7 +118,7 @@ final class SettingsImportCoordinatorTests: XCTestCase {
         let data = Self.recoveryData()
         try data.write(to: older)
         for _ in 0..<100 {
-            XCTAssertThrowsError(try SettingsImportCoordinator.writeVerifiedRecoveryBackup(data, to: next, read: { _ in
+            XCTAssertThrowsError(try RecoveryBackupStore.writeVerified(SettingsExport(data: data), to: next, read: { _ in
                 throw CocoaError(.fileReadNoPermission)
             })) { error in
                 XCTAssertEqual((error as? CocoaError)?.code, .fileReadNoPermission)
@@ -37,12 +133,12 @@ final class SettingsImportCoordinatorTests: XCTestCase {
     func testRecoveryVerificationNeverOverwritesAnExistingFile() throws {
         let existing = directory.appendingPathComponent("existing.json")
         try Data("keep".utf8).write(to: existing)
-        XCTAssertThrowsError(try SettingsImportCoordinator.writeVerifiedRecoveryBackup(Self.recoveryData(), to: existing))
+        XCTAssertThrowsError(try RecoveryBackupStore.writeVerified(SettingsExport(data: Self.recoveryData()), to: existing))
         XCTAssertEqual(try Data(contentsOf: existing), Data("keep".utf8))
     }
 
     @MainActor
-    func testCancelledConfirmationDoesNotExportOrApplyAnything() throws {
+    func testCancelledConfirmationDoesNotExportOrApplyAnything() async throws {
         var exports = 0
         var applies = 0
         let coordinator = makeCoordinator(
@@ -50,36 +146,37 @@ final class SettingsImportCoordinatorTests: XCTestCase {
             apply: { _ in applies += 1 },
             confirm: { _ in false }
         )
-        XCTAssertEqual(try coordinator.performImport(from: sourceURL), .cancelled)
+        let outcome = try await coordinator.performImport(from: sourceURL)
+        XCTAssertEqual(outcome, .cancelled)
         XCTAssertEqual(exports, 0)
         XCTAssertEqual(applies, 0)
         XCTAssertFalse(FileManager.default.fileExists(atPath: backupDirectory.path))
     }
 
     @MainActor
-    func testBackupFailureStopsBeforeReplacement() throws {
+    func testBackupFailureStopsBeforeReplacement() async throws {
         let blockedDirectory = directory.appendingPathComponent("not-a-directory")
         try Data("occupied".utf8).write(to: blockedDirectory)
         var applies = 0
         let coordinator = makeCoordinator(backupDirectory: blockedDirectory, apply: { _ in applies += 1 })
-        XCTAssertThrowsError(try coordinator.performImport(from: sourceURL))
+        await assertImportFails(coordinator)
         XCTAssertEqual(applies, 0)
         XCTAssertEqual(try Data(contentsOf: blockedDirectory), Data("occupied".utf8))
     }
 
     @MainActor
-    func testExportFailureStopsBeforeReplacement() throws {
+    func testExportFailureStopsBeforeReplacement() async throws {
         var applies = 0
         let coordinator = makeCoordinator(
             export: { throw CocoaError(.fileReadUnknown) },
             apply: { _ in applies += 1 }
         )
-        XCTAssertThrowsError(try coordinator.performImport(from: sourceURL))
+        await assertImportFails(coordinator)
         XCTAssertEqual(applies, 0)
     }
 
     @MainActor
-    func testOversizedRecoveryBackupStopsBeforeReplacementOrLoginChange() throws {
+    func testOversizedRecoveryBackupStopsBeforeReplacementOrLoginChange() async throws {
         var applies = 0
         var loginCalls = 0
         let coordinator = makeCoordinator(
@@ -89,7 +186,7 @@ final class SettingsImportCoordinatorTests: XCTestCase {
             login: { _ in loginCalls += 1; return false }
         )
 
-        XCTAssertThrowsError(try coordinator.performImport(from: sourceURL)) { error in
+        await assertImportFails(coordinator) { error in
             guard case SettingsBackupError.fileTooLarge = error else {
                 return XCTFail("Expected a size rejection, got \(error)")
             }
@@ -100,27 +197,27 @@ final class SettingsImportCoordinatorTests: XCTestCase {
     }
 
     @MainActor
-    func testMalformedRecoveryBackupStopsBeforeReplacement() throws {
+    func testMalformedRecoveryBackupStopsBeforeReplacement() async throws {
         var applies = 0
         let coordinator = makeCoordinator(
             export: { Data("not a settings backup".utf8) },
             apply: { _ in applies += 1 }
         )
 
-        XCTAssertThrowsError(try coordinator.performImport(from: sourceURL))
+        await assertImportFails(coordinator)
         XCTAssertEqual(applies, 0)
         XCTAssertFalse(FileManager.default.fileExists(atPath: backupDirectory.path))
     }
 
     @MainActor
-    func testInvalidRulesInRecoveryBackupStopBeforeReplacement() throws {
+    func testInvalidRulesInRecoveryBackupStopBeforeReplacement() async throws {
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.recoveryData()) as? [String: Any])
         json["browserRules"] = [["typeValue": 1, "value": "https://not-a-domain"]]
         let invalidData = try JSONSerialization.data(withJSONObject: json)
         var applies = 0
         let coordinator = makeCoordinator(export: { invalidData }, apply: { _ in applies += 1 })
 
-        XCTAssertThrowsError(try coordinator.performImport(from: sourceURL)) { error in
+        await assertImportFails(coordinator) { error in
             guard case RuleValidationError.invalidDomain = error else {
                 return XCTFail("Expected rule validation to reject recovery data, got \(error)")
             }
@@ -130,7 +227,7 @@ final class SettingsImportCoordinatorTests: XCTestCase {
     }
 
     @MainActor
-    func testVerifiedRecoveryBytesExistBeforeRulesAreApplied() throws {
+    func testVerifiedRecoveryBytesExistBeforeRulesAreApplied() async throws {
         let original = Self.recoveryData("current-settings")
         var applied = false
         let coordinator = makeCoordinator(export: { original }, apply: { _ in
@@ -141,7 +238,7 @@ final class SettingsImportCoordinatorTests: XCTestCase {
             XCTAssertNoThrow(try SettingsBackup.decode(from: SettingsBackup.readData(from: XCTUnwrap(files.first))))
             applied = true
         })
-        guard case let .imported(backupURL, requiresApproval) = try coordinator.performImport(from: sourceURL) else {
+        guard case let .imported(backupURL, requiresApproval) = try await coordinator.performImport(from: sourceURL) else {
             return XCTFail("Expected an import")
         }
         XCTAssertTrue(applied)
@@ -150,14 +247,14 @@ final class SettingsImportCoordinatorTests: XCTestCase {
     }
 
     @MainActor
-    func testImportsAtSameTimestampKeepDistinctRecoverySnapshots() throws {
+    func testImportsAtSameTimestampKeepDistinctRecoverySnapshots() async throws {
         var current = "before-first-import"
         let coordinator = makeCoordinator(
             export: { Self.recoveryData(current) },
             apply: { _ in current = "after-first-import" }
         )
-        guard case let .imported(first, _) = try coordinator.performImport(from: sourceURL),
-              case let .imported(second, _) = try coordinator.performImport(from: sourceURL)
+        guard case let .imported(first, _) = try await coordinator.performImport(from: sourceURL),
+              case let .imported(second, _) = try await coordinator.performImport(from: sourceURL)
         else { return XCTFail("Expected two imports") }
         XCTAssertNotEqual(first, second)
         XCTAssertEqual(try Data(contentsOf: first), Self.recoveryData("before-first-import"))
@@ -165,14 +262,14 @@ final class SettingsImportCoordinatorTests: XCTestCase {
     }
 
     @MainActor
-    func testApplyFailureRetainsRecoveryBackupAndDoesNotTouchLoginSetting() throws {
+    func testApplyFailureRetainsRecoveryBackupAndDoesNotTouchLoginSetting() async throws {
         var loginCalls = 0
         let coordinator = makeCoordinator(
             loginEnabled: true,
             apply: { _ in throw CocoaError(.persistentStoreSave) },
             login: { _ in loginCalls += 1; return false }
         )
-        XCTAssertThrowsError(try coordinator.performImport(from: sourceURL))
+        await assertImportFails(coordinator)
         XCTAssertEqual(loginCalls, 0)
         let files = try FileManager.default.contentsOfDirectory(at: backupDirectory,
                                                                 includingPropertiesForKeys: nil)
@@ -180,14 +277,14 @@ final class SettingsImportCoordinatorTests: XCTestCase {
     }
 
     @MainActor
-    func testLoginFailureReportsPartialApplicationAndRecoveryLocation() throws {
+    func testLoginFailureReportsPartialApplicationAndRecoveryLocation() async throws {
         var applied = false
         let coordinator = makeCoordinator(
             loginEnabled: true,
             apply: { _ in applied = true },
             login: { _ in throw CocoaError(.featureUnsupported) }
         )
-        XCTAssertThrowsError(try coordinator.performImport(from: sourceURL)) { error in
+        await assertImportFails(coordinator) { error in
             guard case let SettingsImportCoordinator.Failure.loginSettingFailed(backupURL, _) = error else {
                 return XCTFail("Expected an explicit partial-import result")
             }
@@ -197,13 +294,13 @@ final class SettingsImportCoordinatorTests: XCTestCase {
     }
 
     @MainActor
-    func testLoginApprovalIsNotReportedAsAlreadyEnabled() throws {
+    func testLoginApprovalIsNotReportedAsAlreadyEnabled() async throws {
         var requested: Bool?
         let coordinator = makeCoordinator(loginEnabled: true, login: { enabled in
             requested = enabled
             return true
         })
-        guard case let .imported(_, requiresApproval) = try coordinator.performImport(from: sourceURL) else {
+        guard case let .imported(_, requiresApproval) = try await coordinator.performImport(from: sourceURL) else {
             return XCTFail("Expected an import")
         }
         XCTAssertEqual(requested, true)
@@ -211,15 +308,15 @@ final class SettingsImportCoordinatorTests: XCTestCase {
     }
 
     @MainActor
-    func testMissingLoginFieldDoesNotRegisterOrUnregisterAnything() throws {
+    func testMissingLoginFieldDoesNotRegisterOrUnregisterAnything() async throws {
         var loginCalls = 0
         let coordinator = makeCoordinator(login: { _ in loginCalls += 1; return false })
-        _ = try coordinator.performImport(from: sourceURL)
+        _ = try await coordinator.performImport(from: sourceURL)
         XCTAssertEqual(loginCalls, 0)
     }
 
     @MainActor
-    func testRequestsArrivingDuringConfirmationAreConfirmedSeparately() {
+    func testRequestsArrivingDuringConfirmationAreConfirmedSeparately() async {
         var events: [String] = []
         var confirmations = 0
         var coordinator: SettingsImportCoordinator!
@@ -227,7 +324,7 @@ final class SettingsImportCoordinatorTests: XCTestCase {
         coordinator = SettingsImportCoordinator(
             backupDirectory: backupDirectory,
             readBackup: { _ in self.makeBackup() },
-            exportCurrentSettings: { events.append("backup"); return Self.recoveryData() },
+            exportCurrentSettings: { events.append("backup"); return try SettingsExport(data: Self.recoveryData()) },
             applyBackup: { _ in events.append("apply") },
             updateLoginSetting: { _ in XCTFail("No login field"); return false },
             confirm: { _ in
@@ -240,12 +337,13 @@ final class SettingsImportCoordinatorTests: XCTestCase {
             present: { _, _, _ in events.append("result") }
         )
         coordinator.requestImport(from: sourceURL)
+        await coordinator.operation?.value
         XCTAssertEqual(events, ["confirm", "backup", "apply", "result", "confirm", "backup", "apply", "result"])
         XCTAssertFalse(coordinator.isBusy)
     }
 
     @MainActor
-    func testImportFloodDuringConfirmationHasBoundedFIFOAndOneWarning() {
+    func testImportFloodDuringConfirmationHasBoundedFIFOAndOneWarning() async {
         var reads: [URL] = []
         var warnings = 0
         var confirmations = 0
@@ -254,7 +352,7 @@ final class SettingsImportCoordinatorTests: XCTestCase {
         coordinator = SettingsImportCoordinator(
             backupDirectory: backupDirectory,
             readBackup: { url in reads.append(url); return self.makeBackup() },
-            exportCurrentSettings: { XCTFail("Cancelled imports must not export"); return Data() },
+            exportCurrentSettings: { XCTFail("Cancelled imports must not export"); return try SettingsExport(data: Data()) },
             applyBackup: { _ in XCTFail("Cancelled imports must not apply") },
             updateLoginSetting: { _ in XCTFail("No login change"); return false },
             confirm: { _ in
@@ -274,16 +372,18 @@ final class SettingsImportCoordinatorTests: XCTestCase {
             }
         )
         coordinator.requestImport(from: sourceURL)
+        await coordinator.operation?.value
         XCTAssertEqual(reads, [sourceURL] + (0..<16).map { directory.appendingPathComponent("queued-\($0).json") })
         XCTAssertEqual(warnings, 1)
         XCTAssertFalse(coordinator.isBusy)
         coordinator.requestImport(from: sourceURL)
+        await coordinator.operation?.value
         XCTAssertEqual(confirmations, 18)
         XCTAssertEqual(warnings, 1)
     }
 
     @MainActor
-    func testContinuouslyReplenishedImportsStopAtDrainLimit() {
+    func testContinuouslyReplenishedImportsStopAtDrainLimit() async {
         var confirmations = 0
         var warnings = 0
         var coordinator: SettingsImportCoordinator!
@@ -291,7 +391,7 @@ final class SettingsImportCoordinatorTests: XCTestCase {
         coordinator = SettingsImportCoordinator(
             backupDirectory: backupDirectory,
             readBackup: { _ in self.makeBackup() },
-            exportCurrentSettings: { XCTFail("Cancelled"); return Data() },
+            exportCurrentSettings: { XCTFail("Cancelled"); return try SettingsExport(data: Data()) },
             applyBackup: { _ in XCTFail("Cancelled") },
             updateLoginSetting: { _ in false },
             confirm: { _ in
@@ -302,13 +402,14 @@ final class SettingsImportCoordinatorTests: XCTestCase {
             present: { _, _, _ in warnings += 1 }
         )
         coordinator.requestImport(from: sourceURL)
+        await coordinator.operation?.value
         XCTAssertEqual(confirmations, 32)
         XCTAssertEqual(warnings, 1)
         XCTAssertFalse(coordinator.isBusy)
     }
 
     @MainActor
-    func testDuplicatePendingImportsShareOneConfirmation() {
+    func testDuplicatePendingImportsShareOneConfirmation() async {
         var confirmations = 0
         var coordinator: SettingsImportCoordinator!
         defer { coordinator = nil }
@@ -320,7 +421,17 @@ final class SettingsImportCoordinatorTests: XCTestCase {
             return false
         })
         coordinator.requestImport(from: sourceURL)
+        await coordinator.operation?.value
         XCTAssertEqual(confirmations, 2)
+    }
+
+    @MainActor
+    private func assertImportFails(_ coordinator: SettingsImportCoordinator,
+                                   verify: (Error) -> Void = { _ in }) async {
+        do {
+            _ = try await coordinator.performImport(from: sourceURL)
+            XCTFail("Import should have been rejected")
+        } catch { verify(error) }
     }
 
     @MainActor
@@ -335,8 +446,8 @@ final class SettingsImportCoordinatorTests: XCTestCase {
         SettingsImportCoordinator(
             backupDirectory: backupDirectory ?? self.backupDirectory,
             readBackup: { _ in self.makeBackup(loginEnabled: loginEnabled) },
-            exportCurrentSettings: export,
-            applyBackup: apply,
+            exportCurrentSettings: { try SettingsExport(data: export()) },
+            applyBackup: { try apply($0.backup) },
             updateLoginSetting: login,
             confirm: confirm,
             present: { _, _, _ in },

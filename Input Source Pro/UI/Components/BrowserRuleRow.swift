@@ -7,6 +7,7 @@ struct BrowserRuleRow: View {
     var isSelected: Bool = false
     
     @ObservedObject var rule: BrowserRule
+    let sources: [InputSource]
 
     let imgSize: CGFloat = 16
 
@@ -47,7 +48,7 @@ struct BrowserRuleRow: View {
                     .frame(width: imgSize, height: imgSize)
             }
 
-            if let forcedKeyboard = rule.forcedKeyboard {
+            if let forcedKeyboard = InputSource.resolvePersistedIdentifier(rule.inputSourceId ?? "", in: sources) {
                 SwiftUI.Image(nsImage: forcedKeyboard.icon ?? NSImage())
                     .resizable()
                     .scaledToFit()

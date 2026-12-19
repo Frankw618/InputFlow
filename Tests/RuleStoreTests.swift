@@ -6,6 +6,41 @@ import XCTest
 
 @MainActor
 final class RuleStoreTests: XCTestCase {
+    func testMenuSamplesKeepOnlyOriginAndHandleInternalPages() throws {
+        for (raw, expected) in [
+            ("https://john:password@example.com:8443/a?token=secret#fragment", "https://example.com:8443"),
+            ("chrome://settings/?q=private", "chrome://settings"),
+            ("https://[::1]:9000/path", "https://[::1]:9000"),
+            ("isp://newtab", "isp://newtab")
+        ] {
+            let url = try XCTUnwrap(URL(string: raw))
+            XCTAssertEqual(BrowserRuleSample.origin(of: url), expected)
+            XCTAssertEqual(BrowserRuleSample.testURL(expected)?.host, url.host)
+        }
+        XCTAssertEqual(BrowserRuleSample.testURL("example.com:8080/page")?.port, 8080)
+        XCTAssertNil(BrowserRuleSample.testURL(""))
+        for internalPage in ["about:blank", "about:newtab", "view-source:https://example.com"] {
+            XCTAssertEqual(BrowserRuleSample.testURL(internalPage)?.absoluteString, internalPage)
+        }
+    }
+
+    func testMenuCreationRemovesSensitiveDataWithoutOverwritingEditorSample() throws {
+        let context = try makeContext()
+        let raw = try XCTUnwrap(URL(string: "https://u:p@example.com:8443/private?q=test#fragment"))
+        try RuleStore.performChanges(in: context) {
+            try RuleStore.updateBrowserInputSource("EN", for: raw, in: context)
+        }
+        let rule = try XCTUnwrap(context.fetch(BrowserRule.fetchRequest()).first)
+        XCTAssertEqual(rule.sample, "https://example.com:8443")
+        XCTAssertEqual(rule.value, "example.com")
+        try RuleStore.performChanges(in: context) { rule.sample = "personal test sample" }
+        try RuleStore.performChanges(in: context) {
+            try RuleStore.updateBrowserInputSource("ZH", for: raw, in: context)
+        }
+        XCTAssertEqual(rule.sample, "personal test sample")
+        XCTAssertEqual(rule.inputSourceId, "ZH")
+    }
+
     func testNoOpWritesDoNotCreateANewRuleRevision() throws {
         let context = try makeContext()
         var rule: BrowserRule!
@@ -59,7 +94,7 @@ final class RuleStoreTests: XCTestCase {
         let replacement = makeRule(in: source, type: .domain, value: "new.example")
         let backup = SettingsBackup(app: .unknown, preferences: SettingsBackupPreferences(), appRules: [],
                                     browserRules: [SettingsBackupBrowserRule(replacement)])
-        try backup.replaceRules(in: context)
+        try PreparedSettingsImport(backup, over: .init()).replaceRules(in: context)
         context.reset()
         XCTAssertNil(oldRule.managedObjectContext)
         XCTAssertNil(cache.lookup(matching: URL(string: "https://old.example/")!).rule)
@@ -172,7 +207,7 @@ final class RuleStoreTests: XCTestCase {
             app: .unknown, preferences: SettingsBackupPreferences(), appRules: [],
             browserRules: [SettingsBackupBrowserRule(newRule)]
         )
-        try backup.replaceRules(in: context)
+        try PreparedSettingsImport(backup, over: .init()).replaceRules(in: context)
         XCTAssertFalse(context.hasChanges)
         // PreferencesVM.importSettingsBackup sends this only after replacement
         // commits; the selection must not retain the detached old rule then.

@@ -21,7 +21,7 @@ final class CursorServiceSystem {
                 userID: { getuid() },
                 effectiveUserID: { geteuid() },
                 listProcessIDs: CursorServiceSystem.listProcessIDs,
-                readIdentity: CursorServiceSystem.readIdentity,
+                readIdentity: { try CursorServiceSystem.readIdentity(pid: $0) },
                 isUnresponsive: { try responsiveness.isUnresponsive(pid: $0) },
                 sendKill: { pid in
                     guard pid > 0 else {
@@ -209,11 +209,50 @@ final class CursorServiceSystem {
         throw CursorServiceIssue(stage: .enumerateProcesses, reason: .processChanged)
     }
 
-    private static func readIdentity(pid: Int32) throws -> CursorServiceIdentity? {
+    static func readIdentity(
+        pid: Int32,
+        bsd: (Int32) throws -> proc_bsdinfo? = readBSDInfo,
+        path: (Int32) throws -> String? = readPath,
+        image: (Int32) -> CursorServiceImage.Image? = CursorServiceImage.runningImage,
+        targetImages: () -> Set<UUID>? = { CursorServiceImage.executableUUIDs(path: executablePath) }
+    ) throws -> CursorServiceIdentity? {
         guard pid > 0 else {
             throw CursorServiceIssue(stage: .inspectProcess, reason: .invalidResponse, pid: pid)
         }
-        guard let before = try readBSDInfo(pid: pid) else { return nil }
+        guard let before = try bsd(pid) else { return nil }
+        let executable: String
+        do {
+            guard let value = try path(pid) else { return nil }
+            executable = value
+        } catch let issue as CursorServiceIssue where issue.stage == .inspectProcess
+                && issue.reason == .systemError && issue.code == ENOENT && issue.pid == pid {
+            // An uninstalled extension can outlive its executable. Exclude it
+            // only if stable kernel metadata AND distinct image UUIDs agree.
+            let first = image(pid)
+            let targets = targetImages()
+            let second = image(pid)
+            guard let after = try bsd(pid) else { return nil }
+            guard before.pbi_pid == UInt32(pid),
+                  CursorServiceImage.excludesTarget(failure: ENOENT, before: .init(before), after: .init(after),
+                                                    image: first, rechecked: second, targetUUIDs: targets)
+            else { throw issue }
+            return nil
+        }
+        guard let after = try bsd(pid) else { return nil }
+        guard before.pbi_pid == after.pbi_pid, before.pbi_uid == after.pbi_uid,
+              before.pbi_start_tvsec == after.pbi_start_tvsec,
+              before.pbi_start_tvusec == after.pbi_start_tvusec else {
+            throw CursorServiceIssue(stage: .inspectProcess, reason: .processChanged, pid: pid)
+        }
+        return CursorServiceIdentity(
+            pid: pid, uid: after.pbi_uid,
+            startSeconds: after.pbi_start_tvsec,
+            startMicroseconds: after.pbi_start_tvusec,
+            executablePath: executable
+        )
+    }
+
+    private static func readPath(pid: Int32) throws -> String? {
         // PROC_PIDPATHINFO_MAXSIZE is 4 * MAXPATHLEN in libproc's header,
         // but that compound macro is not imported into Swift.
         var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
@@ -230,18 +269,7 @@ final class CursorServiceSystem {
         guard Int(pathBytes) < path.count, path[0] != 0 else {
             throw CursorServiceIssue(stage: .inspectProcess, reason: .invalidResponse, pid: pid)
         }
-        guard let after = try readBSDInfo(pid: pid) else { return nil }
-        guard before.pbi_pid == after.pbi_pid, before.pbi_uid == after.pbi_uid,
-              before.pbi_start_tvsec == after.pbi_start_tvsec,
-              before.pbi_start_tvusec == after.pbi_start_tvusec else {
-            throw CursorServiceIssue(stage: .inspectProcess, reason: .processChanged, pid: pid)
-        }
-        return CursorServiceIdentity(
-            pid: pid, uid: after.pbi_uid,
-            startSeconds: after.pbi_start_tvsec,
-            startMicroseconds: after.pbi_start_tvusec,
-            executablePath: String(cString: path)
-        )
+        return String(cString: path)
     }
 
     private static func readBSDInfo(pid: Int32) throws -> proc_bsdinfo? {

@@ -3,6 +3,7 @@ import SwiftUI
 struct ApplicationDetail: View {
     @Binding var selectedApp: Set<AppRule>
 
+    @EnvironmentObject var permissionsVM: PermissionsVM
     @EnvironmentObject var preferencesVM: PreferencesVM
 
     @State private var forceKeyboard: PickerItem?
@@ -14,10 +15,7 @@ struct ApplicationDetail: View {
     }
 
     var items: [PickerItem] {
-        let available = [mixed ? PickerItem.mixed : nil, PickerItem.empty].compactMap { $0 }
-            + InputSource.sources.map {
-                PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
-            }
+        let available = (mixed ? [PickerItem.mixed] : []) + PickerItem.sourceChoices(InputSource.sources)
         guard let forceKeyboard, !available.contains(where: { $0.id == forceKeyboard.id }) else { return available }
         return available + [forceKeyboard]
     }
@@ -77,7 +75,7 @@ struct ApplicationDetail: View {
                 }
             }
 
-            if selectedApp.contains(where: { preferencesVM.needDisplayEnhancedModePrompt(bundleIdentifier: $0.bundleId) }) {
+            if selectedApp.contains(where: { PreferencesVM.needsEnhancedModePrompt(bundleIdentifier: $0.bundleId, enabled: preferencesVM.preferences.isEnhancedModeEnabled, trusted: permissionsVM.isAccessibilityEnabled) }) {
                 Divider().padding(.vertical, 4)
 
                 EnhancedModeRequiredBadge()

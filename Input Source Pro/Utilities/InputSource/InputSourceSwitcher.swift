@@ -1,30 +1,33 @@
 import Carbon
 import Foundation
 
+enum InputSelectionResult: Equatable {
+    case unchanged, unavailable, revoked, accepted
+    case rejected(OSStatus)
+
+    init(status: OSStatus) {
+        self = status == noErr ? .accepted : .rejected(status)
+    }
+
+    var retryable: Bool {
+        // The documented TIS paramErr means nonselectable. Never guess about
+        // unknown statuses or retry an accepted asynchronous input method.
+        guard case let .rejected(status) = self else { return false }
+        return status == kEAGAINErr || status == kEBUSYErr
+    }
+}
+
 @MainActor
 enum InputSourceSwitcher {
-    struct Descriptor: CustomStringConvertible {
-        let localizedName: String
+    struct Descriptor {
         let inputSourceID: String
         let inputModeID: String?
         let isEnabled: Bool
         let isSelectable: Bool
-
-        var description: String {
-            let mode = inputModeID ?? "nil"
-            return "\(localizedName) | sourceID=\(inputSourceID) | modeID=\(mode) | enabled=\(isEnabled) | selectable=\(isSelectable)"
-        }
-    }
-
-    private static let logger = ISPLogger(category: String(describing: InputSourceSwitcher.self))
-
-    static func discoverInputSources() -> [Descriptor] {
-        inputSourceList().map(descriptor)
     }
 
     private static func descriptor(_ source: TISInputSource) -> Descriptor {
         Descriptor(
-            localizedName: source.name,
             inputSourceID: source.id,
             inputModeID: source.inputModeID,
             isEnabled: source.isEnabled,
@@ -49,36 +52,12 @@ enum InputSourceSwitcher {
         }
     }
 
-    static func logAvailableInputSources() {
-        let sources = discoverInputSources()
-        let description = sources.map(\.description).joined(separator: "\n")
-        logger.debug { "Discovered input sources (\(sources.count)):\n\(description)" }
-    }
-
-    @discardableResult
-    static func switchToInputSource(sourceID: String) -> Bool {
-        guard let target = resolveInputSourceBySourceID(sourceID) else {
-            logger.debug { "No input source found for sourceID=\(sourceID)" }
-            return false
-        }
-        return selectInputSource(target)
-    }
-
-    @discardableResult
-    static func switchToInputMode(modeID: String) -> Bool {
-        guard let target = inputSourceList().first(where: { $0.inputModeID == modeID && $0.isSelectable }) else {
-            logger.debug { "No input source found for modeID=\(modeID)" }
-            return false
-        }
-        return selectInputSource(target)
-    }
-
-    @discardableResult
     static func switchToInputSource(
         _ inputSource: InputSource,
+        expected: InputSource,
         authorizeSelection: (() -> Bool)? = nil,
         onSelectionAttempt: () -> Void = {}
-    ) -> Bool {
+    ) -> InputSelectionResult {
         selectResolvedInputSource(
             resolve: {
                 let target = matchingSource(
@@ -90,41 +69,33 @@ enum InputSourceSwitcher {
                 }
                 return target
             },
-            authorizeSelection: authorizeSelection,
+            authorizeSelection: {
+                // Guarded requests read the source after verifying focus and
+                // check the deadline last. No further AX/TIS query may follow.
+                if let authorizeSelection { return authorizeSelection() }
+                return InputSource.getCurrentInputSource() == expected
+            },
             onSelectionAttempt: onSelectionAttempt,
-            select: selectInputSource
+            select: { source in
+                let status = TISSelectInputSource(source)
+                InputSourceDiagnostics.record("switch.TISSelect source=\(source.id) status=\(status)")
+                return InputSelectionResult(status: status)
+            }
         )
     }
 
     /// Resolve the live native target before checking time-sensitive authority.
-    /// The native adapter and isolated fixtures share this final write boundary.
+    /// The next operation after recording the attempt is the native selection.
     static func selectResolvedInputSource<Source>(
         resolve: () -> Source?,
         authorizeSelection: (() -> Bool)? = nil,
         onSelectionAttempt: () -> Void = {},
-        select: (Source) -> Bool
-    ) -> Bool {
-        guard let target = resolve(), authorizeSelection?() ?? true else { return false }
+        select: (Source) -> InputSelectionResult
+    ) -> InputSelectionResult {
+        guard let target = resolve() else { return .unavailable }
+        guard authorizeSelection?() ?? true else { return .revoked }
         onSelectionAttempt()
         return select(target)
-    }
-
-    private static func selectInputSource(_ source: TISInputSource) -> Bool {
-        InputSourceDiagnostics.record("switch.target source=\(source.id) mode=\(source.inputModeID ?? "nil")")
-        let status = TISSelectInputSource(source)
-        InputSourceDiagnostics.record("switch.TISSelect source=\(source.id) status=\(status)")
-        if status != noErr {
-            logger.debug { "TISSelectInputSource failed with status \(status)" }
-        }
-        return status == noErr
-    }
-
-    private static func resolveInputSourceBySourceID(_ sourceID: String) -> TISInputSource? {
-        let matches = inputSourceList().filter { $0.id == sourceID && $0.isSelectable }
-        if matches.count > 1 {
-            logger.debug { "Multiple input sources found for sourceID=\(sourceID). Prefer inputModeID selection." }
-        }
-        return matches.first(where: { $0.inputModeID == nil }) ?? matches.first
     }
 
     private static func inputSourceList() -> [TISInputSource] {

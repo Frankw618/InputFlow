@@ -22,10 +22,7 @@ struct BrowserRuleEditView: View {
     }
 
     var inputSourceItems: [PickerItem] {
-        let available = [PickerItem.empty]
-            + InputSource.sources.map {
-                PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
-            }
+        let available = PickerItem.sourceChoices(InputSource.sources)
         return available.contains(where: { $0.id == inputSourceItem.id }) ? available : available + [inputSourceItem]
     }
 
@@ -34,15 +31,7 @@ struct BrowserRuleEditView: View {
             + KeyboardRestoreStrategy.allCases.map { PickerItem(id: $0.rawValue, title: $0.name, toolTip: nil) }
     }
 
-    var sampleURL: URL? {
-        guard !sampleValue.isEmpty else { return nil }
-
-        if sampleValue.starts(with: "http://") || sampleValue.starts(with: "https://") {
-            return URL(string: sampleValue)
-        } else {
-            return URL(string: "http://\(sampleValue)")
-        }
-    }
+    var sampleURL: URL? { BrowserRuleSample.testURL(sampleValue) }
 
     var body: some View {
         VStack(spacing: 0) {

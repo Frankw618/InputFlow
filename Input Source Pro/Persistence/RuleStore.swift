@@ -64,7 +64,7 @@ enum RuleStore {
             rule.createdAt = Date()
             rule.type = .domain
             rule.value = host
-            rule.sample = url.absoluteString
+            rule.sample = BrowserRuleSample.origin(of: url)
             rule.inputSourceId = inputSourceID
             rule.disabled = false
         }

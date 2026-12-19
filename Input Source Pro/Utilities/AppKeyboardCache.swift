@@ -63,10 +63,10 @@ final class AppKeyboardCache {
     /// Call only after the current, resolved context's Restore policy is known
     /// to allow history. This can validate a deferred entry in the same policy
     /// generation without rerunning an expensive URL lookup.
-    func retrieveValidated(_ kind: AppKind) -> InputSource? {
+    func validatedSourceID(_ kind: AppKind) -> String? {
         guard let key = kind.getId() else { return nil }
         refreshWebsitePolicy(for: key, strategy: kind.getBrowserInfo()?.rule?.keyboardRestoreStrategy)
-        return InputSource.resolvePersistedIdentifier(sourceID(for: key, validatedForCurrentPolicy: true))
+        return sourceID(for: key, validatedForCurrentPolicy: true)
     }
 
     func sourceID(for key: String, validatedForCurrentPolicy: Bool = false) -> String? {
