@@ -43,3 +43,38 @@ DerivedData/
 
 ## Signing / provisioning
 ExportOptions.plist
+
+# Local automation, environment files and signing material
+/.codex/
+.env
+.env.*
+!.env.example
+*.p12
+*.p8
+*.pem
+*.key
+*.pfx
+*.cer
+*.mobileprovision
+*.provisionprofile
+*.keychain
+*.keychain-db
+
+# Rule databases and local settings exports
+*.sqlite
+*.sqlite-*
+*.db-wal
+*.db-shm
+com.frank.InputFlow.plist
+settings-backup-*.json
+inputflow-settings*.json
+.recovery-*
+
+# Build logs, diagnostics and packaged applications
+*.app/
+*.dmg
+*.pkg
+*.zip
+*.log
+*.xcresult/
+*.dSYM/
