@@ -75,7 +75,8 @@ enum FocusResolver {
     }
 
     @MainActor
-    static func system(checkingPanel: Bool, previous: NSRunningApplication?) -> (Decision<NSRunningApplication>, UIElement?) {
+    static func system(checkingPanel: Bool, previous: NSRunningApplication?,
+                       onEmptyExit: () -> Void = {}) -> (Decision<NSRunningApplication>, UIElement?) {
         let host = NSWorkspace.shared.frontmostApplication
         var window: UIElement?
         func read(_ attribute: Attribute) -> Reading<NSRunningApplication> {
@@ -115,19 +116,64 @@ enum FocusResolver {
                 guard let previous, NSApplication.isFloatingApp(previous.bundleIdentifier),
                       let host, host != previous, !host.isTerminated,
                       !NSApplication.isSpotlightApp(host.bundleIdentifier) else { return false }
-                if previous.isTerminated { return true }
-                let panel = AXUIElementCreateApplication(previous.processIdentifier)
-                var count: CFIndex = -1
-                guard AXUIElementGetAttributeValueCount(panel, kAXWindowsAttribute as CFString, &count) == .success,
-                      count == 0, let hostAX = Application(host),
+                if !previous.isTerminated {
+                    let panel = AXUIElementCreateApplication(previous.processIdentifier)
+                    AXUIElementSetMessagingTimeout(panel, 0.05)
+                    var count: CFIndex = -1
+                    guard AXUIElementGetAttributeValueCount(panel, kAXWindowsAttribute as CFString, &count) == .success,
+                          count == 0 else { return false }
+                }
+                guard let hostAX = Application(host),
                       let focused: UIElement = try? hostAX.attribute(.focusedWindow),
                       (try? focused.pid()) == host.processIdentifier,
                       NSWorkspace.shared.frontmostApplication == host else { return false }
+                onEmptyExit()
                 InputSourceDiagnostics.record("focus.exit emptyPanel pid=\(previous.processIdentifier)")
                 return true
             }
         )
         return (result, window)
+    }
+}
+
+extension FocusResolver {
+    /// This synchronous check binds AX window identities and authorizes the
+    /// final handoff. Routine animation samples use independent worker handles.
+    @MainActor
+    static func panelFocus(_ panel: NSRunningApplication, over host: NSRunningApplication) -> PanelFocus<UIElement>? {
+        guard !panel.isTerminated, !host.isTerminated, panel != host,
+              NSApplication.isFloatingApp(panel.bundleIdentifier),
+              !NSApplication.isSpotlightApp(host.bundleIdentifier),
+              NSWorkspace.shared.frontmostApplication == host else { return nil }
+        let probe = PanelProbe(panel: panel.processIdentifier, host: host.processIdentifier)
+        guard let focus = probe.focus(using: systemElement),
+              NSWorkspace.shared.frontmostApplication == host, !panel.isTerminated, !host.isTerminated
+        else { return nil }
+        return focus
+    }
+}
+
+/// Only this handoff can reuse an empty panel as evidence when both AX
+/// attributes are missing. A direct host confirmation or the original
+/// one-second selection deadline ends that authority.
+struct PanelDeparture<Owner: Equatable> {
+    private var edge: (panel: Owner, host: Owner, expires: TimeInterval)?
+
+    mutating func confirmed(from previous: Owner?, to current: Owner?, wasPanel: Bool,
+                            usingExitEvidence: Bool, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        if let previous, let current, previous != current, wasPanel {
+            edge = (previous, current, now + 1)
+        } else if !usingExitEvidence || current != edge?.host {
+            edge = nil
+        }
+    }
+
+    mutating func witness(for owner: Owner?, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Owner? {
+        guard let edge, owner == edge.host, now < edge.expires else {
+            self.edge = nil
+            return nil
+        }
+        return edge.panel
     }
 }
 

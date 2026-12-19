@@ -125,7 +125,8 @@ final class InputSourceCoordinator {
                     },
                     cache: { app, source in
                         // The previous tab can be stale while AX is reading.
-                        guard app.getBrowserInfo() == nil || !self.applicationVM.awaitingBrowserPage else { return }
+                        guard app.getBrowserInfo() == nil || !self.applicationVM.awaitingBrowserPage,
+                              self.applicationVM.allowsHistory(for: app.getApp()) else { return }
                         Self.cacheObservedSource(
                             context: app, source: source,
                             isTerminated: { $0.getApp().isTerminated },
@@ -136,6 +137,7 @@ final class InputSourceCoordinator {
                     system: .system,
                     gate: self.automaticChanges,
                     didObserveExternalChange: { source, owner in
+                        self.applicationVM.observedExternalSourceChange()
                         self.contexts.externalChange(
                             source, in: owner, reading: self.applicationVM.awaitingBrowserPage,
                             focusRevision: self.applicationVM.browserFocusRevision,

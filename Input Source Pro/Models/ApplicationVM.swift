@@ -53,6 +53,7 @@ final class ApplicationVM: ObservableObject {
     private enum Trigger {
         case workspace, rules, independent(InputSourceVM.Trigger), retry(Int)
         case panel(Panel.Change)
+        case panelExit
     }
 
     private let verifiedPage = PassthroughSubject<Void, Never>()
@@ -69,9 +70,26 @@ final class ApplicationVM: ObservableObject {
     private let repairs = PassthroughSubject<NSRunningApplication, Never>()
     private let retries = PassthroughSubject<Trigger, Never>()
     private let browser = BrowserObservation()
+    private let windowReader = LatestLookup<PanelProbe, PanelVisibility?>(
+        label: "com.frank.InputFlow.panel-visibility", read: { $0.read() }
+    )
+    private lazy var panelExit = PanelExitObserver<NSRunningApplication, UIElement>(
+        focus: FocusResolver.panelFocus,
+        // Recheck all windows of this PID at the synchronous authority
+        // boundary. Another visible window can appear after the worker read.
+        liveWindows: { panel in
+            panel.isTerminated ? nil : PanelWindowSnapshot.read(pid: panel.processIdentifier)
+        },
+        source: { InputSource.getCurrentInputSource()?.persistentIdentifier },
+        scan: { [windowReader] panel, host, receive in
+            windowReader.submit(PanelProbe(panel: panel.processIdentifier, host: host.processIdentifier), receive: receive)
+        },
+        cancelScan: { [windowReader] in windowReader.cancel() },
+        offer: { [weak self] in self?.retries.send(.panelExit) }
+    )
     private var session = FocusSession<NSRunningApplication, UIElement>()
     private var recheck: AnyCancellable?
-    private var departingPanel: NSRunningApplication?
+    private var departure = PanelDeparture<NSRunningApplication>()
     private var health = PanelHealth<NSRunningApplication>()
     private var confirmedPanel: NSRunningApplication?
     private var refreshPage = false
@@ -84,6 +102,17 @@ final class ApplicationVM: ObservableObject {
         AppsDiff<NSRunningApplication>.publisher().assign(to: &$appsDiff)
         watchSession()
         watchContextChanges(triggers)
+    }
+
+    func observedExternalSourceChange() {
+        panelExit.sourceChanged()
+    }
+
+    func allowsHistory(for app: NSRunningApplication) -> Bool {
+        panelExit.allowsHistory(for: app) {
+            guard suspensions.isEmpty, preferencesVM.permissionsVM.isAccessibilityEnabled else { return .pending }
+            return FocusResolver.system(checkingPanel: true, previous: departure.witness(for: session.owner) ?? session.owner).0
+        }
     }
 
     private func watchSession() {
@@ -128,7 +157,10 @@ final class ApplicationVM: ObservableObject {
 
         let configurations = preferencesVM.permissionsVM.$isAccessibilityEnabled
             .combineLatest(lifecycle)
-            .handleEvents(receiveOutput: { [weak self] _ in self?.invalidation.send(()) })
+            .handleEvents(receiveOutput: { [weak self] _ in
+                self?.panelExit.invalidate()
+                self?.invalidation.send(())
+            })
             .receive(on: DispatchQueue.main)
             .map { [weak self] trusted, revision in
                 Configuration(active: self?.suspensions.isEmpty == true, usesAX: trusted, generation: revision)
@@ -178,6 +210,7 @@ final class ApplicationVM: ObservableObject {
     private func events(_ config: Configuration, triggers: AnyPublisher<InputSourceVM.Trigger, Never>)
         -> AnyPublisher<Trigger, Never> {
         recheck = nil
+        panelExit.cancel()
         health = .init()
         guard config.active else { return Empty().eraseToAnyPublisher() }
         let workspace = NSWorkspace.shared.notificationCenter
@@ -196,7 +229,10 @@ final class ApplicationVM: ObservableObject {
                                          addressBar: self.appKind?.getBrowserInfo()?.isFocusedOnAddressBar == true ||
                                             self.awaitingBrowserPage)
             }
-            .handleEvents(receiveOutput: { [weak self] _ in self?.invalidation.send(()) })
+            .handleEvents(receiveOutput: { [weak self] _ in
+                self?.panelExit.invalidate()
+                self?.invalidation.send(())
+            })
             .receive(on: DispatchQueue.main)
             .map { _ in Trigger.rules }
         let rules = preferencesVM.runtimeRuleChanges.map { Trigger.rules }
@@ -206,7 +242,9 @@ final class ApplicationVM: ObservableObject {
             diff.all.filter { NSApplication.isFloatingApp($0.bundleIdentifier) }
         }.removeDuplicates()
         let changes = ApplicationObservation.floatingWindowChanges(
-            applications: panels.map(Array.init).eraseToAnyPublisher(),
+            applications: panels.handleEvents(receiveOutput: { [weak self] in
+                self?.panelExit.keepRunning($0)
+            }).map(Array.init).eraseToAnyPublisher(),
             bundleIdentifier: { $0.bundleIdentifier },
             repairs: repairs.eraseToAnyPublisher(),
             settled: { [weak self] app, notification in
@@ -214,6 +252,7 @@ final class ApplicationVM: ObservableObject {
                 return self.confirmedPanel == app ||
                     (notification == .uiElementDestroyed && self.session.owner != app)
             },
+            resized: { [weak self] app in self?.panelExit.resized(app) },
             observe: { app, notifications in
                 app.watchAX(notifications, [.application, .window])
                     .map { $0.notification }.eraseToAnyPublisher()
@@ -231,20 +270,28 @@ final class ApplicationVM: ObservableObject {
         if event == nil { forcePublication = false }
         guard config.active, suspensions.isEmpty else {
             session = .init()
-            departingPanel = nil
+            panelExit.cancel()
+            departure = .init()
             return nil
         }
         let previous = session.owner
         let wasPanel = NSApplication.isFloatingApp(previous?.bundleIdentifier)
         var checkingPanel = wasPanel
+        var acceptingExit = false
+        if previous?.isTerminated == true { panelExit.cancel() }
         switch event {
+        case .panelExit:
+            checkingPanel = true
+            acceptingExit = true
         case .rules:
             // Always revoke the old revision before publishing its replacement,
             // independent of Combine's subscription order.
+            panelExit.invalidate()
             invalidation.send(())
             forcePublication = true
             refreshPage = true
         case .workspace, nil:
+            panelExit.invalidate()
             refreshPage = true
         case .panel(let change):
             checkingPanel = true
@@ -264,14 +311,21 @@ final class ApplicationVM: ObservableObject {
                   !NSApplication.isSpotlightApp(host.bundleIdentifier), !host.isTerminated else { return nil }
             return host
         }
-        let (decision, window) = usesAX
-            ? FocusResolver.system(checkingPanel: checkingPanel, previous: previous)
+        if usesAX { panelExit.keepHost(NSWorkspace.shared.frontmostApplication) }
+        else { panelExit.cancel() }
+        let exitWitness = panelExit.returningHost == nil ? previous : departure.witness(for: previous) ?? previous
+        var emptyExit = false
+        let (raw, window) = usesAX
+            ? FocusResolver.system(checkingPanel: checkingPanel, previous: exitWitness, onEmptyExit: { emptyExit = true })
             : (.confirmed(ordinaryFrontmost()), nil)
+        let decision = panelExit.resolve(raw, accepting: acceptingExit)
         let owner: NSRunningApplication?
+        var earlyReturn = false
         switch decision {
         case .permissionLost:
+            panelExit.cancel()
             preferencesVM.permissionsVM.refresh()
-            departingPanel = nil
+            departure = .init()
             owner = ordinaryFrontmost()
         case .pending:
             let step: Int
@@ -303,7 +357,12 @@ final class ApplicationVM: ObservableObject {
             // Revalidate an empty-panel exit at the write boundary even when
             // macOS has not repopulated its system-wide AX attributes yet.
             // A host with ordinary windows can itself support floating panels.
-            departingPanel = usesAX && wasPanel && previous != owner ? previous : nil
+            if case let .confirmed(observed) = raw, observed != owner {
+                earlyReturn = true
+                if acceptingExit { InputSourceDiagnostics.record("focus.exit verifiedFade") }
+            }
+            departure.confirmed(from: previous, to: owner, wasPanel: usesAX && wasPanel,
+                                usingExitEvidence: earlyReturn || emptyExit)
             if case .independent = event,
                let panel = health.independent(previous: previous, current: owner,
                                               isPanel: { NSApplication.isFloatingApp($0.bundleIdentifier) }),
@@ -312,9 +371,18 @@ final class ApplicationVM: ObservableObject {
                 repairs.send(panel)
             }
         }
-        if session.accept(owner, window: window) {
+        if session.accept(owner, window: earlyReturn ? nil : window) {
             confirmedPanel = wasPanel ? previous : owner
             if previous == owner { forcePublication = true }
+            if !earlyReturn {
+                panelExit.cancel()
+                // A frontmost Bob or Eudic window is an ordinary app. Only
+                // a panel over the actual preceding host can use this path.
+                if usesAX, let owner, let previous, previous != owner,
+                   NSApplication.isFloatingApp(owner.bundleIdentifier), previous == ordinaryFrontmost() {
+                    panelExit.enter(owner, over: previous)
+                }
+            }
         }
         guard let owner, !owner.isTerminated else { return nil }
         return target(owner, usesAX: usesAX)
@@ -333,14 +401,17 @@ final class ApplicationVM: ObservableObject {
                                            isFrontmost: app == NSWorkspace.shared.frontmostApplication)
         }
         if context.getBrowserInfo() != nil && waitingForBrowserSelection { return .pendingFocus }
-        return ownerAuthorization(app)
+        return ownerAuthorization(app, selecting: true)
     }
 
-    private func ownerAuthorization(_ app: NSRunningApplication) -> SelectionAuthorization {
+    private func ownerAuthorization(_ app: NSRunningApplication, selecting: Bool = false) -> SelectionAuthorization {
         guard suspensions.isEmpty, session.owner == app, !app.isTerminated else { return .revoked }
-        let (decision, window) = FocusResolver.system(checkingPanel: true, previous: departingPanel ?? session.owner)
-        if case .permissionLost = decision { preferencesVM.permissionsVM.refresh() }
-        return session.authorization(for: app, decision: decision, window: window)
+        if panelExit.returningHost == app && NSWorkspace.shared.frontmostApplication != app { return .revoked }
+        let (raw, window) = FocusResolver.system(checkingPanel: true, previous: departure.witness(for: session.owner) ?? session.owner)
+        if case .permissionLost = raw { preferencesVM.permissionsVM.refresh() }
+        let decision = panelExit.resolve(raw, authorizing: selecting)
+        return session.authorization(for: app, decision: decision,
+                                     window: panelExit.returningHost == app ? nil : window)
     }
 
     private func target(_ app: NSRunningApplication, usesAX: Bool) -> Target {

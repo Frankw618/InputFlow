@@ -37,6 +37,7 @@ final class FloatingApplicationObserver<Application: Hashable> {
     private let send: (Change) -> Void
     private let settled: (Application, AXNotification) -> Bool
     private let schedule: AXObservationRetry.Schedule
+    private let resized: (Application) -> Void
     private var connections: [Application: Connection] = [:]
     private var seeded = false
 
@@ -44,12 +45,14 @@ final class FloatingApplicationObserver<Application: Hashable> {
         observe: @escaping Observe,
         settled: @escaping (Application, AXNotification) -> Bool,
         schedule: @escaping AXObservationRetry.Schedule = AXObservationRetry.scheduleOnMain,
+        resized: @escaping (Application) -> Void = { _ in },
         send: @escaping (Change) -> Void
     ) {
         self.observe = observe
         self.settled = settled
         self.schedule = schedule
         self.send = send
+        self.resized = resized
     }
 
     func update(_ applications: [Application]) {
@@ -73,7 +76,7 @@ final class FloatingApplicationObserver<Application: Hashable> {
         let connection = Connection()
         connections[app] = connection
         let source = observe(app, [.windowCreated, .uiElementDestroyed, .focusedWindowChanged,
-                                   .mainWindowChanged, .focusedUIElementChanged])
+                                   .mainWindowChanged, .focusedUIElementChanged, .windowResized])
         let real = PassthroughSubject<AXNotification, Never>()
         let changes = ApplicationObservation.coalescedChanges(real.eraseToAnyPublisher())
             .sink { [weak self, weak connection] notification in
@@ -84,7 +87,11 @@ final class FloatingApplicationObserver<Application: Hashable> {
             }
         let upstream = source.sink { [weak self, weak connection] notification in
             guard let self, let connection, self.connections[app] === connection else { return }
-            if let notification { real.send(notification) } else { self.send(.registration(app)) }
+            // Resize is a hint, never an activation. Keeping it out of the
+            // focus throttle also prevents a resize burst hiding a real edge.
+            if notification == .windowResized { self.resized(app) }
+            else if let notification { real.send(notification) }
+            else { self.send(.registration(app)) }
         }
         connection.token = AnyCancellable {
             upstream.cancel()
@@ -121,11 +128,12 @@ extension ApplicationObservation {
         bundleIdentifier: @escaping (Application) -> String?,
         repairs: AnyPublisher<Application, Never> = Empty().eraseToAnyPublisher(),
         settled: @escaping (Application, AXNotification) -> Bool = { _, _ in false },
+        resized: @escaping (Application) -> Void = { _ in },
         observe: @escaping FloatingApplicationObserver<Application>.Observe
     ) -> AnyPublisher<FloatingApplicationObserver<Application>.Change, Never> {
         AnyPublisher.create { observer in
             let sessions = FloatingApplicationObserver(
-                observe: observe, settled: settled, send: { observer.send($0) }
+                observe: observe, settled: settled, resized: resized, send: { observer.send($0) }
             )
             let membership = applications.sink { apps in
                 sessions.update(apps.filter { NSApplication.isFloatingApp(bundleIdentifier($0)) })

@@ -77,6 +77,9 @@
 		39A25C9641897DF208A71FD1 /* BrowserObservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 931CB4A3938C41011410C7F6 /* BrowserObservation.swift */; };
 		5DAB0EDD525D458D906C5B53 /* FloatingApplicationObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 912F6688AD6F12E4DD95E754 /* FloatingApplicationObserver.swift */; };
 		C6668E9365ED4F3A896B5BF6 /* FocusResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3FB7B3A1FA7256975DA4372A /* FocusResolver.swift */; };
+		9EF6829795C7314CCFF236AC /* LatestLookup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 442D0F8C1361222BDD27A7D2 /* LatestLookup.swift */; };
+		3DB18B164D44ADBA472AE98A /* PanelWindowSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50DCA7D90C51FD55AE39695C /* PanelWindowSnapshot.swift */; };
+		554038E3D4A1D06C66A6BD34 /* PanelExitObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 945213B1EEC71F064C8E2C10 /* PanelExitObserver.swift */; };
 		4AC2614F28707CD30032AAFE /* ApplicationVM.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AC2614E28707CD30032AAFE /* ApplicationVM.swift */; };
 		4AC50D6B283A72810034E894 /* NSColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AC50D6A283A72810034E894 /* NSColor.swift */; };
 		4AC50D6D283A74050034E894 /* Border.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AC50D6C283A74050034E894 /* Border.swift */; };
@@ -129,6 +132,7 @@
 		BF1100C2C63A42AB984B10A5 /* RuleStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C6CF4011834D8BBE70BDCD /* RuleStore.swift */; };
 		64E6586F2E1647019ACE6EE1 /* LoginItemToggle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AFE1379FA3041C885E0BCB8 /* LoginItemToggle.swift */; };
 		A0D069F02FE51EC4053B4910 /* FocusRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E788CAE2FCD085813E7E693A /* FocusRecoveryTests.swift */; };
+		5EB2F19DFE0A3113FD436B58 /* PanelExitTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D0576BF1996DE171B647F8E /* PanelExitTests.swift */; };
 		83B175F98ADD4436B6C59B2C /* AXObservationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03E996F45C86449B8C8431CD /* AXObservationTests.swift */; };
 		5346574E7FAF44F68FD19F16 /* AppKeyboardCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C164D6D983A04B06A4358641 /* AppKeyboardCacheTests.swift */; };
 		57139C745BA341688DF3F8E3 /* AppsDiffTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DF139A6C6FE49F89062AD08 /* AppsDiffTests.swift */; };
@@ -231,6 +235,9 @@
 		931CB4A3938C41011410C7F6 /* BrowserObservation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "BrowserObservation.swift"; sourceTree = "<group>"; };
 		912F6688AD6F12E4DD95E754 /* FloatingApplicationObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FloatingApplicationObserver.swift"; sourceTree = "<group>"; };
 		3FB7B3A1FA7256975DA4372A /* FocusResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FocusResolver.swift"; sourceTree = "<group>"; };
+		442D0F8C1361222BDD27A7D2 /* LatestLookup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LatestLookup.swift"; sourceTree = "<group>"; };
+		50DCA7D90C51FD55AE39695C /* PanelWindowSnapshot.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PanelWindowSnapshot.swift"; sourceTree = "<group>"; };
+		945213B1EEC71F064C8E2C10 /* PanelExitObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PanelExitObserver.swift"; sourceTree = "<group>"; };
 		4AC2614E28707CD30032AAFE /* ApplicationVM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationVM.swift; sourceTree = "<group>"; };
 		4AC50D6A283A72810034E894 /* NSColor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NSColor.swift; sourceTree = "<group>"; };
 		4AC50D6C283A74050034E894 /* Border.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Border.swift; sourceTree = "<group>"; };
@@ -282,6 +289,7 @@
 		B2C6CF4011834D8BBE70BDCD /* RuleStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuleStore.swift; sourceTree = "<group>"; };
 		5AFE1379FA3041C885E0BCB8 /* LoginItemToggle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginItemToggle.swift; sourceTree = "<group>"; };
 		E788CAE2FCD085813E7E693A /* FocusRecoveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "FocusRecoveryTests.swift"; sourceTree = "<group>"; };
+		2D0576BF1996DE171B647F8E /* PanelExitTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PanelExitTests.swift"; sourceTree = "<group>"; };
 		03E996F45C86449B8C8431CD /* AXObservationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AXObservationTests.swift; sourceTree = "<group>"; };
 		C164D6D983A04B06A4358641 /* AppKeyboardCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppKeyboardCacheTests.swift; sourceTree = "<group>"; };
 		4DF139A6C6FE49F89062AD08 /* AppsDiffTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppsDiffTests.swift; sourceTree = "<group>"; };
@@ -440,6 +448,9 @@
 				931CB4A3938C41011410C7F6 /* BrowserObservation.swift */,
 				912F6688AD6F12E4DD95E754 /* FloatingApplicationObserver.swift */,
 				3FB7B3A1FA7256975DA4372A /* FocusResolver.swift */,
+				442D0F8C1361222BDD27A7D2 /* LatestLookup.swift */,
+				50DCA7D90C51FD55AE39695C /* PanelWindowSnapshot.swift */,
+				945213B1EEC71F064C8E2C10 /* PanelExitObserver.swift */,
 				4AC2614E28707CD30032AAFE /* ApplicationVM.swift */,
 				37ECB5548B5A5AC2D57B4919 /* CursorLagFixService.swift */,
 				4A20AD6228926DFA00620D14 /* NavigationVM.swift */,
@@ -596,6 +607,7 @@
 				C164D6D983A04B06A4358641 /* AppKeyboardCacheTests.swift */,
 				4DF139A6C6FE49F89062AD08 /* AppsDiffTests.swift */,
 				E788CAE2FCD085813E7E693A /* FocusRecoveryTests.swift */,
+				2D0576BF1996DE171B647F8E /* PanelExitTests.swift */,
 				03E996F45C86449B8C8431CD /* AXObservationTests.swift */,
 				FA1000000000000000000008 /* CursorLagFixTests.swift */,
 				2F104EC4B1F44ACFB1E9A099 /* CursorServiceRecoveryModelTests.swift */,
@@ -801,6 +813,9 @@
 				39A25C9641897DF208A71FD1 /* BrowserObservation.swift in Sources */,
 				5DAB0EDD525D458D906C5B53 /* FloatingApplicationObserver.swift in Sources */,
 				C6668E9365ED4F3A896B5BF6 /* FocusResolver.swift in Sources */,
+				9EF6829795C7314CCFF236AC /* LatestLookup.swift in Sources */,
+				3DB18B164D44ADBA472AE98A /* PanelWindowSnapshot.swift in Sources */,
+				554038E3D4A1D06C66A6BD34 /* PanelExitObserver.swift in Sources */,
 				4AC2614F28707CD30032AAFE /* ApplicationVM.swift in Sources */,
 				4A2A179A280BA7FA00E13249 /* PreferencesVM.swift in Sources */,
 				4A2A1796280BA7FA00E13249 /* AppMenu.swift in Sources */,
@@ -848,6 +863,7 @@
 				5346574E7FAF44F68FD19F16 /* AppKeyboardCacheTests.swift in Sources */,
 				57139C745BA341688DF3F8E3 /* AppsDiffTests.swift in Sources */,
 				A0D069F02FE51EC4053B4910 /* FocusRecoveryTests.swift in Sources */,
+				5EB2F19DFE0A3113FD436B58 /* PanelExitTests.swift in Sources */,
 				83B175F98ADD4436B6C59B2C /* AXObservationTests.swift in Sources */,
 				FA2000000000000000000008 /* CursorLagFixTests.swift in Sources */,
 				A2FCFDEDD8F141F783AEED67 /* CursorServiceRecoveryModelTests.swift in Sources */,
@@ -1023,7 +1039,7 @@
 				CODE_SIGN_ENTITLEMENTS = "Input Source Pro/Resources/Signing.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Input Source Pro/Preview Content\"";
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -1062,7 +1078,7 @@
 				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 21;
+				CURRENT_PROJECT_VERSION = 22;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Input Source Pro/Preview Content\"";
 				ENABLE_HARDENED_RUNTIME = YES;

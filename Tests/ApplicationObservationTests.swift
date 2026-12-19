@@ -525,8 +525,10 @@ final class ApplicationObservationTests: XCTestCase {
         var observed: [String] = []
         let token = ApplicationObservation.floatingWindowChanges(
             applications: applications.eraseToAnyPublisher(), bundleIdentifier: { $0 },
-            observe: { app, _ in
+            observe: { app, notifications in
                 observed.append(app)
+                XCTAssertTrue(notifications.contains(.windowResized), "Missing early exit hint for \(app)")
+                XCTAssertTrue(notifications.contains(.uiElementDestroyed))
                 return Empty().eraseToAnyPublisher()
             }
         ).sink { _ in }
