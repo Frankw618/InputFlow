@@ -12,8 +12,14 @@ final class LoginItemModel: ObservableObject {
 
     enum Failure: LocalizedError {
         case statusNotConfirmed
+        case installedCopyRequired
 
-        var errorDescription: String? { "Login Item Status Not Confirmed".i18n() }
+        var errorDescription: String? {
+            switch self {
+            case .statusNotConfirmed: return "Login Item Status Not Confirmed".i18n()
+            case .installedCopyRequired: return "Login Item Installed Copy Required".i18n()
+            }
+        }
     }
 
     @Published private(set) var status: Status
@@ -27,6 +33,28 @@ final class LoginItemModel: ObservableObject {
     private let changeRegistration: (Bool) throws -> Void
     private var subscriptions = Set<AnyCancellable>()
 
+    static func allowsSystemAccess(bundleURL: URL, bundleIdentifier: String?, isTestHost: Bool) -> Bool {
+        let installedPath = "/Applications/InputFlow.app"
+        return !isTestHost && bundleIdentifier == "com.frank.InputFlow" && bundleURL.isFileURL
+            && bundleURL.path == installedPath && bundleURL.resolvingSymlinksInPath().path == installedPath
+    }
+
+    private static var canManageLoginItem: Bool {
+        allowsSystemAccess(bundleURL: Bundle.main.bundleURL, bundleIdentifier: Bundle.main.bundleIdentifier,
+                           isTestHost: AppDelegate.isRunningTests)
+    }
+
+    static var unavailableError: Failure {
+        canManageLoginItem ? .statusNotConfirmed : .installedCopyRequired
+    }
+
+    // Even a status query from another copy can redirect the shared login
+    // item to that copy. Check the caller before obtaining the service.
+    private static var installedService: SMAppService? {
+        guard canManageLoginItem else { return nil }
+        return SMAppService.mainApp
+    }
+
     init(
         readStatus: (() -> Status)? = nil,
         changeRegistration: ((Bool) throws -> Void)? = nil,
@@ -35,10 +63,11 @@ final class LoginItemModel: ObservableObject {
         let reader = readStatus ?? Self.systemStatus
         self.readStatus = reader
         self.changeRegistration = changeRegistration ?? { enabled in
+            guard let service = Self.installedService else { throw Self.unavailableError }
             if enabled {
-                try SMAppService.mainApp.register()
+                try service.register()
             } else {
-                try SMAppService.mainApp.unregister()
+                try service.unregister()
             }
         }
         status = reader()
@@ -55,7 +84,8 @@ final class LoginItemModel: ObservableObject {
     }
 
     static func systemStatus() -> Status {
-        switch SMAppService.mainApp.status {
+        guard let service = installedService else { return .unavailable }
+        switch service.status {
         case .enabled: return .enabled
         case .notRegistered: return .notRegistered
         case .requiresApproval: return .requiresApproval
@@ -80,7 +110,7 @@ final class LoginItemModel: ObservableObject {
 
         do {
             status = readStatus()
-            guard status != .unavailable else { throw Failure.statusNotConfirmed }
+            guard status != .unavailable else { throw Self.unavailableError }
             if enabled != status.isRequested {
                 try changeRegistration(enabled)
             }
@@ -101,6 +131,7 @@ final class LoginItemModel: ObservableObject {
     }
 
     func openSystemSettings() {
+        guard Self.canManageLoginItem else { return }
         SMAppService.openSystemSettingsLoginItems()
     }
 }

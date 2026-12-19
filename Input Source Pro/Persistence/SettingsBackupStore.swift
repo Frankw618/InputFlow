@@ -73,7 +73,7 @@ extension PreferencesVM {
 
         // A recovery file cannot promise to preserve registration when
         // Service Management cannot identify the installed app.
-        guard loginStatus != .unavailable else { throw LoginItemModel.Failure.statusNotConfirmed }
+        guard loginStatus != .unavailable else { throw LoginItemModel.unavailableError }
         let exportedPreferences = SettingsBackupPreferences(preferences, launchAtLogin: loginStatus.isRequested)
 
         return SettingsBackup(

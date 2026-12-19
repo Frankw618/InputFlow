@@ -297,6 +297,23 @@ final class SettingsImportCoordinatorTests: XCTestCase {
     }
 
     @MainActor
+    func testUnavailableLoginItemStopsImportBeforeConfirmationOrReplacement() async {
+        let coordinator = SettingsImportCoordinator(
+            revision: { .init(rules: 0, preferences: .init(), loginStatus: .unavailable) },
+            backupDirectory: backupDirectory,
+            readBackup: { _ in self.makeBackup(loginEnabled: true) },
+            exportCurrentSettings: { throw SettingsBackupError.invalidFile },
+            applyBackup: { _ in XCTFail("Must preserve the original rules") },
+            updateLoginSetting: { _ in XCTFail("Must not change registration"); return false },
+            confirm: { _ in XCTFail("Cannot offer a replacement without a recovery snapshot"); return false },
+            present: { _, _, _ in }
+        )
+        await assertImportFails(coordinator) { error in
+            guard case LoginItemModel.Failure.installedCopyRequired = error else { return XCTFail("\(error)") }
+        }
+    }
+
+    @MainActor
     func testLossOfLoginStatusDuringPreparationRevokesThePendingImport() async {
         var status = LoginItemModel.Status.notRegistered
         let coordinator = SettingsImportCoordinator(

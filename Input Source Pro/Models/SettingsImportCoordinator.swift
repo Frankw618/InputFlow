@@ -159,6 +159,7 @@ final class SettingsImportCoordinator: ObservableObject {
         }
 
         try Task.checkCancellation()
+        guard original.loginStatus != .unavailable else { throw LoginItemModel.unavailableError }
         let backup = try await readBackup(url)
         try requireCurrentSettings()
         guard confirm(backup) else { return .cancelled }

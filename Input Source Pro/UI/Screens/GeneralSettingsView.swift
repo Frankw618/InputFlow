@@ -5,6 +5,7 @@ struct GeneralSettingsView: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var permissionsVM: PermissionsVM
     @EnvironmentObject var settingsImportCoordinator: SettingsImportCoordinator
+    @EnvironmentObject var loginItemModel: LoginItemModel
 
     var body: some View {
         let sources = InputSource.sources
@@ -103,7 +104,6 @@ struct GeneralSettingsView: View {
                             Spacer()
                         }
                     }
-                    .disabled(settingsImportCoordinator.isBusy)
                     .buttonStyle(SectionButtonStyle())
                     .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
 
@@ -114,8 +114,8 @@ struct GeneralSettingsView: View {
                         }
                     }
                     .buttonStyle(SectionButtonStyle())
-                    .disabled(settingsImportCoordinator.isBusy)
                 }
+                .disabled(settingsImportCoordinator.isBusy || loginItemModel.status == .unavailable)
 
                 VStack(spacing: 4) {
                     Text("InputFlow \(preferencesVM.versionStr)")

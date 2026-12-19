@@ -5,6 +5,38 @@ import XCTest
 final class LoginItemModelTests: XCTestCase {
     private enum TestError: Error { case registrationFailed }
 
+    func testOnlyTheInstalledAppCanUseServiceManagement() {
+        func allowed(_ path: String, id: String? = "com.frank.InputFlow", testing: Bool = false) -> Bool {
+            LoginItemModel.allowsSystemAccess(
+                bundleURL: URL(fileURLWithPath: path, isDirectory: true),
+                bundleIdentifier: id, isTestHost: testing
+            )
+        }
+        let installed = "/Applications/InputFlow.app"
+        XCTAssertTrue(allowed(installed))
+        XCTAssertFalse(allowed(installed, testing: true))
+        XCTAssertFalse(allowed(installed, id: nil))
+        XCTAssertFalse(allowed(installed, id: "com.example.InputFlow"))
+        for copy in ["/tmp/Debug/InputFlow.app", "/tmp/Release/InputFlow.app",
+                     "/Applications/.rollback/InputFlow.app", "/Volumes/Test/Applications/InputFlow.app"] {
+            XCTAssertFalse(allowed(copy), copy)
+        }
+    }
+
+    func testHostedCopyCannotReadOrChangeTheInstalledLoginItem() {
+        XCTAssertTrue(AppDelegate.isRunningTests)
+        let model = LoginItemModel(changeRegistration: { _ in
+            XCTFail("The hosted copy must stop before a registration change")
+        }, observeLifecycle: false)
+        XCTAssertEqual(model.status, .unavailable)
+        model.refresh()
+        XCTAssertEqual(model.status, .unavailable)
+        XCTAssertEqual(LoginItemModel.systemStatus(), .unavailable)
+        XCTAssertThrowsError(try model.setEnabled(true))
+        XCTAssertThrowsError(try model.setEnabled(false))
+        XCTAssertEqual(model.status, .unavailable)
+    }
+
     func testStartupAndRefreshNeverChangeSystemRegistration() {
         var actual = LoginItemModel.Status.notRegistered
         var changes = 0

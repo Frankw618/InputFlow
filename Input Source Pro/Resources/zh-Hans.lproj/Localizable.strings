@@ -122,6 +122,7 @@
 "Disabled" = "已禁用";
 "Cursor Fix Change Rejected" = "系统设置在此次修改前发生了变化，请刷新状态后重试。";
 "Login Item Status Not Confirmed" = "无法确认登录启动设置，请检查系统设置中的登录项。";
+"Login Item Installed Copy Required" = "请打开 /Applications/InputFlow.app 来管理登录启动、导入或导出设置。";
 "Login Item Approval Required" = "等待在系统设置中批准。";
 "Open Login Items Settings" = "打开登录项设置";
 "Import Settings Partial Login Failure" = "规则和偏好已导入，但登录启动设置未能应用。恢复备份：%@\n\n%@";

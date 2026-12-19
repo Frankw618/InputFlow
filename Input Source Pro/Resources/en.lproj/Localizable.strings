@@ -122,6 +122,7 @@
 "Disabled" = "Disabled";
 "Cursor Fix Change Rejected" = "The system setting changed before this operation could be applied. Refresh the status and try again.";
 "Login Item Status Not Confirmed" = "The requested login setting could not be confirmed. Check Login Items in System Settings.";
+"Login Item Installed Copy Required" = "Open /Applications/InputFlow.app to manage Launch at Login or to import or export settings.";
 "Login Item Approval Required" = "Waiting for approval in System Settings.";
 "Open Login Items Settings" = "Open Login Items Settings";
 "Import Settings Partial Login Failure" = "Rules and preferences were imported, but the login setting could not be applied. Recovery backup: %@\n\n%@";
