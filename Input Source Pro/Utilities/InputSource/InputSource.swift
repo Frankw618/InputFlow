@@ -133,29 +133,31 @@ extension InputSource {
         _ persistedIdentifier: String,
         in sources: [InputSource]
     ) -> InputSource? {
+        guard let index = resolvedSourceIndex(
+            persistedIdentifier,
+            in: sources.map { (sourceID: $0.id, inputModeID: $0.normalizedInputModeID) }
+        ) else { return nil }
+        return sources[index]
+    }
+
+    static func resolvedSourceIndex(
+        _ persistedIdentifier: String,
+        in identifiers: [(sourceID: String, inputModeID: String?)]
+    ) -> Int? {
         let (sourceID, inputModeID) = splitPersistedIdentifier(persistedIdentifier)
 
         if let inputModeID {
-            if let exactMatch = sources.first(where: { $0.persistentIdentifier == persistedIdentifier }) {
-                return exactMatch
-            }
-
-            if let modeMatch = sources.first(where: { $0.id == sourceID && $0.inputModeID == inputModeID }) {
-                return modeMatch
-            }
-
-            return sources.first(where: { $0.inputModeID == inputModeID })
+            // A complete saved identity must not silently move to a different
+            // provider if its original input method is unavailable.
+            return identifiers.firstIndex { $0.sourceID == sourceID && $0.inputModeID == inputModeID }
         }
 
-        if let legacySourceIDMatch = sources.first(where: { $0.id == sourceID }) {
+        if let legacySourceIDMatch = identifiers.firstIndex(where: { $0.sourceID == sourceID }) {
             return legacySourceIDMatch
         }
 
-        if let legacyModeIDMatch = sources.first(where: { $0.inputModeID == persistedIdentifier }) {
-            return legacyModeIDMatch
-        }
-
-        return nil
+        // Old backups contained only a source ID or only a mode ID.
+        return identifiers.firstIndex { $0.inputModeID == persistedIdentifier }
     }
 }
 

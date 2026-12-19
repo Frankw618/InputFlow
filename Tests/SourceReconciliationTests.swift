@@ -12,6 +12,20 @@ final class SourceReconciliationTests: XCTestCase {
     private typealias Action = SourceReconciliationCore.Action<AppKind, String>
     private typealias Snapshot = SourceReconciliationCore.Snapshot<AppKind, String, Reason>
 
+    func testLostApplicationContextDoesNotOverwritePreviousApplicationsHistory() {
+        let harness = AutomaticHarness(rules: [:])
+        harness.gate.submit("A")
+        XCTAssertEqual(harness.history["A"], "EN")
+
+        harness.actions.send(.contextObserved(nil))
+        harness.actual = "ZH"
+        harness.observeNotification()
+
+        XCTAssertNil(harness.state.appKind)
+        XCTAssertEqual(harness.state.inputSource, "ZH")
+        XCTAssertEqual(harness.history["A"], "EN")
+    }
+
     func testAutomaticBurstAppliesFirstAndLatestWithOnePendingTimer() {
         let clock = GateClock()
         var applied: [Int] = []
@@ -557,8 +571,6 @@ final class SourceReconciliationTests: XCTestCase {
         .browser(
             app: NSRunningApplication.current,
             info: (
-                focusedElement: nil,
-                isFocusOnInputContainer: true,
                 url: URL(string: "https://example.com/\(path)"),
                 rule: nil,
                 isFocusedOnAddressBar: false,

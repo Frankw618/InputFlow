@@ -27,7 +27,7 @@ class ISPLogger {
 /// File work stays off the UI thread; keep the current and previous 5 MiB segments.
 enum InputSourceDiagnostics {
     static let isEnabled: Bool = {
-        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return false }
+        if AppDelegate.isRunningTests { return false }
         if let value = ProcessInfo.processInfo.environment["ISP_INPUT_SOURCE_DIAGNOSTICS"] {
             return value == "1"
         }

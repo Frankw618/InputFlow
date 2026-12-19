@@ -125,3 +125,7 @@
 "Import Settings Includes Login Setting" = "このバックアップにはログイン時の起動設定も含まれ、ルールの読み込み後に適用されます。";
 
 "Cursor Fix Setting May Have Changed" = "エラーが発生しても、システム設定が変更された可能性があります。状態を更新してからMacを再起動してください。";
+
+"The settings backup must be a regular file." = "設定バックアップには通常のファイルを指定してください。";
+
+"The settings backup exceeds the 10 MiB limit." = "設定バックアップが 10 MiB の上限を超えています。";

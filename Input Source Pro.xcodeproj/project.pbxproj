@@ -12,7 +12,6 @@
 		4A093075285EE55A00232089 /* RulesApplicationPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A093074285EE55A00232089 /* RulesApplicationPicker.swift */; };
 		4A093077285EE58000232089 /* RulesApplicationDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A093076285EE58000232089 /* RulesApplicationDetail.swift */; };
 		4A093079285EE63D00232089 /* RunningApplicationsPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A093078285EE63D00232089 /* RunningApplicationsPicker.swift */; };
-		4A0930812866BC4A00232089 /* AXSwift.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A0930802866BC4A00232089 /* AXSwift.swift */; };
 		4A0930892867E91100232089 /* AppsDiff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A0930882867E91100232089 /* AppsDiff.swift */; };
 		4A0930952868780600232089 /* ApplicationVM+AXNotification.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A0930942868780600232089 /* ApplicationVM+AXNotification.swift */; };
 		4A1F25222830C3E400001BAB /* Bundle+Version.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A1F25212830C3E400001BAB /* Bundle+Version.swift */; };
@@ -146,7 +145,6 @@
 		4A093074285EE55A00232089 /* RulesApplicationPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RulesApplicationPicker.swift; sourceTree = "<group>"; };
 		4A093076285EE58000232089 /* RulesApplicationDetail.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RulesApplicationDetail.swift; sourceTree = "<group>"; };
 		4A093078285EE63D00232089 /* RunningApplicationsPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunningApplicationsPicker.swift; sourceTree = "<group>"; };
-		4A0930802866BC4A00232089 /* AXSwift.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AXSwift.swift; sourceTree = "<group>"; };
 		4A0930882867E91100232089 /* AppsDiff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppsDiff.swift; sourceTree = "<group>"; };
 		4A0930942868780600232089 /* ApplicationVM+AXNotification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ApplicationVM+AXNotification.swift"; sourceTree = "<group>"; };
 		4A1F25212830C3E400001BAB /* Bundle+Version.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Bundle+Version.swift"; sourceTree = "<group>"; };
@@ -480,7 +478,6 @@
 		D598C7E328B74B32004747D1 /* Accessibility */ = {
 			isa = PBXGroup;
 			children = (
-				4A0930802866BC4A00232089 /* AXSwift.swift */,
 				D56A7CFB28A4D5C0002F356A /* AXSwift+Browser.swift */,
 				D51625FD2A2077AE00BB8735 /* QueryWebAreaService.swift */,
 				D51625FF2A2077FC00BB8735 /* Element.swift */,
@@ -705,7 +702,6 @@
 				4AC261472870338F0032AAFE /* NSTableView+RemoveBG.swift in Sources */,
 				4A093077285EE58000232089 /* RulesApplicationDetail.swift in Sources */,
 				D5F1A1B33A4B5C6D7E8F9012 /* RuleSettingIcon.swift in Sources */,
-				4A0930812866BC4A00232089 /* AXSwift.swift in Sources */,
 				4A2A177F280BA7FA00E13249 /* StatusItemController.swift in Sources */,
 				4A1F25222830C3E400001BAB /* Bundle+Version.swift in Sources */,
 				4AC5738528411B33000BF10B /* AppKeyboardCache.swift in Sources */,
@@ -967,7 +963,7 @@
 				CODE_SIGN_ENTITLEMENTS = "Input Source Pro/Resources/Signing.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Input Source Pro/Preview Content\"";
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -986,7 +982,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 1.0.4;
+				MARKETING_VERSION = 1.0.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.frank.InputFlow;
 				PRODUCT_MODULE_NAME = Input_Source_Pro;
 				PRODUCT_NAME = InputFlow;
@@ -1003,7 +999,7 @@
 				CODE_SIGN_ENTITLEMENTS = "Input Source Pro/Resources/Signing.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Input Source Pro/Preview Content\"";
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -1022,7 +1018,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MACOSX_DEPLOYMENT_TARGET = 13.0;
-				MARKETING_VERSION = 1.0.4;
+				MARKETING_VERSION = 1.0.5;
 				PRODUCT_BUNDLE_IDENTIFIER = com.frank.InputFlow;
 				PRODUCT_MODULE_NAME = Input_Source_Pro;
 				PRODUCT_NAME = InputFlow;

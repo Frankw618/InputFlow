@@ -55,6 +55,7 @@ struct BrowserPermissionRequestView: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding()
         .frame(width: 400)
+        .onAppear(perform: onAuthorizeSuccess)
         .onChange(of: permissionsVM.isAccessibilityEnabled) { _ in
             onAuthorizeSuccess()
         }

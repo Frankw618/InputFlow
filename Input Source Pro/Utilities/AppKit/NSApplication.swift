@@ -20,6 +20,9 @@ private let floatingAppIdentifier: [(
     ("com.ripperhe.Bob", 30, false, nil),
     ("org.yuanli.utools", 30, false, nil),
     ("com.1password.1password", 1000, true, nil),
+    // Eudic's menu-bar quick search is hosted by its main process, while
+    // the separately installed LightPeek still has its own identity.
+    ("com.eusoft.eudic", 1000, false, nil),
     ("com.eusoft.eudic.LightPeek", 1000, true, nil),
     ("com.contextsformac.Contexts", 1000, true, { $0.windowLayer != 20 }),
 ]

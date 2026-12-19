@@ -15,10 +15,14 @@ struct BrowserRulesSettingsView: View {
     @EnvironmentObject var permissionsVM: PermissionsVM
 
     var inputSourceItems: [PickerItem] {
-        [PickerItem.empty]
+        let available = [PickerItem.empty]
             + InputSource.sources.map {
                 PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
             }
+        return PickerItem.includingInputSourceSelection(
+            preferencesVM.browserAddressDefaultKeyboard?.persistentIdentifier ?? preferencesVM.preferences.browserAddressDefaultKeyboardId,
+            in: available
+        )
     }
 
     var body: some View {
@@ -36,14 +40,14 @@ struct BrowserRulesSettingsView: View {
                 HStack {
                     Text("Default Keyboard for Address Bar".i18n())
 
-                    PopUpButtonPicker<PickerItem?>(
+                    PopUpButtonPicker<PickerItem>(
                         items: inputSourceItems,
                         width: 150,
                         isItemSelected: {
-                            $0?.id == (preferencesVM.browserAddressDefaultKeyboard?.persistentIdentifier ?? PickerItem.empty.id)
+                            $0.id == (preferencesVM.browserAddressDefaultKeyboard?.persistentIdentifier ?? preferencesVM.preferences.browserAddressDefaultKeyboardId)
                         },
-                        getTitle: { $0?.title ?? "" },
-                        getToolTip: { $0?.toolTip },
+                        getTitle: { $0.title },
+                        getToolTip: { $0.toolTip },
                         onSelect: handleBrowserAddressDefaultKeyboardSelect
                     )
                     .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
@@ -186,9 +190,7 @@ struct BrowserRulesSettingsView: View {
         }
     }
 
-    func handleBrowserAddressDefaultKeyboardSelect(_ index: Int) {
-        let browserAddressDefaultKeyboard = inputSourceItems[index]
-
+    func handleBrowserAddressDefaultKeyboardSelect(_ browserAddressDefaultKeyboard: PickerItem) {
         preferencesVM.update {
             $0.browserAddressDefaultKeyboardId = browserAddressDefaultKeyboard.id
         }

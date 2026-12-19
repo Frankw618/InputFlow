@@ -33,12 +33,12 @@ struct ApplicationDetail: View {
                 Text("Default Keyboard".i18n())
                     .fontWeight(.medium)
 
-                PopUpButtonPicker<PickerItem?>(
+                PopUpButtonPicker<PickerItem>(
                     items: items,
-                    isItemEnabled: { $0?.id != "mixed" },
-                    isItemSelected: { $0 == forceKeyboard },
-                    getTitle: { $0?.title ?? "" },
-                    getToolTip: { $0?.toolTip },
+                    isItemEnabled: { $0.id != "mixed" },
+                    isItemSelected: { $0.id == forceKeyboard?.id },
+                    getTitle: { $0.title },
+                    getToolTip: { $0.toolTip },
                     onSelect: handleSelect
                 )
             }
@@ -144,9 +144,8 @@ struct ApplicationDetail: View {
         }
     }
 
-    func handleSelect(_ index: Int) {
-        guard items.indices.contains(index) else { return }
-        preferencesVM.setForceKeyboard(selectedApp, items[index].id)
+    func handleSelect(_ item: PickerItem) {
+        preferencesVM.setForceKeyboard(selectedApp, item.id)
         refreshSelection()
     }
 

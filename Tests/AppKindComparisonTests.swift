@@ -8,8 +8,6 @@ final class AppKindComparisonTests: XCTestCase {
 
     func testFocusedAddressBarCreatesBrowserInfoWithoutURL() {
         let browserInfo = AppKind.makeBrowserInfo(
-            focusedElement: nil,
-            isFocusOnInputContainer: true,
             url: nil,
             rule: nil,
             isFocusedOnAddressBar: true
@@ -21,8 +19,6 @@ final class AppKindComparisonTests: XCTestCase {
 
     func testMissingURLOutsideAddressBarPreservesBrowserContext() {
         let browserInfo = AppKind.makeBrowserInfo(
-            focusedElement: nil,
-            isFocusOnInputContainer: true,
             url: nil,
             rule: nil,
             isFocusedOnAddressBar: false
@@ -37,8 +33,6 @@ final class AppKindComparisonTests: XCTestCase {
     func testFocusedAddressBarPreservesObservedPageURL() {
         let url = URL(string: "https://example.com/page")!
         let browserInfo = AppKind.makeBrowserInfo(
-            focusedElement: nil,
-            isFocusOnInputContainer: true,
             url: url,
             rule: nil,
             isFocusedOnAddressBar: true
@@ -90,10 +84,7 @@ final class AppKindComparisonTests: XCTestCase {
     }
 
     func testNormalAndBrowserWithUnknownURLAreDifferentContexts() {
-        let normal = AppKind.normal(
-            app: app,
-            info: (focusedElement: nil, isFocusOnInputContainer: true)
-        )
+        let normal = AppKind.normal(app: app)
         let unknownBrowser = browser(url: nil, addressBarFocused: true)
 
         XCTAssertFalse(unknownBrowser.isSameAppOrWebsite(with: normal, detectAddressBar: true))
@@ -115,7 +106,6 @@ final class AppKindComparisonTests: XCTestCase {
 
     func testUnfinishedRuleLookupDoesNotUseWebsiteOrApplicationCache() {
         let kind = AppKind.browser(app: app, info: AppKind.makeBrowserInfo(
-            focusedElement: nil, isFocusOnInputContainer: true,
             url: URL(string: "https://example.com"), rule: nil,
             isFocusedOnAddressBar: false, isRuleLookupComplete: false
         ))
@@ -130,8 +120,6 @@ final class AppKindComparisonTests: XCTestCase {
         return .browser(
             app: app,
             info: (
-                focusedElement: nil,
-                isFocusOnInputContainer: true,
                 url: url,
                 rule: nil,
                 isFocusedOnAddressBar: addressBarFocused,

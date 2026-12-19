@@ -6,10 +6,14 @@ struct GeneralSettingsView: View {
     @EnvironmentObject var settingsImportCoordinator: SettingsImportCoordinator
 
     var items: [PickerItem] {
-        [PickerItem.empty]
+        let available = [PickerItem.empty]
             + InputSource.sources.map {
                 PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
             }
+        return PickerItem.includingInputSourceSelection(
+            preferencesVM.systemWideDefaultKeyboard?.persistentIdentifier ?? preferencesVM.preferences.systemWideDefaultKeyboardId,
+            in: available
+        )
     }
 
     var body: some View {
@@ -31,13 +35,13 @@ struct GeneralSettingsView: View {
                     HStack {
                         Text("For All Apps and Websites".i18n())
 
-                        PopUpButtonPicker<PickerItem?>(
+                        PopUpButtonPicker<PickerItem>(
                             items: items,
                             isItemSelected: {
-                                $0?.id == (preferencesVM.systemWideDefaultKeyboard?.persistentIdentifier ?? PickerItem.empty.id)
+                                $0.id == (preferencesVM.systemWideDefaultKeyboard?.persistentIdentifier ?? preferencesVM.preferences.systemWideDefaultKeyboardId)
                             },
-                            getTitle: { $0?.title ?? "" },
-                            getToolTip: { $0?.toolTip },
+                            getTitle: { $0.title },
+                            getToolTip: { $0.toolTip },
                             onSelect: handleSystemWideDefaultKeyboardSelect
                         )
                     }
@@ -124,9 +128,7 @@ struct GeneralSettingsView: View {
         .background(NSColor.background1.color)
     }
 
-    func handleSystemWideDefaultKeyboardSelect(_ index: Int) {
-        let defaultKeyboard = items[index]
-
+    func handleSystemWideDefaultKeyboardSelect(_ defaultKeyboard: PickerItem) {
         preferencesVM.update {
             $0.systemWideDefaultKeyboardId = defaultKeyboard.id
         }

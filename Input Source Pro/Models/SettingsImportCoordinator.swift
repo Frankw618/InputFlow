@@ -121,6 +121,9 @@ final class SettingsImportCoordinator: ObservableObject {
 
     private func writeRecoveryBackup() throws -> URL {
         let data = try exportCurrentSettings()
+        // Refuse a snapshot that could not restore the current state. Byte
+        // equality alone does not prove that its format, rules or size are valid.
+        _ = try SettingsBackup.decode(from: data)
         try FileManager.default.createDirectory(at: backupDirectory, withIntermediateDirectories: true)
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -129,7 +132,9 @@ final class SettingsImportCoordinator: ObservableObject {
         let url = backupDirectory.appendingPathComponent(name)
         try data.write(to: url, options: .atomic)
         // Read the bytes back before any destructive import can begin.
-        guard try Data(contentsOf: url) == data else { throw CocoaError(.fileWriteUnknown) }
+        let storedData = try SettingsBackup.readData(from: url)
+        guard storedData == data else { throw CocoaError(.fileWriteUnknown) }
+        _ = try SettingsBackup.decode(from: storedData)
         pruneRecoveryBackups(preserving: url)
         return url
     }

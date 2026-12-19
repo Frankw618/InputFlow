@@ -125,3 +125,7 @@
 "Import Settings Includes Login Setting" = "This backup also includes a login launch setting. It will be applied after the rules are imported.";
 
 "Cursor Fix Setting May Have Changed" = "The system setting may have changed despite the error. Refresh its status, then restart your Mac.";
+
+"The settings backup must be a regular file." = "The settings backup must be a regular file.";
+
+"The settings backup exceeds the 10 MiB limit." = "The settings backup exceeds the 10 MiB limit.";

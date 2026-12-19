@@ -114,6 +114,81 @@ final class AppKeyboardCacheTests: XCTestCase {
         XCTAssertEqual(cache.sourceID(for: "browser_example.com"), "ZH")
     }
 
+    func testDisablingThenReenablingRestoreDoesNotResurrectAppHistoryAfterPruningBudgetExpires() {
+        let cache = AppKeyboardCache()
+        cache.save(key: "ordinary", context: .init(bundleID: "ordinary", websiteURL: nil), inputSourceID: "ZH")
+        cache.save(key: "app-override", context: .init(bundleID: "app-override", websiteURL: nil), inputSourceID: "JA")
+        cache.save(key: "browser_override", context: .init(bundleID: "browser", websiteURL: URL(string: "https://override.example")), inputSourceID: "FR")
+        let policies = CurrentValueSubject<Bool, Never>(true)
+        var invalidations = 0
+        let token = InputSourceCoordinator.restorePolicyChanges(policies.eraseToAnyPublisher())
+            .sink { restore in
+                invalidations += 1
+                var clockReads = 0
+                cache.prune(
+                    // Expire before the first budgeted lookup, independent of
+                    // dictionary order. App policy cleanup must already be done.
+                    now: {
+                        clockReads += 1
+                        return clockReads == 1 ? 0 : 0.06
+                    },
+                    keepingApplications: { key, _ in
+                        PreferencesVM.shouldRestoreKeyboard(
+                            global: restore, appRestores: key == "app-override", appUsesDefault: false,
+                            websiteStrategy: nil
+                        )
+                    },
+                    keepingWebsites: { _, _ in
+                        return PreferencesVM.shouldRestoreKeyboard(
+                            global: restore, appRestores: false, appUsesDefault: false,
+                            websiteStrategy: .RestorePreviouslyUsedOne
+                        )
+                    }
+                )
+            }
+        defer { token.cancel() }
+
+        policies.send(false)
+        XCTAssertNil(cache.sourceID(for: "ordinary"))
+        policies.send(true)
+
+        XCTAssertEqual(invalidations, 2)
+        XCTAssertNil(cache.sourceID(for: "ordinary"))
+        XCTAssertEqual(cache.sourceID(for: "app-override"), "JA")
+        XCTAssertEqual(cache.sourceID(for: "browser_override"), "FR")
+    }
+
+    func testApplicationPruningCompletesBeforeBoundedWebsiteWork() {
+        let cache = AppKeyboardCache()
+        for app in ["ordinary", "app-override"] {
+            cache.save(key: app, context: .init(bundleID: app, websiteURL: nil), inputSourceID: "ZH")
+        }
+        for site in ["one", "two", "three"] {
+            cache.save(key: site, context: .init(bundleID: "browser", websiteURL: URL(string: "https://\(site).example")), inputSourceID: "ZH")
+        }
+        var time: TimeInterval = 0
+        var checkedApplications = Set<String>()
+        var websiteChecks = 0
+        cache.prune(
+            now: { time },
+            keepingApplications: { key, _ in
+                checkedApplications.insert(key)
+                return key == "app-override"
+            },
+            keepingWebsites: { _, _ in
+                websiteChecks += 1
+                time += 0.06
+                return true
+            }
+        )
+
+        XCTAssertEqual(checkedApplications, ["ordinary", "app-override"])
+        XCTAssertEqual(websiteChecks, 1)
+        XCTAssertNil(cache.sourceID(for: "ordinary"))
+        XCTAssertEqual(cache.sourceID(for: "app-override"), "ZH")
+        for site in ["one", "two", "three"] { XCTAssertEqual(cache.sourceID(for: site), "ZH") }
+    }
+
     func testWebsiteAndApplicationOverridesTakePrecedenceOverGlobalPolicy() {
         XCTAssertFalse(PreferencesVM.shouldRestoreKeyboard(global: true, appRestores: true,
                                                           appUsesDefault: false, websiteStrategy: .UseDefaultKeyboardInstead))

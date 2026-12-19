@@ -6,15 +6,19 @@ struct EnhancedModeRequiredBadge: View {
 
     @State private var isShowAccessibilityRequest = false
 
+    private var isRequirementSatisfied: Bool {
+        preferencesVM.preferences.isEnhancedModeEnabled && permissionsVM.isAccessibilityEnabled
+    }
+
     var body: some View {
         Button(action: enableEnhancedMode) {
-            Text("Enhanced Mode Required".i18n())
+            Text((permissionsVM.isAccessibilityEnabled ? "Enhanced Mode Required" : "Permission Required").i18n())
         }
         .buttonStyle(EnhanceModeRequiredButtonStyle())
-        .disabled(preferencesVM.preferences.isEnhancedModeEnabled)
-        .accessibilityHidden(preferencesVM.preferences.isEnhancedModeEnabled)
-        .opacity(preferencesVM.preferences.isEnhancedModeEnabled ? 0 : 1)
-        .animation(.easeInOut, value: preferencesVM.preferences.isEnhancedModeEnabled)
+        .disabled(isRequirementSatisfied)
+        .accessibilityHidden(isRequirementSatisfied)
+        .opacity(isRequirementSatisfied ? 0 : 1)
+        .animation(.easeInOut, value: isRequirementSatisfied)
         .sheet(isPresented: $isShowAccessibilityRequest) {
             AccessibilityPermissionRequestView(isPresented: $isShowAccessibilityRequest)
         }

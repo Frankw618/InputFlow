@@ -1,3 +1,4 @@
+import AppKit
 import CoreData
 import XCTest
 @testable import Input_Source_Pro
@@ -200,6 +201,43 @@ final class RuleStoreTests: XCTestCase {
         XCTAssertNotEqual(unavailable, .empty)
         XCTAssertEqual(PickerItem.inputSourceSelection(rawID: "english", available: [english]), english)
         XCTAssertEqual(PickerItem.inputSourceSelection(rawID: "", available: [english]), .empty)
+    }
+
+    func testDefaultPickerKeepsMissingSelectionAndUsesRestoredSourceWithoutDuplicates() {
+        let english = PickerItem(id: "english", title: "English", toolTip: nil)
+        let missingID = "missing-ime::mode"
+        let unavailable = PickerItem.includingInputSourceSelection(missingID, in: [.empty, english])
+        XCTAssertEqual(unavailable.map(\.id), ["", "english", missingID])
+        XCTAssertEqual(unavailable.last?.toolTip, missingID)
+
+        let restored = PickerItem(id: missingID, title: "Restored Input Method", toolTip: missingID)
+        XCTAssertEqual(PickerItem.includingInputSourceSelection(missingID, in: [.empty, english, restored]),
+                       [.empty, english, restored])
+        XCTAssertEqual(PickerItem.includingInputSourceSelection("", in: [.empty, english]), [.empty, english])
+    }
+
+    func testNativePickerDeliversDisplayedValueAndRejectsDisabledOrMissingSelection() {
+        let english = PickerItem(id: "english", title: "English", toolTip: nil)
+        var received: [PickerItem] = []
+        let picker = PopUpButtonPicker(
+            items: [PickerItem.mixed, english],
+            isItemEnabled: { $0.id != PickerItem.mixed.id },
+            isItemSelected: { $0 == english },
+            getTitle: { $0.title }, getToolTip: { $0.toolTip },
+            onSelect: { received.append($0) }
+        )
+        let coordinator = picker.makeCoordinator()
+        let control = NSPopUpButton()
+        control.addItems(withTitles: ["Mixed", "English"])
+        control.selectItem(at: 1)
+        coordinator.selectItem(control)
+        XCTAssertEqual(received, [english])
+
+        control.selectItem(at: 0)
+        coordinator.selectItem(control)
+        control.removeAllItems()
+        coordinator.selectItem(control)
+        XCTAssertEqual(received, [english])
     }
 
     func testMalformedDomainsAndRegexCannotMatchOrBeSaved() {

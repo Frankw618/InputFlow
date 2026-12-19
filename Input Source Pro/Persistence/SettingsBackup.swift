@@ -1,9 +1,12 @@
 import CoreData
+import Darwin
 import Foundation
 
 enum SettingsBackupError: LocalizedError {
     case unsupportedSchemaVersion(Int)
     case saveFailed
+    case invalidFile
+    case fileTooLarge
 
     var errorDescription: String? {
         switch self {
@@ -11,12 +14,85 @@ enum SettingsBackupError: LocalizedError {
             return String(format: "Unsupported settings backup version %@".i18n(), "\(version)")
         case .saveFailed:
             return "Unable to save imported settings.".i18n()
+        case .invalidFile:
+            return "The settings backup must be a regular file.".i18n()
+        case .fileTooLarge:
+            return "The settings backup exceeds the 10 MiB limit.".i18n()
         }
     }
 }
 
 struct SettingsBackup: Codable {
     static let currentSchemaVersion = 1
+    static let maximumFileSize = 10 * 1024 * 1024
+
+    static func readData(from url: URL) throws -> Data {
+        guard url.isFileURL, !url.path.utf8.contains(0) else { throw SettingsBackupError.invalidFile }
+        // A URL request can point to a FIFO or device. Open without waiting for
+        // a writer, then validate the actual descriptor before reading bytes.
+        let descriptor = open(url.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var metadata = stat()
+        guard fstat(descriptor, &metadata) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+        guard metadata.st_mode & S_IFMT == S_IFREG else { throw SettingsBackupError.invalidFile }
+        guard metadata.st_size <= maximumFileSize else { throw SettingsBackupError.fileTooLarge }
+
+        // Bound each read too: a file can grow after fstat. No rules are
+        // replaced until this complete, bounded snapshot has been decoded.
+        var data = Data()
+        while let chunk = try handle.read(upToCount: min(65_536, maximumFileSize - data.count + 1)), !chunk.isEmpty {
+            guard chunk.count <= maximumFileSize - data.count else { throw SettingsBackupError.fileTooLarge }
+            data.append(chunk)
+        }
+        return data
+    }
+
+    static func decode(from data: Data) throws -> SettingsBackup {
+        guard data.count <= maximumFileSize else { throw SettingsBackupError.fileTooLarge }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let backup = try decoder.decode(SettingsBackup.self, from: data)
+        try backup.validate()
+        return backup
+    }
+
+    func encodedData() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let data = try encoder.encode(self)
+        // A successful export must be accepted by the same format, rule and
+        // size checks as an import, including recovery exports before replacement.
+        _ = try Self.decode(from: data)
+        return data
+    }
+
+    fileprivate static func decodeCreatedAt<Key: CodingKey>(
+        from container: KeyedDecodingContainer<Key>,
+        legacyKey: Key,
+        preciseKey: Key
+    ) throws -> Date? {
+        let legacy = try container.decodeIfPresent(Date.self, forKey: legacyKey)
+        guard let precise = try container.decodeIfPresent(Double.self, forKey: preciseKey) else { return legacy }
+        // Keep the traditional ISO8601 field for version-1 readers, adding
+        // Date's exact reference-epoch interval for readers that understand it.
+        // It must agree within the legacy field's one-second precision, not
+        // silently override an unrelated date.
+        guard precise.isFinite, let legacy,
+              legacy.timeIntervalSinceReferenceDate.isFinite,
+              abs(precise - legacy.timeIntervalSinceReferenceDate) < 1
+        else {
+            throw DecodingError.dataCorruptedError(
+                forKey: preciseKey, in: container,
+                debugDescription: "The precise creation time must be finite and agree with the ISO8601 creation time."
+            )
+        }
+        return Date(timeIntervalSinceReferenceDate: precise)
+    }
 
     let schemaVersion: Int
     let app: SettingsBackupApp
@@ -248,7 +324,9 @@ struct SettingsBackupAppRule: Codable {
 
         bundleId = try container.decodeIfPresent(String.self, forKey: .bundleId)
         bundleName = try container.decodeIfPresent(String.self, forKey: .bundleName)
-        createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt)
+        createdAt = try SettingsBackup.decodeCreatedAt(
+            from: container, legacyKey: .createdAt, preciseKey: .createdAtTimeIntervalSinceReferenceDate
+        )
         inputSourceId = try container.decodeIfPresent(String.self, forKey: .inputSourceId)
         removed = try container.decodeIfPresent(Bool.self, forKey: .removed)
         url = try container.decodeIfPresent(URL.self, forKey: .url)
@@ -274,6 +352,7 @@ struct SettingsBackupAppRule: Codable {
         try container.encodeIfPresent(bundleId, forKey: .bundleId)
         try container.encodeIfPresent(bundleName, forKey: .bundleName)
         try container.encodeIfPresent(createdAt, forKey: .createdAt)
+        try container.encodeIfPresent(createdAt?.timeIntervalSinceReferenceDate, forKey: .createdAtTimeIntervalSinceReferenceDate)
         try container.encodeIfPresent(doNotRestoreKeyboard, forKey: .doNotRestoreKeyboard)
         try container.encodeIfPresent(doRestoreKeyboard, forKey: .doRestoreKeyboard)
         try container.encodeIfPresent(inputSourceId, forKey: .inputSourceId)
@@ -300,6 +379,7 @@ struct SettingsBackupAppRule: Codable {
         case bundleId
         case bundleName
         case createdAt
+        case createdAtTimeIntervalSinceReferenceDate
         case doNotRestoreKeyboard
         case doRestoreKeyboard
         case inputSourceId
@@ -328,6 +408,36 @@ struct SettingsBackupBrowserRule: Codable {
         value = rule.value
     }
 
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        createdAt = try SettingsBackup.decodeCreatedAt(
+            from: container, legacyKey: .createdAt, preciseKey: .createdAtTimeIntervalSinceReferenceDate
+        )
+        disabled = try container.decodeIfPresent(Bool.self, forKey: .disabled)
+        inputSourceId = try container.decodeIfPresent(String.self, forKey: .inputSourceId)
+        keyboardRestoreStrategyRaw = try container.decodeIfPresent(String.self, forKey: .keyboardRestoreStrategyRaw)
+        sample = try container.decodeIfPresent(String.self, forKey: .sample)
+        typeValue = try container.decodeIfPresent(Int32.self, forKey: .typeValue)
+        value = try container.decodeIfPresent(String.self, forKey: .value)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(createdAt, forKey: .createdAt)
+        try container.encodeIfPresent(createdAt?.timeIntervalSinceReferenceDate, forKey: .createdAtTimeIntervalSinceReferenceDate)
+        try container.encodeIfPresent(disabled, forKey: .disabled)
+        try container.encodeIfPresent(inputSourceId, forKey: .inputSourceId)
+        try container.encodeIfPresent(keyboardRestoreStrategyRaw, forKey: .keyboardRestoreStrategyRaw)
+        try container.encodeIfPresent(sample, forKey: .sample)
+        try container.encodeIfPresent(typeValue, forKey: .typeValue)
+        try container.encodeIfPresent(value, forKey: .value)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case createdAt, createdAtTimeIntervalSinceReferenceDate, disabled, inputSourceId
+        case keyboardRestoreStrategyRaw, sample, typeValue, value
+    }
+
     func insert(in context: NSManagedObjectContext) {
         let rule = NSEntityDescription.insertNewObject(
             forEntityName: "BrowserRule",
@@ -345,23 +455,15 @@ struct SettingsBackupBrowserRule: Codable {
 
 extension PreferencesVM {
     func exportSettingsBackupData() throws -> Data {
-        let backup = try makeSettingsBackup()
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        return try encoder.encode(backup)
+        try makeSettingsBackup().encodedData()
     }
 
     func readSettingsBackup(from url: URL) throws -> SettingsBackup {
-        try Self.decodeSettingsBackup(from: Data(contentsOf: url))
+        try Self.decodeSettingsBackup(from: SettingsBackup.readData(from: url))
     }
 
     static func decodeSettingsBackup(from data: Data) throws -> SettingsBackup {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let backup = try decoder.decode(SettingsBackup.self, from: data)
-        try backup.validate()
-        return backup
+        try SettingsBackup.decode(from: data)
     }
 
     func importSettingsBackup(_ backup: SettingsBackup) throws {

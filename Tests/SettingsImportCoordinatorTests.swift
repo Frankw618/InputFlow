@@ -53,14 +53,66 @@ final class SettingsImportCoordinatorTests: XCTestCase {
     }
 
     @MainActor
+    func testOversizedRecoveryBackupStopsBeforeReplacementOrLoginChange() throws {
+        var applies = 0
+        var loginCalls = 0
+        let coordinator = makeCoordinator(
+            loginEnabled: true,
+            export: { Data(repeating: 0x20, count: SettingsBackup.maximumFileSize + 1) },
+            apply: { _ in applies += 1 },
+            login: { _ in loginCalls += 1; return false }
+        )
+
+        XCTAssertThrowsError(try coordinator.performImport(from: sourceURL)) { error in
+            guard case SettingsBackupError.fileTooLarge = error else {
+                return XCTFail("Expected a size rejection, got \(error)")
+            }
+        }
+        XCTAssertEqual(applies, 0)
+        XCTAssertEqual(loginCalls, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: backupDirectory.path))
+    }
+
+    @MainActor
+    func testMalformedRecoveryBackupStopsBeforeReplacement() throws {
+        var applies = 0
+        let coordinator = makeCoordinator(
+            export: { Data("not a settings backup".utf8) },
+            apply: { _ in applies += 1 }
+        )
+
+        XCTAssertThrowsError(try coordinator.performImport(from: sourceURL))
+        XCTAssertEqual(applies, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: backupDirectory.path))
+    }
+
+    @MainActor
+    func testInvalidRulesInRecoveryBackupStopBeforeReplacement() throws {
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.recoveryData()) as? [String: Any])
+        json["browserRules"] = [["typeValue": 1, "value": "https://not-a-domain"]]
+        let invalidData = try JSONSerialization.data(withJSONObject: json)
+        var applies = 0
+        let coordinator = makeCoordinator(export: { invalidData }, apply: { _ in applies += 1 })
+
+        XCTAssertThrowsError(try coordinator.performImport(from: sourceURL)) { error in
+            guard case RuleValidationError.invalidDomain = error else {
+                return XCTFail("Expected rule validation to reject recovery data, got \(error)")
+            }
+        }
+        XCTAssertEqual(applies, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: backupDirectory.path))
+    }
+
+    @MainActor
     func testVerifiedRecoveryBytesExistBeforeRulesAreApplied() throws {
-        let original = Data("current-settings".utf8)
+        let original = Self.recoveryData("current-settings")
         var applied = false
         let coordinator = makeCoordinator(export: { original }, apply: { _ in
             let files = try FileManager.default.contentsOfDirectory(at: self.backupDirectory,
                                                                     includingPropertiesForKeys: nil)
             XCTAssertEqual(files.count, 1)
             XCTAssertEqual(try Data(contentsOf: XCTUnwrap(files.first)), original)
+            XCTAssertNoThrow(try SettingsBackup.decode(from: SettingsBackup.readData(from: XCTUnwrap(files.first))))
             applied = true
         })
         guard case let .imported(backupURL, requiresApproval) = try coordinator.performImport(from: sourceURL) else {
@@ -75,15 +127,15 @@ final class SettingsImportCoordinatorTests: XCTestCase {
     func testImportsAtSameTimestampKeepDistinctRecoverySnapshots() throws {
         var current = "before-first-import"
         let coordinator = makeCoordinator(
-            export: { Data(current.utf8) },
+            export: { Self.recoveryData(current) },
             apply: { _ in current = "after-first-import" }
         )
         guard case let .imported(first, _) = try coordinator.performImport(from: sourceURL),
               case let .imported(second, _) = try coordinator.performImport(from: sourceURL)
         else { return XCTFail("Expected two imports") }
         XCTAssertNotEqual(first, second)
-        XCTAssertEqual(try Data(contentsOf: first), Data("before-first-import".utf8))
-        XCTAssertEqual(try Data(contentsOf: second), Data("after-first-import".utf8))
+        XCTAssertEqual(try Data(contentsOf: first), Self.recoveryData("before-first-import"))
+        XCTAssertEqual(try Data(contentsOf: second), Self.recoveryData("after-first-import"))
     }
 
     @MainActor
@@ -149,7 +201,7 @@ final class SettingsImportCoordinatorTests: XCTestCase {
         coordinator = SettingsImportCoordinator(
             backupDirectory: backupDirectory,
             readBackup: { _ in self.makeBackup() },
-            exportCurrentSettings: { events.append("backup"); return Data("original".utf8) },
+            exportCurrentSettings: { events.append("backup"); return Self.recoveryData() },
             applyBackup: { _ in events.append("apply") },
             updateLoginSetting: { _ in XCTFail("No login field"); return false },
             confirm: { _ in
@@ -170,7 +222,7 @@ final class SettingsImportCoordinatorTests: XCTestCase {
     private func makeCoordinator(
         backupDirectory: URL? = nil,
         loginEnabled: Bool? = nil,
-        export: @escaping () throws -> Data = { Data("original".utf8) },
+        export: @escaping () throws -> Data = { SettingsImportCoordinatorTests.recoveryData() },
         apply: @escaping (SettingsBackup) throws -> Void = { _ in },
         login: @escaping (Bool) throws -> Bool = { _ in false },
         confirm: @escaping (SettingsBackup) -> Bool = { _ in true }
@@ -189,6 +241,13 @@ final class SettingsImportCoordinatorTests: XCTestCase {
 
     private var sourceURL: URL { directory.appendingPathComponent("source.json") }
     private var backupDirectory: URL { directory.appendingPathComponent("Backups", isDirectory: true) }
+
+    private static func recoveryData(_ revision: String = "original") -> Data {
+        Data("""
+        {"schemaVersion":1,"app":{"shortVersion":"\(revision)","buildVersion":1},
+        "exportedAt":"2026-01-01T00:00:00Z","preferences":{},"appRules":[],"browserRules":[]}
+        """.utf8)
+    }
 
     @MainActor
     private func makeBackup(loginEnabled: Bool? = nil) -> SettingsBackup {

@@ -5,21 +5,13 @@ import Foundation
 @MainActor
 enum AppKind {
     typealias BrowserInfo = (
-        focusedElement: UIElement?,
-        isFocusOnInputContainer: Bool,
-
         url: URL?,
         rule: BrowserRule?,
         isFocusedOnAddressBar: Bool,
         isRuleLookupComplete: Bool
     )
 
-    typealias NormalInfo = (
-        focusedElement: UIElement?,
-        isFocusOnInputContainer: Bool
-    )
-
-    case normal(app: NSRunningApplication, info: NormalInfo)
+    case normal(app: NSRunningApplication)
     case browser(app: NSRunningApplication, info: BrowserInfo)
 
     var isUnresolvedWebsite: Bool {
@@ -29,7 +21,7 @@ enum AppKind {
 
     func getId() -> String? {
         switch self {
-        case let .normal(app, _):
+        case let .normal(app):
             return app.bundleId()
         case let .browser(app, info):
             if !info.isFocusedOnAddressBar, info.isRuleLookupComplete,
@@ -47,7 +39,7 @@ enum AppKind {
 
     func getApp() -> NSRunningApplication {
         switch self {
-        case let .normal(app, _):
+        case let .normal(app):
             return app
         case let .browser(app, _):
             return app
@@ -98,8 +90,6 @@ enum AppKind {
 
 extension AppKind {
     static func makeBrowserInfo(
-        focusedElement: UIElement?,
-        isFocusOnInputContainer: Bool,
         url: URL?,
         rule: BrowserRule?,
         isFocusedOnAddressBar: Bool,
@@ -108,8 +98,6 @@ extension AppKind {
         // A temporary URL read failure is still a browser context. Falling back
         // to normal would read/write the app-wide cache for an unknown website.
         return (
-            focusedElement: focusedElement,
-            isFocusOnInputContainer: isFocusOnInputContainer,
             url: url,
             rule: rule,
             isFocusedOnAddressBar: isFocusedOnAddressBar,
@@ -131,7 +119,6 @@ extension AppKind {
             && preferencesVM.isBrowserAndEnabled(app)
         let application = isBrowserEnabled ? app.getApplication(preferencesVM: preferencesVM) : nil
         let focusedElement = app.focuedUIElement(application: application)
-        let isFocusOnInputContainer = UIElement.isInputContainer(focusedElement)
 
         if isBrowserEnabled {
             let isFocusOnBrowserAddress = preferencesVM.isFocusOnBrowserAddress(
@@ -143,8 +130,6 @@ extension AppKind {
             let ruleLookup = browserURL.map { preferencesVM.getBrowserRuleResult(url: $0) }
 
             let browserInfo = makeBrowserInfo(
-                focusedElement: focusedElement,
-                isFocusOnInputContainer: isFocusOnInputContainer,
                 url: browserURL,
                 rule: ruleLookup?.rule,
                 isFocusedOnAddressBar: isFocusOnBrowserAddress,
@@ -153,12 +138,6 @@ extension AppKind {
             return .browser(app: app, info: browserInfo)
         }
 
-        return .normal(
-            app: app,
-            info: (
-                focusedElement,
-                isFocusOnInputContainer
-            )
-        )
+        return .normal(app: app)
     }
 }

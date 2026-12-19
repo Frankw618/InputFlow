@@ -126,11 +126,11 @@ struct BrowserRuleEditView: View {
                     HStack {
                         Text("Default Keyboard".i18n() + ":")
                             .alignedView(width: $width, alignment: .trailing)
-                        PopUpButtonPicker<PickerItem?>(
+                        PopUpButtonPicker<PickerItem>(
                             items: inputSourceItems,
-                            isItemSelected: { $0 == inputSourceItem },
-                            getTitle: { $0?.title ?? "" },
-                            getToolTip: { $0?.toolTip },
+                            isItemSelected: { $0.id == inputSourceItem.id },
+                            getTitle: { $0.title },
+                            getToolTip: { $0.toolTip },
                             onSelect: handleSelectInputSource
                         )
                     }
@@ -138,11 +138,11 @@ struct BrowserRuleEditView: View {
                     HStack {
                         Text("Restore Strategy".i18n() + ":")
                             .alignedView(width: $width, alignment: .trailing)
-                        PopUpButtonPicker<PickerItem?>(
+                        PopUpButtonPicker<PickerItem>(
                             items: restoreStrategyItems,
                             isItemSelected: { $0 == restoreStrategyItem },
-                            getTitle: { $0?.title ?? "" },
-                            getToolTip: { $0?.toolTip },
+                            getTitle: { $0.title },
+                            getToolTip: { $0.toolTip },
                             onSelect: handleRestoreStrategy
                         )
                     }
@@ -192,16 +192,16 @@ struct BrowserRuleEditView: View {
         }
     }
 
-    func handleSelectInputSource(_ index: Int) {
-        inputSourceItem = inputSourceItems[index]
+    func handleSelectInputSource(_ item: PickerItem) {
+        inputSourceItem = item
     }
 
-    func handleRestoreStrategy(_ index: Int) {
-        restoreStrategyItem = restoreStrategyItems[index]
+    func handleRestoreStrategy(_ item: PickerItem) {
+        restoreStrategyItem = item
     }
 
-    func handleSelectRule(_ index: Int) {
-        ruleType = ruleTypes[index]
+    func handleSelectRule(_ type: BrowserRuleType) {
+        ruleType = type
     }
 
     func cancel() {

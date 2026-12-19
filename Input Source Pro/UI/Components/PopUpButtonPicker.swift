@@ -14,6 +14,11 @@ struct PickerItem: Equatable, Identifiable {
         return available.first(where: { $0.id == rawID }) ?? .unavailableInputSource(rawID)
     }
 
+    static func includingInputSourceSelection(_ rawID: String?, in items: [PickerItem]) -> [PickerItem] {
+        let selected = inputSourceSelection(rawID: rawID, available: items)
+        return items.contains(where: { $0.id == selected.id }) ? items : items + [selected]
+    }
+
     let id: String
     let title: String
     let toolTip: String?
@@ -30,7 +35,11 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
         @IBAction
         func selectItem(_ sender: NSPopUpButton) {
             guard parent.items.indices.contains(sender.indexOfSelectedItem) else { return }
-            parent.onSelect(sender.indexOfSelectedItem)
+            let item = parent.items[sender.indexOfSelectedItem]
+            guard parent.isItemEnabled(item) else { return }
+            // Pass the displayed value; callers must not resolve this index
+            // against a newly enumerated or reordered system source list.
+            parent.onSelect(item)
         }
     }
 
@@ -40,7 +49,7 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
     let isItemSelected: (Item) -> Bool
     let getTitle: (Item) -> String
     let getToolTip: (Item) -> String?
-    let onSelect: (Int) -> Void
+    let onSelect: (Item) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)

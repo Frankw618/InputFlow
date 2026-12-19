@@ -15,7 +15,7 @@ enum SourceReconciliationCore {
     enum Action<Context, Source> {
         case start
         case appChanged(Context)
-        case contextObserved(Context)
+        case contextObserved(Context?)
         case inputSourceChanged(Source)
     }
 

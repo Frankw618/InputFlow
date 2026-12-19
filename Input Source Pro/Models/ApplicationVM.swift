@@ -7,12 +7,21 @@ import CombineExt
 /// configuration cancels old observers and immediately seeds the current app.
 @MainActor
 enum ApplicationObservation {
+    static func currentApplication<Application>(
+        frontmost: Application?,
+        usesAccessibility: Bool,
+        readFocused: () -> Application?
+    ) -> Application? {
+        guard usesAccessibility else { return frontmost }
+        return readFocused() ?? frontmost
+    }
+
     static func updates<Configuration: Equatable, Application: Equatable, Context>(
         configurations: AnyPublisher<Configuration, Never>,
         events: @escaping (Configuration) -> AnyPublisher<Void, Never>,
         currentApplication: @escaping (Configuration) -> Application?,
         observe: @escaping (Application, Configuration) -> AnyPublisher<Context, Never>
-    ) -> AnyPublisher<Context, Never> {
+    ) -> AnyPublisher<Context?, Never> {
         configurations.removeDuplicates()
             .flatMapLatest { configuration in
                 events(configuration)
@@ -20,9 +29,9 @@ enum ApplicationObservation {
                     .map { currentApplication(configuration) }
                     // Space changes, wake and reactivation can replace the
                     // focused window without changing the application process.
-                    .flatMapLatest { app -> AnyPublisher<Context, Never> in
-                        guard let app else { return Empty().eraseToAnyPublisher() }
-                        return observe(app, configuration)
+                    .flatMapLatest { app -> AnyPublisher<Context?, Never> in
+                        guard let app else { return Just(nil).eraseToAnyPublisher() }
+                        return observe(app, configuration).map(Optional.some).eraseToAnyPublisher()
                     }
             }
             .eraseToAnyPublisher()
@@ -101,17 +110,12 @@ final class ApplicationVM: ObservableObject {
                 Publishers.Merge(
                     activationEvents,
                     Self.createWindowAXNotificationPublisher(isEnabled: configuration.usesAccessibility)
-                        .map { _ in () }
                 ).eraseToAnyPublisher()
             },
             currentApplication: { configuration in
-                let frontmost = NSWorkspace.shared.frontmostApplication
-                guard frontmost?.processIdentifier != ProcessInfo.processInfo.processIdentifier,
-                      configuration.usesAccessibility else { return frontmost }
-                AXUIElementSetMessagingTimeout(systemWideElement.element, 0.1)
-                guard let element: UIElement = try? systemWideElement.attribute(.focusedApplication),
-                      let pid = try? element.pid() else { return frontmost }
-                return NSRunningApplication(processIdentifier: pid)
+                // A panel can own keyboard focus even while the menu bar still
+                // belongs to the host app, including InputFlow's own Settings.
+                Self.currentApplication(configuration: configuration)
             },
             observe: { [weak self] app, configuration -> AnyPublisher<AppKind, Never> in
                 guard let preferencesVM = self?.preferencesVM else { return Empty().eraseToAnyPublisher() }
@@ -134,9 +138,38 @@ final class ApplicationVM: ObservableObject {
                     .eraseToAnyPublisher()
             }
         )
-        .removeDuplicates(by: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) })
-        .sink { [weak self] in self?.appKind = $0 }
+        .removeDuplicates(by: { previous, current in
+            switch (previous, current) {
+            case (nil, nil): return true
+            case let (previous?, current?):
+                return previous.isSameAppOrWebsite(with: current, detectAddressBar: true)
+            default: return false
+            }
+        })
+        .sink { [weak self] context in
+            if let context {
+                InputSourceDiagnostics.record(
+                    "application.observed bundle=\(context.getApp().bundleIdentifier ?? "unknown") pid=\(context.getApp().processIdentifier) addressBar=\(context.getBrowserInfo()?.isFocusedOnAddressBar == true) unresolvedWebsite=\(context.isUnresolvedWebsite)"
+                )
+            } else {
+                InputSourceDiagnostics.record("application.observed none")
+            }
+            self?.appKind = context
+        }
         .store(in: cancelBag)
+    }
+
+    private static func currentApplication(configuration: ObservationConfiguration) -> NSRunningApplication? {
+        ApplicationObservation.currentApplication(
+            frontmost: NSWorkspace.shared.frontmostApplication,
+            usesAccessibility: configuration.usesAccessibility,
+            readFocused: {
+                AXUIElementSetMessagingTimeout(systemWideElement.element, 0.1)
+                guard let element: UIElement = try? systemWideElement.attribute(.focusedApplication),
+                      let pid = try? element.pid() else { return nil }
+                return NSRunningApplication(processIdentifier: pid)
+            }
+        )
     }
 
     private func watchRuntimeRuleChange() {

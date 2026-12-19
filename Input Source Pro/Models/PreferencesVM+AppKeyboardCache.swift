@@ -22,24 +22,33 @@ extension PreferencesVM {
     }
 
     func pruneKeyboardCache(globalRestore: Bool? = nil) {
-        appKeyboardCache.prune { key, context in
-            let websiteLookup = context.websiteURL.map { getBrowserRuleResult(url: $0) } ?? .noMatch
-            guard websiteLookup.isComplete else { return nil }
-            let appRule = getAppCustomization(bundleId: context.bundleID)
-            let websiteRule = websiteLookup.rule
-            let expectedKey: String
-            if let url = context.websiteURL, let websiteID = websiteRule?.id() ?? url.host {
-                expectedKey = context.bundleID + "_" + websiteID
-            } else {
-                expectedKey = context.bundleID
+        let restore = globalRestore ?? preferences.isRestorePreviouslyUsedInputSource
+        appKeyboardCache.prune(
+            keepingApplications: { key, context in
+                let appRule = getAppCustomization(bundleId: context.bundleID)
+                return key == context.bundleID && Self.shouldRestoreKeyboard(
+                    global: restore,
+                    appRestores: appRule?.doRestoreKeyboard == true,
+                    appUsesDefault: appRule?.doNotRestoreKeyboard == true,
+                    websiteStrategy: nil
+                )
+            },
+            keepingWebsites: { key, context in
+                guard let url = context.websiteURL else { return true }
+                let websiteLookup = getBrowserRuleResult(url: url)
+                guard websiteLookup.isComplete else { return nil }
+                let appRule = getAppCustomization(bundleId: context.bundleID)
+                let websiteRule = websiteLookup.rule
+                let expectedKey = (websiteRule?.id() ?? url.host).map { context.bundleID + "_" + $0 }
+                    ?? context.bundleID
+                return key == expectedKey && Self.shouldRestoreKeyboard(
+                    global: restore,
+                    appRestores: appRule?.doRestoreKeyboard == true,
+                    appUsesDefault: appRule?.doNotRestoreKeyboard == true,
+                    websiteStrategy: websiteRule?.keyboardRestoreStrategy
+                )
             }
-            return key == expectedKey && Self.shouldRestoreKeyboard(
-                global: globalRestore ?? preferences.isRestorePreviouslyUsedInputSource,
-                appRestores: appRule?.doRestoreKeyboard == true,
-                appUsesDefault: appRule?.doNotRestoreKeyboard == true,
-                websiteStrategy: websiteRule?.keyboardRestoreStrategy
-            )
-        }
+        )
     }
 
     func cacheKeyboardFor(_ appKind: AppKind, keyboard: InputSource) {

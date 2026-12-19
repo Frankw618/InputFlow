@@ -19,14 +19,33 @@ enum InputSourceSwitcher {
     private static let logger = ISPLogger(category: String(describing: InputSourceSwitcher.self))
 
     static func discoverInputSources() -> [Descriptor] {
-        inputSourceList().map { source in
-            Descriptor(
-                localizedName: source.name,
-                inputSourceID: source.id,
-                inputModeID: source.inputModeID,
-                isEnabled: source.isEnabled,
-                isSelectable: source.isSelectable
-            )
+        inputSourceList().map(descriptor)
+    }
+
+    private static func descriptor(_ source: TISInputSource) -> Descriptor {
+        Descriptor(
+            localizedName: source.name,
+            inputSourceID: source.id,
+            inputModeID: source.inputModeID,
+            isEnabled: source.isEnabled,
+            isSelectable: source.isSelectable
+        )
+    }
+
+    static func matchingSource<Source>(
+        sourceID: String,
+        inputModeID: String?,
+        in sources: [Source],
+        describe: (Source) -> Descriptor
+    ) -> Source? {
+        sources.first { source in
+            let candidate = describe(source)
+            let requestedMode = inputModeID.flatMap { $0.isEmpty ? nil : $0 }
+            let candidateMode = candidate.inputModeID.flatMap { $0.isEmpty ? nil : $0 }
+            // A mode ID describes a usage class and can be shared by different
+            // input methods. Preserve the complete selected source identity.
+            return candidate.isEnabled && candidate.isSelectable
+                && candidate.inputSourceID == sourceID && candidateMode == requestedMode
         }
     }
 
@@ -56,13 +75,14 @@ enum InputSourceSwitcher {
 
     @discardableResult
     static func switchToInputSource(_ inputSource: InputSource) -> Bool {
-        // Resolve a specific input mode freshly, preserving mode selection for
-        // input methods whose modes share one input-source bundle identifier.
-        if let modeID = inputSource.inputModeID {
-            return switchToInputMode(modeID: modeID)
-        } else {
-            return selectInputSource(inputSource.tisInputSource)
+        guard let target = matchingSource(
+            sourceID: inputSource.id, inputModeID: inputSource.inputModeID,
+            in: inputSourceList(), describe: descriptor
+        ) else {
+            InputSourceDiagnostics.record("switch.unavailable source=\(inputSource.id) mode=\(inputSource.inputModeID ?? "nil")")
+            return false
         }
+        return selectInputSource(target)
     }
 
     private static func selectInputSource(_ source: TISInputSource) -> Bool {

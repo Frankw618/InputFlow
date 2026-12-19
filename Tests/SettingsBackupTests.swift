@@ -3,6 +3,172 @@ import XCTest
 @testable import Input_Source_Pro
 
 final class SettingsBackupTests: XCTestCase {
+    func testEncodedBackupCanBeReadByTheSharedImportBoundary() throws {
+        let backup = try decode(Self.legacyBackup)
+        let data = try backup.encodedData()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try data.write(to: url)
+
+        let restored = try SettingsBackup.decode(from: SettingsBackup.readData(from: url))
+        XCTAssertEqual(restored.schemaVersion, 1)
+        XCTAssertEqual(restored.appRules.first?.bundleId, backup.appRules.first?.bundleId)
+        XCTAssertEqual(restored.browserRules.first?.inputSourceId, backup.browserRules.first?.inputSourceId)
+    }
+
+    func testEncodedBackupRejectsOversizedOutput() throws {
+        let ruleData = try JSONSerialization.data(withJSONObject: [
+            "typeValue": 1, "value": "example.com",
+            "sample": String(repeating: "x", count: SettingsBackup.maximumFileSize),
+        ])
+        let rule = try JSONDecoder().decode(SettingsBackupBrowserRule.self, from: ruleData)
+        let backup = SettingsBackup(app: .unknown, preferences: SettingsBackupPreferences(), appRules: [], browserRules: [rule])
+
+        XCTAssertThrowsError(try backup.encodedData()) { error in
+            guard case SettingsBackupError.fileTooLarge = error else {
+                return XCTFail("Expected oversized exports to fail, got \(error)")
+            }
+        }
+    }
+
+    func testEncodedBackupRejectsRulesThatCouldNotBeRestored() throws {
+        let invalid = try JSONDecoder().decode(
+            SettingsBackupBrowserRule.self,
+            from: Data(#"{"typeValue":1,"value":"https://not-a-domain"}"#.utf8)
+        )
+        let backup = SettingsBackup(app: .unknown, preferences: SettingsBackupPreferences(), appRules: [], browserRules: [invalid])
+        XCTAssertThrowsError(try backup.encodedData())
+    }
+
+    @MainActor
+    func testSameSecondRuleOrderAndPreciseDatesSurviveExportAndImport() throws {
+        let source = try makeContext()
+        let early = Date(timeIntervalSinceReferenceDate: 1_000_000.125)
+        let later = Date(timeIntervalSinceReferenceDate: 1_000_000.250)
+        let app = NSEntityDescription.insertNewObject(forEntityName: "AppRule", into: source) as! AppRule
+        app.bundleId = "com.example.Fixture"
+        app.bundleName = "Fixture"
+        app.createdAt = early
+        app.url = URL(fileURLWithPath: "/Applications/Fixture.app")
+        let first = NSEntityDescription.insertNewObject(forEntityName: "BrowserRule", into: source) as! BrowserRule
+        first.createdAt = early
+        first.type = .domain
+        first.value = "sub.example.com"
+        first.inputSourceId = "first"
+        let second = NSEntityDescription.insertNewObject(forEntityName: "BrowserRule", into: source) as! BrowserRule
+        second.createdAt = later
+        second.type = .domainSuffix
+        second.value = "example.com"
+        second.inputSourceId = "second"
+        let url = URL(string: "https://sub.example.com/page")!
+        XCTAssertEqual(BrowserRule.firstEnabledRule(matching: url, in: [first, second])?.inputSourceId, "first")
+
+        let backup = SettingsBackup(
+            app: .unknown, preferences: SettingsBackupPreferences(),
+            appRules: [SettingsBackupAppRule(app)],
+            browserRules: [SettingsBackupBrowserRule(first), SettingsBackupBrowserRule(second)]
+        )
+        let restored = try SettingsBackup.decode(from: backup.encodedData())
+        XCTAssertEqual(restored.appRules.first?.createdAt, early)
+        XCTAssertEqual(restored.browserRules.map(\.createdAt), [early, later])
+        let destination = try makeContext()
+        try restored.replaceRules(in: destination)
+        let importedRules = try destination.fetch(BrowserRule.fetchRequest())
+        XCTAssertEqual(BrowserRule.firstEnabledRule(matching: url, in: importedRules)?.inputSourceId, "first")
+    }
+
+    func testPreciseDatesKeepTraditionalISO8601FieldsReadableByVersionOneReaders() throws {
+        let original = try decode(Self.legacyBackup)
+        let baseDate = try XCTUnwrap(original.appRules.first?.createdAt)
+        var sourceJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.legacyBackup.utf8)) as? [String: Any])
+        for collection in ["appRules", "browserRules"] {
+            var records = try XCTUnwrap(sourceJSON[collection] as? [[String: Any]])
+            records[0]["createdAtTimeIntervalSinceReferenceDate"] = baseDate.timeIntervalSinceReferenceDate + 0.125
+            sourceJSON[collection] = records
+        }
+        let backup = try SettingsBackup.decode(from: JSONSerialization.data(withJSONObject: sourceJSON))
+        let data = try backup.encodedData()
+        let legacyDecoder = JSONDecoder()
+        legacyDecoder.dateDecodingStrategy = .iso8601
+        let legacy = try legacyDecoder.decode(LegacyDateEnvelope.self, from: data)
+        XCTAssertEqual(legacy.schemaVersion, 1)
+        XCTAssertEqual(legacy.appRules.first?.createdAt, original.appRules.first?.createdAt)
+        XCTAssertEqual(legacy.browserRules.first?.createdAt, original.browserRules.first?.createdAt)
+
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let appRules = try XCTUnwrap(json["appRules"] as? [[String: Any]])
+        let browserRules = try XCTUnwrap(json["browserRules"] as? [[String: Any]])
+        for record in [try XCTUnwrap(appRules.first), try XCTUnwrap(browserRules.first)] {
+            XCTAssertNotNil(record["createdAt"] as? String)
+            XCTAssertNotNil(record["createdAtTimeIntervalSinceReferenceDate"] as? NSNumber)
+        }
+    }
+
+    func testMalformedPreciseDatesAreRejectedForBothRuleKinds() throws {
+        let original = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.legacyBackup.utf8)) as? [String: Any])
+        let precisionKey = "createdAtTimeIntervalSinceReferenceDate"
+        let invalidValues: [Any] = ["not a number", 0.0, true]
+        for collection in ["appRules", "browserRules"] {
+            for invalid in invalidValues {
+                var json = original
+                var records = try XCTUnwrap(json[collection] as? [[String: Any]])
+                records[0][precisionKey] = invalid
+                json[collection] = records
+                XCTAssertThrowsError(try SettingsBackup.decode(from: JSONSerialization.data(withJSONObject: json)))
+            }
+
+            var json = original
+            var records = try XCTUnwrap(json[collection] as? [[String: Any]])
+            records[0].removeValue(forKey: "createdAt")
+            records[0][precisionKey] = 1_000_000.125
+            json[collection] = records
+            XCTAssertThrowsError(try SettingsBackup.decode(from: JSONSerialization.data(withJSONObject: json)))
+        }
+    }
+
+    func testNonfinitePreciseDatesAreRejectedEvenWithPermissiveFloatDecoder() throws {
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.legacyBackup.utf8)) as? [String: Any])
+        var records = try XCTUnwrap(json["browserRules"] as? [[String: Any]])
+        records[0]["createdAtTimeIntervalSinceReferenceDate"] = "NaN"
+        json["browserRules"] = records
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        decoder.nonConformingFloatDecodingStrategy = .convertFromString(
+            positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN"
+        )
+        XCTAssertThrowsError(try decoder.decode(SettingsBackup.self, from: JSONSerialization.data(withJSONObject: json)))
+    }
+
+    func testBackupReaderPreservesRegularFileBytes() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let data = Data(Self.legacyBackup.utf8)
+        try data.write(to: url)
+        XCTAssertEqual(try SettingsBackup.readData(from: url), data)
+    }
+
+    func testBackupReaderRejectsDirectoryDeviceAndNetworkURL() {
+        for url in [FileManager.default.temporaryDirectory, URL(fileURLWithPath: "/dev/null"),
+                    URL(string: "https://example.invalid/settings.json")!] {
+            XCTAssertThrowsError(try SettingsBackup.readData(from: url)) { error in
+                guard case SettingsBackupError.invalidFile = error else {
+                    return XCTFail("Expected a non-regular-file rejection, got \(error)")
+                }
+            }
+        }
+    }
+
+    func testBackupReaderRejectsOversizedFileBeforeDecoding() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data(Self.legacyBackup.utf8).write(to: url)
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.truncate(atOffset: UInt64(SettingsBackup.maximumFileSize + 1))
+        try handle.close()
+
+        XCTAssertThrowsError(try SettingsBackup.readData(from: url))
+    }
+
     func testLegacyBackupIgnoresRetiredFieldsAndMalformedCollections() throws {
         let backup = try decode(Self.legacyBackup)
 
@@ -155,11 +321,17 @@ final class SettingsBackupTests: XCTestCase {
     }
 
     private func decode(_ json: String) throws -> SettingsBackup {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        let backup = try decoder.decode(SettingsBackup.self, from: Data(json.utf8))
-        try backup.validate()
-        return backup
+        try SettingsBackup.decode(from: Data(json.utf8))
+    }
+
+    private struct LegacyDateEnvelope: Decodable {
+        let schemaVersion: Int
+        let appRules: [LegacyRuleDate]
+        let browserRules: [LegacyRuleDate]
+    }
+
+    private struct LegacyRuleDate: Decodable {
+        let createdAt: Date?
     }
 
     @MainActor

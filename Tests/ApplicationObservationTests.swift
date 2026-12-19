@@ -1,15 +1,122 @@
 import Combine
+import AXSwift
 import XCTest
 @testable import Input_Source_Pro
 
 @MainActor
 final class ApplicationObservationTests: XCTestCase {
+    func testPanelFocusOverridesFrontmostHostIncludingInputFlowSettings() {
+        for host in ["com.openai.codex", "com.frank.InputFlow"] {
+            XCTAssertEqual(ApplicationObservation.currentApplication(
+                frontmost: host, usesAccessibility: true, readFocused: { "com.apple.campo" }
+            ), "com.apple.campo")
+        }
+    }
+
+    func testMissingAccessibilityFocusFallsBackToFrontmostApplication() {
+        XCTAssertEqual(ApplicationObservation.currentApplication(
+            frontmost: "host", usesAccessibility: true, readFocused: { nil }
+        ), "host")
+    }
+
+    func testDisabledEnhancedModeDoesNotReadAccessibilityFocus() {
+        XCTAssertEqual(ApplicationObservation.currentApplication(
+            frontmost: "host", usesAccessibility: false,
+            readFocused: { XCTFail("Disabled mode must not query Accessibility"); return "panel" }
+        ), "host")
+    }
+
+    func testRemovingFloatingApplicationCancelsObserverAndPendingFocusRecheck() async {
+        let apps = CurrentValueSubject<[String], Never>(["com.apple.campo"])
+        let events = PassthroughSubject<Void, Never>()
+        var cancellations = 0
+        var updates = 0
+        let first = expectation(description: "initial focus check")
+        let stale = expectation(description: "removed app must not trigger delayed checks")
+        stale.isInverted = true
+        let token = ApplicationObservation.floatingWindowChanges(
+            applications: apps.eraseToAnyPublisher(), bundleIdentifier: { $0 },
+            observe: { _, _ in
+                events.handleEvents(receiveCancel: { cancellations += 1 }).eraseToAnyPublisher()
+            }
+        ).sink {
+            updates += 1
+            if updates == 1 { first.fulfill() } else { stale.fulfill() }
+        }
+        defer { token.cancel() }
+
+        events.send(())
+        await fulfillment(of: [first], timeout: 1)
+        apps.send([])
+        events.send(())
+        await fulfillment(of: [stale], timeout: 0.2)
+        XCTAssertEqual(cancellations, 1)
+    }
+
+    func testEudicQuickSearchIsObservedAlongsideLightPeekAndSpotlight() {
+        let applications = CurrentValueSubject<[String], Never>([
+            "com.eusoft.eudic", "com.eusoft.eudic.LightPeek", "com.apple.campo",
+            "com.apple.Spotlight", "com.apple.Safari",
+        ])
+        var observed: [String] = []
+        let token = ApplicationObservation.floatingWindowChanges(
+            applications: applications.eraseToAnyPublisher(), bundleIdentifier: { $0 },
+            observe: { app, _ in
+                observed.append(app)
+                return Empty().eraseToAnyPublisher()
+            }
+        ).sink { _ in }
+        defer { token.cancel() }
+
+        XCTAssertEqual(observed, [
+            "com.eusoft.eudic", "com.eusoft.eudic.LightPeek", "com.apple.campo", "com.apple.Spotlight",
+        ])
+    }
+
+    func testReusedSpotlightPanelRefreshesOnFocusWithoutBeingCreatedAgain() async {
+        let focus = PassthroughSubject<AXNotification, Never>()
+        let refreshed = expectation(description: "reused panel focus is observed")
+        let token = ApplicationObservation.floatingWindowChanges(
+            applications: Just(["com.apple.campo"]).eraseToAnyPublisher(), bundleIdentifier: { $0 },
+            observe: { _, notifications in
+                focus.filter { notifications.contains($0) }.map { _ in () }.eraseToAnyPublisher()
+            }
+        ).first().sink { refreshed.fulfill() }
+        defer { token.cancel() }
+
+        focus.send(.focusedUIElementChanged)
+        await fulfillment(of: [refreshed], timeout: 1)
+    }
+
+    func testFloatingWindowCreationRechecksAfterFocusOwnershipSettles() async {
+        let events = PassthroughSubject<AXNotification, Never>()
+        var focusedApplication = "host"
+        var observations: [String] = []
+        let resolved = expectation(description: "focus becomes available after window creation")
+        let token = ApplicationObservation.floatingWindowChanges(
+            applications: Just(["com.apple.campo"]).eraseToAnyPublisher(), bundleIdentifier: { $0 },
+            observe: { _, notifications in
+                events.filter { notifications.contains($0) }.map { _ in () }.eraseToAnyPublisher()
+            }
+        ).sink {
+            observations.append(focusedApplication)
+            if focusedApplication == "panel" { resolved.fulfill() }
+        }
+        defer { token.cancel() }
+
+        events.send(.windowCreated)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { focusedApplication = "panel" }
+        await fulfillment(of: [resolved], timeout: 1)
+        XCTAssertEqual(observations.first, "host")
+        XCTAssertEqual(observations.last, "panel")
+    }
+
     func testInitialBrowserIsObservedWithoutActivationEvent() {
         let configuration = CurrentValueSubject<Bool, Never>(true)
         let activations = PassthroughSubject<Void, Never>()
         let tabs = PassthroughSubject<String, Never>()
         var subscriptions = 0
-        var values: [String] = []
+        var values: [String?] = []
         let token = ApplicationObservation.updates(
             configurations: configuration.eraseToAnyPublisher(),
             events: { _ in activations.eraseToAnyPublisher() },
@@ -30,7 +137,7 @@ final class ApplicationObservationTests: XCTestCase {
         let events = PassthroughSubject<Void, Never>()
         let windowChanges = PassthroughSubject<String, Never>()
         var currentWindow = "first window"
-        var values: [String] = []
+        var values: [String?] = []
         var cancellations = 0
         let token = ApplicationObservation.updates(
             configurations: Just(true).eraseToAnyPublisher(),
@@ -92,7 +199,7 @@ final class ApplicationObservationTests: XCTestCase {
         let tabs = PassthroughSubject<String, Never>()
         var subscriptions = 0
         var cancellations = 0
-        var values: [String] = []
+        var values: [String?] = []
         let token = ApplicationObservation.updates(
             configurations: configuration.eraseToAnyPublisher(),
             events: { _ in activations.eraseToAnyPublisher() },
@@ -120,7 +227,7 @@ final class ApplicationObservationTests: XCTestCase {
         let activations = PassthroughSubject<Void, Never>()
         let changes = PassthroughSubject<String, Never>()
         var current: String? = "browser"
-        var values: [String] = []
+        var values: [String?] = []
         let token = ApplicationObservation.updates(
             configurations: Just(true).eraseToAnyPublisher(),
             events: { _ in activations.eraseToAnyPublisher() },
@@ -132,6 +239,25 @@ final class ApplicationObservationTests: XCTestCase {
         current = nil
         activations.send(())
         changes.send("stale")
-        XCTAssertEqual(values, ["before"])
+        XCTAssertEqual(values, ["before", nil])
+    }
+
+    func testReturningToSameApplicationAfterFocusGapPublishesAgain() {
+        let events = PassthroughSubject<Void, Never>()
+        var current: String? = "app"
+        var observed: [String?] = []
+        let token = ApplicationObservation.updates(
+            configurations: Just(true).eraseToAnyPublisher(),
+            events: { _ in events.eraseToAnyPublisher() },
+            currentApplication: { _ in current },
+            observe: { app, _ in Just(app).eraseToAnyPublisher() }
+        ).removeDuplicates().sink { observed.append($0) }
+        defer { token.cancel() }
+
+        current = nil
+        events.send(())
+        current = "app"
+        events.send(())
+        XCTAssertEqual(observed, ["app", nil, "app"])
     }
 }

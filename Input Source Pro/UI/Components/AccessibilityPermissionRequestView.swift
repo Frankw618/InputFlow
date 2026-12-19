@@ -31,6 +31,7 @@ struct AccessibilityPermissionRequestView: View {
         .padding()
         .lineLimit(nil)
         .frame(width: 400)
+        .onAppear { whenAccessibilityEnabled(permissionsVM.isAccessibilityEnabled) }
         .onChange(of: permissionsVM.isAccessibilityEnabled, perform: whenAccessibilityEnabled)
     }
 

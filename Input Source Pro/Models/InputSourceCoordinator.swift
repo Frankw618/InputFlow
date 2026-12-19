@@ -127,6 +127,7 @@ final class InputSourceCoordinator {
                 guard let self else { return }
                 guard let context else {
                     self.automaticChanges.cancelPending()
+                    self.actions.send(.contextObserved(nil))
                     return
                 }
                 self.automaticChanges.submit(context)

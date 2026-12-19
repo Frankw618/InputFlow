@@ -128,3 +128,7 @@
 "Import Settings Includes Login Setting" = "此备份也包含登录启动设置，将在规则导入后应用。";
 
 "Cursor Fix Setting May Have Changed" = "虽然操作报错，系统设置仍可能已改变。请刷新状态，然后重新启动 Mac。";
+
+"The settings backup must be a regular file." = "设置备份必须是普通文件。";
+
+"The settings backup exceeds the 10 MiB limit." = "设置备份超过了 10 MiB 的大小限制。";
