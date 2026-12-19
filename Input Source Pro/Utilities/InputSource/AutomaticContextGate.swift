@@ -14,7 +14,6 @@ extension SourceReconciliationCore {
         private let schedule: Schedule
         private let awaitingPage: () -> Bool
         private var waitingForPage = false
-        private let beforeApplyingPending: () -> Void
         private let apply: (Context) -> Void
         private var lastSelectionAttempt: TimeInterval?
         private var pending: Context?
@@ -32,7 +31,6 @@ extension SourceReconciliationCore {
             now: @escaping () -> TimeInterval,
             schedule: @escaping Schedule,
             awaitingPage: @escaping () -> Bool = { false },
-            beforeApplyingPending: @escaping () -> Void = {},
             apply: @escaping (Context) -> Void
         ) {
             precondition(minimumInterval > 0)
@@ -40,7 +38,6 @@ extension SourceReconciliationCore {
             self.now = now
             self.schedule = schedule
             self.awaitingPage = awaitingPage
-            self.beforeApplyingPending = beforeApplyingPending
             self.apply = apply
         }
 
@@ -123,16 +120,14 @@ extension SourceReconciliationCore {
         }
 
         private func applyPending(generation scheduledGeneration: UInt) {
-            guard !isCancelled, generation == scheduledGeneration, pending != nil else { return }
+            guard !isCancelled, generation == scheduledGeneration, let context = pending else { return }
             if awaitingPage() {
                 scheduledWork = nil
                 waitingForPage = true
                 return
             }
-            // Sample the actual source before retiring pending work. A source
-            // change can cancel it even when its TIS notification arrives late.
-            beforeApplyingPending()
-            guard !isCancelled, generation == scheduledGeneration, let context = pending else { return }
+            // The reducer rechecks the owner before attributing a fresh
+            // source sample. A timer alone cannot establish keyboard focus.
             cancelPending()
             apply(context)
         }

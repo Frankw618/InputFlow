@@ -6,6 +6,71 @@ import XCTest
 
 @MainActor
 final class RuleStoreTests: XCTestCase {
+    func testApplicationPickerResolvesBothPinyinSpellingsWithoutRewritingRawIDs() throws {
+        let context = try makeContext()
+        let id = "com.apple.inputmethod.SCIM.ITABC"
+        let pair = "\(id)::\(id)"
+        let full = PickerItem(id: pair, title: "Pinyin", toolTip: pair)
+        let first = NSEntityDescription.insertNewObject(forEntityName: "AppRule", into: context) as! AppRule
+        let second = NSEntityDescription.insertNewObject(forEntityName: "AppRule", into: context) as! AppRule
+        func selection(_ a: String?, _ b: String?) -> PickerItem {
+            first.inputSourceId = a
+            second.inputSourceId = b
+            return ApplicationDetail.keyboardSelection(for: [first, second], available: [.empty, full]) { raw in
+                guard let raw, InputSource.resolvedSourceIndex(raw, in: [(id, id)]) != nil else { return nil }
+                return pair
+            }
+        }
+        XCTAssertEqual(selection(id, pair), full)
+        XCTAssertEqual(first.inputSourceId, id)
+        XCTAssertEqual(second.inputSourceId, pair)
+        XCTAssertEqual(selection(nil, ""), .empty)
+        XCTAssertEqual(selection(id, ""), .mixed)
+        XCTAssertEqual(selection("missing-1", "missing-2"), .mixed)
+        XCTAssertEqual(selection("missing-1", "missing-1").id, "missing-1")
+    }
+
+    func testTemporaryLookupTimeoutRechecksPageWithoutASecondNotification() async throws {
+        let context = try makeContext()
+        let page = try XCTUnwrap(URL(string: "https://fixture.example.org/"))
+        let rule = makeRule(in: context, type: .domain, value: "fixture.example.org")
+        rule.inputSourceId = "Pinyin"
+        try context.save()
+        let cache = BrowserRuleLookupCache(context: context)
+        let owner = NSRunningApplication.current
+        let events = PassthroughSubject<NSRunningApplication.WatchAXOutput, Never>()
+        let done = expectation(description: "lookup recovers under the history barrier")
+        var lookups = 0
+        var checks = 0
+        let reader = BrowserObservation(read: { _ in .init(url: page, addressBar: false) }, schedule: { _, work in
+            checks += 1
+            return AXObservationRetry.scheduleOnMain(after: 0, action: work)
+        })
+        let token = reader.pages(
+            for: .init(pid: owner.processIdentifier, browser: .Safari), events: events.eraseToAnyPublisher(),
+            retaining: owner, eligible: { true }, verifyOwner: { .allowed }, hasAddressDefault: { true },
+            lookup: { url in
+                XCTAssertTrue(reader.isReading)
+                lookups += 1
+                var time: TimeInterval = 0
+                return cache.lookup(matching: url, now: {
+                    defer { if lookups == 1 { time += 0.06 } }
+                    return time
+                })
+            }
+        ).sink { app in
+            XCTAssertFalse(app.isUnresolvedWebsite)
+            XCTAssertEqual(app.getBrowserInfo()?.rule?.inputSourceId, "Pinyin")
+            done.fulfill()
+        }
+        defer { token.cancel() }
+        events.send((owner, nil, true))
+        await fulfillment(of: [done], timeout: 2)
+        XCTAssertEqual(checks, 1)
+        XCTAssertEqual(lookups, 2)
+        XCTAssertFalse(reader.isReading)
+    }
+
     func testMenuSamplesKeepOnlyOriginAndHandleInternalPages() throws {
         for (raw, expected) in [
             ("https://john:password@example.com:8443/a?token=secret#fragment", "https://example.com:8443"),
@@ -410,7 +475,8 @@ final class RuleStoreTests: XCTestCase {
                                         inPriorityOrder: [oversized, lower])
         XCTAssertFalse(result.isComplete)
         XCTAssertNil(result.rule)
-        guard case .unavailable = result else { return XCTFail("Expected an unresolved higher-priority rule") }
+        guard case .resourceLimit = result else { return XCTFail("Expected an unresolved higher-priority rule") }
+        XCTAssertFalse(result.canRetry)
     }
 
     func testMenuTimeoutNeitherUpdatesALowerRuleNorInsertsANewRule() throws {

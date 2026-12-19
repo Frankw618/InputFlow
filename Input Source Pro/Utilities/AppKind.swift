@@ -21,8 +21,18 @@ enum AppKind {
 
     /// Keep the app menu available while the previous website is unverified.
     func ruleMenuURL(reading: Bool) -> URL? {
-        guard !reading, !isUnresolvedWebsite else { return nil }
-        return getBrowserInfo()?.url
+        guard !reading, let info = getBrowserInfo(), info.isRuleLookupComplete else { return nil }
+        return info.url
+    }
+
+    /// Continuous address editing is one switching context, but a deferred
+    /// website-derived target cannot outlive the tab that supplied its rule.
+    func authorizesSelection(in latest: AppKind?, hasAddressDefault: @autoclosure () -> Bool) -> Bool {
+        guard isSameAppOrWebsite(with: latest, detectAddressBar: true) else { return false }
+        guard let original = getBrowserInfo(), original.isFocusedOnAddressBar,
+              let current = latest?.getBrowserInfo() else { return true }
+        return (original.url == current.url && original.isRuleLookupComplete == current.isRuleLookupComplete)
+            || hasAddressDefault()
     }
 
     func getId() -> String? {

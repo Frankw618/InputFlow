@@ -46,12 +46,16 @@ enum ApplicationObservation {
     static func contexts<Context>(
         observations: AnyPublisher<Context?, Never>,
         forcedRefreshes: AnyPublisher<Context?, Never>,
+        recordLatest: @escaping (Context?) -> Void = { _ in },
         sameContext: @escaping (Context, Context) -> Bool
     ) -> AnyPublisher<Context?, Never> {
         Publishers.Merge(
             observations.map { ContextSample(value: $0, isForced: false) },
             forcedRefreshes.map { ContextSample(value: $0, isForced: true) }
         )
+            // The menu and final focus check need the latest verified metadata
+            // even when the same address-bar session must not switch again.
+            .handleEvents(receiveOutput: { recordLatest($0.value) })
             .removeDuplicates(by: { previous, current in
                 // Rule changes must reapply even an unchanged URL, and must
                 // update the baseline used by subsequent Accessibility samples.

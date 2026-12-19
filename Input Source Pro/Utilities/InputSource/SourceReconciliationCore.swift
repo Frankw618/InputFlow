@@ -77,9 +77,9 @@ enum SourceReconciliationCore {
 
     enum Action<Context, Source> {
         case start
-        case appChanged(Context)
+        case appChanged(Context, pageHandoff: Bool = false)
         case resume(AutomaticRequest<Context, Source>, focusCheck: Int = 0)
-        case contextObserved(Context?)
+        case contextObserved(Context?, pageHandoff: Bool = false)
         case inputSourceChanged(Source)
         case verifiedManualChoice(Context, Source)
     }
@@ -88,7 +88,8 @@ enum SourceReconciliationCore {
         typealias Event = Action<Context, Source>
         typealias Select = (Source, Source, Context, @escaping () -> SelectionAuthorization) -> InputSelectionResult
 
-        let readActual: () -> Source
+        let readActual: () -> Source?
+        let sourcesReady: () -> Bool
         let rule: (Context) -> (inputSource: Source, reason: Reason)?
         let select: Select
         let cache: (Context, Source) -> Void
@@ -102,7 +103,8 @@ enum SourceReconciliationCore {
         let selectionFocus: (Context) -> SelectionAuthorization
 
         init(
-            readActual: @escaping () -> Source,
+            readActual: @escaping () -> Source?,
+            sourcesReady: @escaping () -> Bool = { true },
             rule: @escaping (Context) -> (inputSource: Source, reason: Reason)?,
             select: @escaping Select,
             cache: @escaping (Context, Source) -> Void,
@@ -116,6 +118,7 @@ enum SourceReconciliationCore {
             selectionFocus: @escaping (Context) -> SelectionAuthorization = { _ in .revoked }
         ) {
             self.readActual = readActual
+            self.sourcesReady = sourcesReady
             self.rule = rule
             self.select = select
             self.cache = cache
@@ -209,17 +212,23 @@ enum SourceReconciliationCore {
             request.revision == revision && deps.now() < request.expiresAt
         }
 
-        func awaitingFocus(_ request: Request, check: Int, observed: State) -> State {
-            guard isLive(request) else { return retiringCorrection(observed) }
+        func awaitingVerification(_ request: Request, check: Int, observed: State) -> State {
+            // Even the first, immediate write can become pending. Publish
+            // the new owner, while keeping the last *valid* source sample.
+            let held = State(appKind: request.context, inputSource: observed.inputSource,
+                             inputSourceChangeReason: observed.inputSourceChangeReason,
+                             actualSource: observed.actualSource, pendingSelections: observed.pendingSelections,
+                             pendingCorrection: request.isCorrection ? request : nil)
+            guard isLive(request) else { return retiringCorrection(held) }
             // An in-flight page has an explicit completion signal. Wait for it
             // without spending an AX check or a further 80 ms of the deadline.
-            if gate?.deferSelectionIfNeeded(.resume(request, focusCheck: check)) == true { return observed }
+            if gate?.deferSelectionIfNeeded(.resume(request, focusCheck: check)) == true { return held }
             let delays: [TimeInterval] = [0.08, 0.12, 0.20, 0.32]
             guard delays.indices.contains(check),
                   deps.now() + delays[check] < request.expiresAt,
                   gate?.scheduleIfIdle(.resume(request, focusCheck: check + 1), after: delays[check]) == true
-            else { return retiringCorrection(observed) }
-            return observed
+            else { return retiringCorrection(held) }
+            return held
         }
 
         func evaluate(
@@ -228,6 +237,11 @@ enum SourceReconciliationCore {
             let actual = observed.actualSource
             let request = pending ?? Request(context: app, purpose: .deferred,
                 expiresAt: deps.now() + deps.selectionIntentLifetime, revision: revision)
+            // A missing keyboard list must not take the "no rule" path,
+            // which would replace a remembered choice with the active source.
+            guard deps.sourcesReady() else {
+                return awaitingVerification(request, check: focusCheck, observed: observed)
+            }
             let rule = deps.rule(app)
             guard isLive(request) else {
                 // An expired write never revokes the already-observed app edge.
@@ -257,17 +271,25 @@ enum SourceReconciliationCore {
                              actualSource: actual, pendingSelections: observed.pendingSelections,
                              pendingCorrection: request.isCorrection ? request : nil)
             }
+            var canAttributeReadback = true
             let outcome = deps.select(rule.inputSource, actual, app) {
                 // Resolve the native target first. Recheck after AX, then after
                 // the last source read, so neither can outlive the revision.
+                canAttributeReadback = false
                 guard isLive(request) else { return .revoked }
-                let focus = pending == nil ? SelectionAuthorization.allowed : deps.selectionFocus(app)
-                guard focus != .revoked, deps.readActual() == actual, isLive(request) else { return .revoked }
+                let focus = deps.selectionFocus(app)
+                guard focus != .revoked, isLive(request) else { return .revoked }
+                canAttributeReadback = focus == .allowed
+                guard let current = deps.readActual() else { return .pendingSource }
+                guard current == actual, isLive(request) else { return .revoked }
                 return focus
             }
-            let readback = deps.readActual()
-            if outcome == .pendingFocus, readback == actual {
-                return awaitingFocus(request, check: focusCheck, observed: observed)
+            let confirmed = deps.readActual()
+            // An unanswered readback cannot confirm a selection or delete
+            // history. Accepted requests still retain their original attribution.
+            let readback = confirmed ?? actual
+            if (outcome == .pendingFocus || outcome == .pendingSource), readback == actual {
+                return awaitingVerification(request, check: focusCheck, observed: observed)
             }
             if request.revision == revision { gate?.cancelPending() }
             var remaining = observed.pendingSelections.filter { $0.expiresAt > deps.now() }
@@ -278,11 +300,13 @@ enum SourceReconciliationCore {
             guard outcome == .accepted || outcome == .unchanged else {
                 if readback != actual {
                     if let intent = completed {
-                        if sameContext(app, intent.context), rule.inputSource == readback { deps.cache(app, readback) }
+                        if canAttributeReadback, sameContext(app, intent.context), rule.inputSource == readback {
+                            deps.cache(app, readback)
+                        }
                     } else {
-                        externalChange(readback, in: app)
+                        externalChange(readback, in: canAttributeReadback ? app : nil)
                         remaining.removeAll()
-                        deps.cache(app, readback)
+                        if canAttributeReadback { deps.cache(app, readback) }
                     }
                 } else if outcome.retryable, case .deferred = request.purpose, isLive(request),
                           deps.now() + 0.18 < request.expiresAt {
@@ -293,6 +317,10 @@ enum SourceReconciliationCore {
                 return State(appKind: app, inputSource: readback,
                              inputSourceChangeReason: readback == state.inputSource ? deps.noChanges : deps.system,
                              actualSource: readback, pendingSelections: remaining)
+            }
+            if outcome == .unchanged && confirmed == nil {
+                return State(appKind: app, inputSource: actual, inputSourceChangeReason: deps.noChanges,
+                             actualSource: actual, pendingSelections: remaining)
             }
             if readback == rule.inputSource {
                 remaining.removeAll { $0.requestedSource == rule.inputSource }
@@ -322,8 +350,11 @@ enum SourceReconciliationCore {
                   source == state.actualSource, source == deps.readActual() else { return state }
             deps.cache(context, source)
             return state
-        case let .contextObserved(app):
-            let observed = observe(deps.readActual(), cacheChangesFor: app == nil ? nil : state.appKind)
+        case let .contextObserved(app, pageHandoff):
+            // On activation an unsampled choice belongs to the previous app.
+            // Once inside the browser, it cannot be assigned to the old tab.
+            let owner = app == nil ? nil : (pageHandoff ? app : state.appKind)
+            let observed = deps.readActual().map { observe($0, cacheChangesFor: owner) } ?? state
             return State(appKind: app, inputSource: observed.inputSource,
                          inputSourceChangeReason: observed.inputSourceChangeReason, actualSource: observed.actualSource,
                          pendingSelections: app == nil ? observed.pendingSelections.map {
@@ -333,8 +364,20 @@ enum SourceReconciliationCore {
                                     baselineSource: $0.baselineSource, expiresAt: $0.expiresAt,
                                     allowsLateCorrection: false)
                          } : observed.pendingSelections)
-        case let .appChanged(app):
-            let observed = observe(deps.readActual(), cacheChangesFor: state.appKind)
+        case let .appChanged(app, pageHandoff):
+            guard let actual = deps.readActual() else {
+                let request = Request(context: app, purpose: .deferred,
+                                      expiresAt: deps.now() + deps.selectionIntentLifetime, revision: revision)
+                return awaitingVerification(request, check: 0, observed: state)
+            }
+            // The last protected sample can itself be missing. If the first
+            // usable read arrives now, its manual change belongs to neither
+            // page with certainty. Retain it without reapplying the default.
+            let observed = observe(actual, cacheChangesFor: pageHandoff ? nil : state.appKind)
+            if pageHandoff, actual != state.actualSource, match(actual, in: live) == nil {
+                return State(appKind: app, inputSource: actual, inputSourceChangeReason: observed.inputSourceChangeReason,
+                             actualSource: actual, pendingSelections: observed.pendingSelections)
+            }
             return evaluate(app, observed: retiringCorrection(observed))
         case let .resume(request, check):
             // A duplicate callback must not spend or revoke a pending ticket.
@@ -344,13 +387,19 @@ enum SourceReconciliationCore {
                 return state.pendingCorrection === request ? retiringCorrection(state) : state
             }
             switch deps.selectionFocus(app) {
-            case .pendingFocus: return awaitingFocus(request, check: check, observed: state)
-            case .revoked: return retiringCorrection(state)
+            case .pendingFocus, .pendingSource: return awaitingVerification(request, check: check, observed: state)
+            case .revoked:
+                // The source may have changed without a notification while
+                // waiting. Reconcile it without writing the revoked owner's cache.
+                let observed = deps.readActual().map { observe($0, cacheChangesFor: nil) }
+                return retiringCorrection(observed ?? state)
             case .allowed: break
             }
             guard isLive(request) else { return retiringCorrection(state) }
-            let observed = observe(deps.readActual(), cacheChangesFor: app)
-            let actual = observed.actualSource
+            guard let actual = deps.readActual() else {
+                return awaitingVerification(request, check: check, observed: state)
+            }
+            let observed = observe(actual, cacheChangesFor: app)
             switch request.purpose {
             case .deferred:
                 if actual != state.actualSource && match(actual, in: live) == nil { return observed }
@@ -402,10 +451,10 @@ enum SourceReconciliationCore {
     /// Every delivered token reads the source AT DELIVERY TIME. No pre-reducer dedup.
     static func observations<Source>(
         tokens: AnyPublisher<Void, Never>,
-        readActual: @escaping () -> Source,
+        readActual: @escaping () -> Source?,
         observed: @escaping (Source) -> Void
     ) -> AnyPublisher<Source, Never> {
-        tokens.map { _ in readActual() }
+        tokens.compactMap { _ in readActual() }
             .handleEvents(receiveOutput: observed)
             .eraseToAnyPublisher()
     }

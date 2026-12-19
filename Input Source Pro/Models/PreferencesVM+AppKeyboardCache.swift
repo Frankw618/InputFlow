@@ -95,9 +95,15 @@ extension PreferencesVM {
 
         private let preferencesVM: PreferencesVM
         private var policies: [String: Policy] = [:]
-        private lazy var sources = InputSource.sources
+        private let readSources: () -> [InputSource]?
+        private lazy var sources = readSources()
+        var sourcesReady: Bool { sources?.isEmpty == false }
 
-        init(_ preferencesVM: PreferencesVM) { self.preferencesVM = preferencesVM }
+        init(_ preferencesVM: PreferencesVM,
+             readSources: @escaping () -> [InputSource]? = { InputSource.selectableSources() }) {
+            self.preferencesVM = preferencesVM
+            self.readSources = readSources
+        }
 
         private func policy(for app: AppKind) -> Policy {
             let bundle = app.getApp().bundleIdentifier
@@ -120,7 +126,7 @@ extension PreferencesVM {
         }
 
         private func resolve(_ raw: String?) -> InputSource? {
-            guard let raw, !raw.isEmpty else { return nil }
+            guard let raw, !raw.isEmpty, let sources else { return nil }
             return InputSource.resolvePersistedIdentifier(raw, in: sources)
         }
 
@@ -136,7 +142,7 @@ extension PreferencesVM {
         }
 
         func selection(for app: AppKind) -> AppAutoSwitchKeyboardStatus? {
-            guard !app.isUnresolvedWebsite, !app.getApp().isTerminated else { return nil }
+            guard !app.isUnresolvedWebsite, !app.getApp().isTerminated, sourcesReady else { return nil }
             if shouldRestore(app), let source = resolve(preferencesVM.appKeyboardCache.validatedSourceID(app)) {
                 return .cached(source)
             }
@@ -144,7 +150,7 @@ extension PreferencesVM {
         }
 
         func remember(_ source: InputSource, for app: AppKind) {
-            guard !source.id.isEmpty, app.getId() != nil else { return }
+            guard source.isIdentified, app.getId() != nil, sourcesReady else { return }
             let cache = preferencesVM.appKeyboardCache
             if shouldRestore(app), defaultSource(app) != source {
                 cache.save(app, keyboard: source)

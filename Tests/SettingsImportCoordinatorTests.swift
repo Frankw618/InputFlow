@@ -19,7 +19,9 @@ final class SettingsImportCoordinatorTests: XCTestCase {
         let store = RecoveryBackupStore(directory: backupDirectory)
         let export = try SettingsExport(data: Self.recoveryData())
         func save(_ index: Int) throws -> URL {
-            try store.save(export, now: Date(timeIntervalSince1970: Double(index)))
+            let file = try store.save(export, now: Date(timeIntervalSince1970: Double(index)))
+            store.finish(file, outcome: .committed)
+            return file.url
         }
         let first = try save(0)
         let manager = FileManager.default
@@ -47,7 +49,7 @@ final class SettingsImportCoordinatorTests: XCTestCase {
     func testCurrentRecoveryRotationLeavesPriorFormatFilesAlone() throws {
         let store = RecoveryBackupStore(directory: backupDirectory)
         let backup = try SettingsExport(data: Self.recoveryData())
-        let previous = try store.save(backup, now: Date(timeIntervalSince1970: 1))
+        let previous = try store.save(backup, now: Date(timeIntervalSince1970: 1)).url
         let currentKey = "com.frank.InputFlow.verified-recovery-v2"
         let previousKey = "com.frank.InputFlow.verified-recovery-v1"
         var data = Data(count: 32)
@@ -61,10 +63,191 @@ final class SettingsImportCoordinatorTests: XCTestCase {
         XCTAssertEqual(written, 0)
         XCTAssertEqual(removexattr(previous.path, currentKey, 0), 0)
         for i in 1...12 {
-            _ = try store.save(backup, now: Date(timeIntervalSince1970: Double(i + 1)))
+            let current = try store.save(backup, now: Date(timeIntervalSince1970: Double(i + 1)))
+            store.finish(current, outcome: .committed)
         }
         XCTAssertEqual(try Data(contentsOf: previous), backup.data)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: backupDirectory.path).count, 11)
+    }
+
+    @MainActor
+    func testAbortedOrFailedImportCannotEvictPriorRecoveryPoints() async throws {
+        for scenario in ["stale", "cancel", "saveError", "lostLogin", "success"] {
+            let folder = directory.appendingPathComponent(scenario, isDirectory: true)
+            let store = RecoveryBackupStore(directory: folder)
+            let firstTen = try (0..<10).map { index in
+                try store.save(SettingsExport(data: Self.recoveryData("old-\(index)")),
+                               now: Date(timeIntervalSince1970: Double(index)))
+            }
+            var revision = 0
+            var commits = 0
+            var loginCalls = 0
+            let coordinator = SettingsImportCoordinator(
+                revision: { .init(rules: revision, preferences: .init()) },
+                backupDirectory: folder,
+                readBackup: { _ in self.makeBackup(loginEnabled: true) },
+                exportCurrentSettings: {
+                    if scenario == "stale" { revision += 1 }
+                    if scenario == "cancel" { withUnsafeCurrentTask { $0?.cancel() } }
+                    return try SettingsExport(data: Self.recoveryData("current"))
+                },
+                applyBackup: { _ in
+                    XCTAssertTrue(firstTen.allSatisfy { FileManager.default.fileExists(atPath: $0.url.path) })
+                    XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 11)
+                    if scenario == "saveError" { throw CocoaError(.persistentStoreSave) }
+                    commits += 1
+                },
+                updateLoginSetting: { _ in
+                    loginCalls += 1
+                    if scenario == "lostLogin" { throw CocoaError(.featureUnsupported) }
+                    return false
+                },
+                confirm: { _ in true }, present: { _, _, _ in }
+            )
+            let operation = Task { try await coordinator.performImport(from: self.sourceURL) }
+            do {
+                _ = try await operation.value
+                XCTAssertEqual(scenario, "success")
+            } catch {
+                XCTAssertNotEqual(scenario, "success")
+                if scenario == "cancel" { XCTAssertTrue(error is CancellationError) }
+            }
+            let committed = ["success", "lostLogin"].contains(scenario)
+            XCTAssertEqual(commits, committed ? 1 : 0, scenario)
+            XCTAssertEqual(loginCalls, commits)
+            XCTAssertEqual(firstTen.filter { FileManager.default.fileExists(atPath: $0.url.path) }.count,
+                           committed ? 9 : 10, scenario)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count,
+                           scenario == "saveError" ? 11 : 10, scenario)
+        }
+    }
+
+    @MainActor
+    func testStaleSettingsAfterVerifiedBackupKeepEveryPreviousFile() async throws {
+        let existing = try RecoveryBackupStore(directory: backupDirectory).save(
+            SettingsExport(data: Self.recoveryData("earlier")), now: Date()
+        )
+        let manager = FileManager.default
+        var observedPreparedFile = false
+        let coordinator = SettingsImportCoordinator(
+            revision: {
+                let count = try? manager.contentsOfDirectory(atPath: self.backupDirectory.path).count
+                observedPreparedFile = count == 2
+                return .init(rules: observedPreparedFile ? 1 : 0, preferences: .init())
+            },
+            backupDirectory: backupDirectory,
+            readBackup: { _ in self.makeBackup(loginEnabled: true) },
+            exportCurrentSettings: { try SettingsExport(data: Self.recoveryData()) },
+            applyBackup: { _ in XCTFail("Stale import reached the store") },
+            updateLoginSetting: { _ in XCTFail(); return false },
+            confirm: { _ in true }, present: { _, _, _ in }
+        )
+        await assertImportFails(coordinator)
+        XCTAssertTrue(observedPreparedFile)
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: backupDirectory.path).count, 1)
+        XCTAssertEqual(try Data(contentsOf: existing.url), Self.recoveryData("earlier"))
+    }
+
+    @MainActor
+    func testRecoveryMustStillBeTheVerifiedFileAtThePointOfReplacement() async throws {
+        for mode in ["move", "replace", "modify"] {
+            let folder = directory.appendingPathComponent(mode, isDirectory: true)
+            let manager = FileManager.default
+            var injected = false
+            var replacements = 0
+            let coordinator = SettingsImportCoordinator(
+                revision: {
+                    if !injected, let file = try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first {
+                        do {
+                            if mode == "modify" {
+                                let handle = try FileHandle(forWritingTo: file)
+                                defer { try? handle.close() }
+                                try handle.write(contentsOf: Data("!".utf8))
+                            } else {
+                                try manager.moveItem(at: file, to: self.directory.appendingPathComponent(mode + ".saved"))
+                                if mode == "replace" { try Self.recoveryData().write(to: file) }
+                            }
+                            injected = true
+                        } catch { XCTFail("Could not inject a file change") }
+                    }
+                    return .init(rules: 0, preferences: .init())
+                },
+                backupDirectory: folder,
+                readBackup: { _ in self.makeBackup(loginEnabled: true) },
+                exportCurrentSettings: { try SettingsExport(data: Self.recoveryData()) },
+                applyBackup: { _ in replacements += 1 },
+                updateLoginSetting: { _ in replacements += 1; return false },
+                confirm: { _ in true }, present: { _, _, _ in }
+            )
+            await assertImportFails(coordinator)
+            XCTAssertTrue(injected)
+            XCTAssertEqual(replacements, 0, mode)
+            XCTAssertEqual(try manager.contentsOfDirectory(atPath: folder.path).count, mode == "move" ? 0 : 1)
+        }
+    }
+
+    @MainActor
+    func testRepeatedStoreFailuresRetainOneRecoveryWithoutDisplacingCommittedHistory() async throws {
+        let store = RecoveryBackupStore(directory: backupDirectory)
+        let previous = try (0..<10).map { index in
+            try store.save(SettingsExport(data: Self.recoveryData("before-\(index)")), now: Date())
+        }
+        let manager = FileManager.default
+        for _ in 0..<6 {
+            let coordinator = makeCoordinator(apply: { _ in throw CocoaError(.persistentStoreSave) })
+            await assertImportFails(coordinator)
+            XCTAssertEqual(try manager.contentsOfDirectory(atPath: backupDirectory.path).count, 11)
+            XCTAssertTrue(previous.allSatisfy { manager.fileExists(atPath: $0.url.path) })
+        }
+        let success = makeCoordinator()
+        _ = try await success.performImport(from: sourceURL)
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: backupDirectory.path).count, 10)
+        XCTAssertEqual(previous.filter { manager.fileExists(atPath: $0.url.path) }.count, 9)
+    }
+
+    func testMissingOrReplacedRecoveryFileDoesNotAuthorizePruning() throws {
+        let store = RecoveryBackupStore(directory: backupDirectory)
+        let snapshot = try SettingsExport(data: Self.recoveryData())
+        let created = try (0...10).map { try store.save(snapshot, now: Date(timeIntervalSince1970: Double($0))) }
+        let newest = try XCTUnwrap(created.last)
+        try FileManager.default.removeItem(at: newest.url)
+        store.finish(newest, outcome: .committed)
+        try Data("not the original".utf8).write(to: newest.url)
+        store.finish(newest, outcome: .committed)
+        XCTAssertTrue(created.allSatisfy { FileManager.default.fileExists(atPath: $0.url.path) })
+    }
+
+    func testOldReceiptCannotDeleteOrRotateWithAnotherVerifiedFileAtTheSamePath() throws {
+        let store = RecoveryBackupStore(directory: backupDirectory)
+        let export = try SettingsExport(data: Self.recoveryData())
+        let earlier = try (0..<10).map { _ in try store.save(export, now: Date()) }
+        let original = try store.save(export, now: Date())
+        let manager = FileManager.default
+        try manager.moveItem(at: original.url, to: directory.appendingPathComponent("moved"))
+        let replacement = try RecoveryBackupStore.writeVerified(export, to: original.url)
+        store.finish(original, outcome: .cancelled)
+        store.finish(original, outcome: .committed)
+        XCTAssertTrue(earlier.allSatisfy { manager.fileExists(atPath: $0.url.path) })
+        XCTAssertEqual(try Data(contentsOf: replacement.url), export.data)
+        store.finish(replacement, outcome: .cancelled)
+        XCTAssertFalse(manager.fileExists(atPath: replacement.url.path))
+    }
+
+    func testInPlaceMutationAfterReadbackCannotAcquireARecoveryReceipt() throws {
+        let file = directory.appendingPathComponent("changed.json")
+        let snapshot = try SettingsExport(data: Self.recoveryData())
+        var injected = false
+        XCTAssertThrowsError(try RecoveryBackupStore.writeVerified(snapshot, to: file, read: { url in
+            let original = try Data(contentsOf: url)
+            let writer = try FileHandle(forWritingTo: url)
+            defer { try? writer.close() }
+            try writer.write(contentsOf: Data("!".utf8))
+            try writer.synchronize()
+            XCTAssertEqual(try Data(contentsOf: url).count, original.count)
+            injected = true
+            return original
+        }).requireCurrentFile())
+        XCTAssertTrue(injected)
     }
 
     func testReadbackFailurePreservesAReplacementEntry() throws {

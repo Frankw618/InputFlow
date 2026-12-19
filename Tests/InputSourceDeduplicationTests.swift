@@ -1,9 +1,79 @@
 import Carbon
+import Combine
+import CoreData
 import XCTest
 @testable import Input_Source_Pro
 
 @MainActor
 final class InputSourceDeduplicationTests: XCTestCase {
+    func testMissingPropertiesCannotMasqueradeAsAUserDisablingOneKeyboard() {
+        let category = kTISCategoryKeyboardInputSource as String
+        typealias Flags = (String?, Bool?, Bool?)
+        func list(_ second: Flags) -> [String]? {
+            InputSource.selectableKeyboards(in: ["US", "Pinyin"]) { item in
+                item == "US" ? (category, true, true) : second
+            }
+        }
+        XCTAssertNil(list((nil, true, true)))
+        XCTAssertNil(list((category, nil, true)))
+        XCTAssertNil(list((category, true, nil)))
+        XCTAssertEqual(list((category, true, true)), ["US", "Pinyin"])
+        XCTAssertEqual(list((category, false, true)), ["US"])
+        XCTAssertEqual(list((category, true, false)), ["US"])
+        XCTAssertEqual(list(("unrelated", nil, nil)), ["US"])
+    }
+
+    func testLivePinyinRequiresAModeWhileStoredBareIDsAndUSLayoutsRemainUsable() {
+        let mode = kTISTypeKeyboardInputMode as String
+        let layout = kTISTypeKeyboardLayout as String
+        let us = "com.apple.keylayout.US"
+        let pinyin = "com.apple.inputmethod.SCIM.ITABC"
+        XCTAssertFalse(InputSource.hasCompleteIdentity(sourceID: "", type: layout, inputModeID: nil))
+        XCTAssertFalse(InputSource.hasCompleteIdentity(sourceID: pinyin, type: nil, inputModeID: nil))
+        XCTAssertFalse(InputSource.hasCompleteIdentity(sourceID: pinyin, type: mode, inputModeID: ""))
+        XCTAssertFalse(InputSource.hasCompleteIdentity(sourceID: pinyin, type: mode, inputModeID: nil))
+        XCTAssertTrue(InputSource.hasCompleteIdentity(sourceID: us, type: layout, inputModeID: nil))
+        XCTAssertTrue(InputSource.hasCompleteIdentity(sourceID: pinyin, type: mode, inputModeID: pinyin))
+        let list = [(sourceID: us, inputModeID: nil), (sourceID: pinyin, inputModeID: pinyin)]
+        for stored in [pinyin, pinyin + "::" + pinyin] {
+            XCTAssertEqual(InputSource.resolvedSourceIndex(stored, in: list), 1)
+        }
+    }
+
+    func testIncompleteSelectableListCannotInvalidateRestoreHistory() throws {
+        let suite = "InputFlow.SourceEnumeration." + UUID().uuidString
+        let isolated = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { isolated.removePersistentDomain(forName: suite) }
+        let permission = PermissionsVM(check: { true }, refreshEvents: Empty().eraseToAnyPublisher())
+        let vm = PreferencesVM(permissionsVM: permission, preferences: Preferences(defaults: isolated)) { container in
+            try container.persistentStoreCoordinator.addPersistentStore(ofType: NSInMemoryStoreType,
+                configurationName: nil, at: nil)
+        }
+        XCTAssertNil(vm.startupError)
+        let app = AppKind.normal(app: .current)
+        let key = try XCTUnwrap(app.getId())
+        let available = try XCTUnwrap(InputSource.selectableSources())
+        let actual = try XCTUnwrap(available.first)
+        let remembered = try XCTUnwrap(available.last)
+        XCTAssertNotEqual(actual, remembered)
+        vm.update {
+            $0.isRestorePreviouslyUsedInputSource = true
+            $0.systemWideDefaultKeyboardId = actual.persistentIdentifier
+        }
+        vm.appKeyboardCache.save(app, keyboard: remembered)
+        for incomplete: [InputSource]? in [nil, []] {
+            var reads = 0
+            let decision = PreferencesVM.KeyboardDecision(vm) { reads += 1; return incomplete }
+            XCTAssertFalse(decision.sourcesReady)
+            XCTAssertNil(decision.selection(for: app))
+            decision.remember(actual, for: app)
+            XCTAssertEqual(reads, 1)
+            XCTAssertEqual(vm.appKeyboardCache.sourceID(for: key), remembered.persistentIdentifier)
+        }
+        let resumed = PreferencesVM.KeyboardDecision(vm) { available }
+        XCTAssertEqual(resumed.selection(for: app)?.inputSource, remembered)
+    }
+
     func testMissingSourceIdentityNeverPermitsNativeWrites() {
         for (current, target) in [("", "US"), ("US", ""), ("", "")] {
             XCTAssertEqual(InputSourceVM.selectIfNeeded(target, readActual: { current },

@@ -13,7 +13,7 @@ final class InputSourceCoordinator {
     typealias State = SourceReconciliationCore.Snapshot<AppKind, InputSource, ChangeReason>
     typealias Action = SourceReconciliationCore.Action<AppKind, InputSource>
 
-    @Published private(set) var state: State
+    @Published private(set) var state: State?
 
     private let applicationVM: ApplicationVM
     private let preferencesVM: PreferencesVM
@@ -32,11 +32,7 @@ final class InputSourceCoordinator {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
             return AnyCancellable { work.cancel() }
         },
-        awaitingPage: { [weak self] in self?.applicationVM.awaitingBrowserPage == true },
-        beforeApplyingPending: { [weak self] in
-            guard let self else { return }
-            self.observeCurrentSource()
-        },
+        awaitingPage: { [weak self] in self?.applicationVM.waitingForBrowserSelection == true },
         apply: { [weak self] in _ = self?.actions.send($0) }
     )
 
@@ -48,15 +44,17 @@ final class InputSourceCoordinator {
         self.preferencesVM = preferencesVM
         self.applicationVM = applicationVM
         self.inputSourceVM = inputSourceVM
-        let initialSource = InputSource.getCurrentInputSource()
-        state = State(
-            appKind: applicationVM.appKind,
-            inputSource: initialSource,
-            inputSourceChangeReason: .system
-        )
-
         watchCacheLifetime()
-        watchState()
+        // At launch the keyboard service may not yet have a usable identity.
+        // The first valid notification or heartbeat starts with the live context.
+        if let initial = InputSource.getCurrentInputSource() { watchState(initial) }
+        inputSourceVM.inputSourceChangesPublisher
+            .sink { [weak self] source in
+                guard let self else { return }
+                if self.state == nil { self.watchState(source) }
+                else { self.actions.send(.inputSourceChanged(source)) }
+            }
+            .store(in: &subscriptions)
     }
 
     private func watchCacheLifetime() {
@@ -99,24 +97,21 @@ final class InputSourceCoordinator {
         write(context, source)
     }
 
-    private func observeCurrentSource() {
-        let source = InputSource.getCurrentInputSource()
-        guard !source.id.isEmpty else { return }
-        actions.send(.inputSourceChanged(source))
-    }
-
-    private func watchState() {
+    private func watchState(_ source: InputSource) {
+        let initial = State(appKind: nil, inputSource: source, inputSourceChangeReason: .system)
+        state = initial
         // Promote the weak owner only while processing one action so the
         // subscription does not retain its collaborators after teardown.
         SourceReconciliationCore.states(
             actions: actions.publisher,
-            initial: state,
+            initial: initial,
             dependencies: { [weak self] in
                 guard let self else { return nil }
                 let decision = PreferencesVM.KeyboardDecision(self.preferencesVM)
                 let inputSourceVM = self.inputSourceVM
                 return SourceReconciliationCore.Dependencies(
                     readActual: { InputSource.getCurrentInputSource() },
+                    sourcesReady: { decision.sourcesReady },
                     rule: { app in
                         guard let status = decision.selection(for: app) else { return nil }
                         return (status.inputSource, .appSpecified(status))
@@ -141,8 +136,11 @@ final class InputSourceCoordinator {
                     system: .system,
                     gate: self.automaticChanges,
                     didObserveExternalChange: { source, owner in
-                        self.contexts.externalChange(source, in: owner, reading: self.applicationVM.awaitingBrowserPage,
-                                                     focusRevision: self.applicationVM.browserFocusRevision)
+                        self.contexts.externalChange(
+                            source, in: owner, reading: self.applicationVM.awaitingBrowserPage,
+                            focusRevision: self.applicationVM.browserFocusRevision,
+                            confirmedPageFocus: self.applicationVM.confirmedBrowserPageFocus
+                        )
                     },
                     enqueueLateCorrection: { self.actions.send(.resume($0)) },
                     selectionFocus: { self.applicationVM.selectionFocus($0) }
@@ -150,6 +148,7 @@ final class InputSourceCoordinator {
             },
             sameContext: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) }
         )
+        .map(Optional.some)
         .assign(to: &$state)
 
         // Invalidate delayed work at the edit boundary, even if the browser
@@ -159,8 +158,8 @@ final class InputSourceCoordinator {
             .store(in: &subscriptions)
 
         applicationVM.pageWillVerify
-            .sink { [weak self] in
-                self?.observeCurrentSource()
+            .sink { [weak self] phase in
+                self?.contexts.preparePage(phase, read: InputSource.getCurrentInputSource)
             }
             .store(in: &subscriptions)
 
@@ -168,17 +167,10 @@ final class InputSourceCoordinator {
             .sink { [weak self] in self?.contexts.pageVerified() }
             .store(in: &subscriptions)
 
-        applicationVM.$appKind
+        applicationVM.selectionContexts
             .sink { [weak self] context in
                 guard let self else { return }
                 self.contexts.receive(context, focusRevision: self.applicationVM.browserFocusRevision)
-            }
-            .store(in: &subscriptions)
-
-        inputSourceVM.inputSourceChangesPublisher
-            .sink { [weak self] source in
-                guard let self else { return }
-                self.actions.send(.inputSourceChanged(source))
             }
             .store(in: &subscriptions)
 
@@ -207,22 +199,40 @@ final class ContextSelection<Source: Equatable> {
         choice.invalidate()
     }
 
-    func externalChange(_ source: Source, in owner: AppKind?, reading: Bool, focusRevision: UInt) {
+    func externalChange(_ source: Source, in owner: AppKind?, reading: Bool, focusRevision: UInt,
+                        confirmedPageFocus: Bool = false) {
         guard let owner, owner.isSameAppOrWebsite(with: current, detectAddressBar: true) else { return }
-        choice.externalChange(source, in: owner, reading: reading, focusRevision: focusRevision)
+        choice.externalChange(source, in: owner, reading: reading, focusRevision: focusRevision,
+                              confirmedPageFocus: confirmedPageFocus)
+    }
+
+    func preparePage(_ phase: BrowserObservation.Verification, read: () -> Source?) {
+        switch phase {
+        case .publishing:
+            if let source = read() { actions.send(.inputSourceChanged(source)) }
+        case .leaving:
+            // The reducer samples once with no history owner. If TIS fails,
+            // the next valid reading still cannot be assigned to the old tab.
+            clearContext()
+        }
+    }
+
+    private func clearContext() {
+        current = nil
+        choice = .init()
+        gate.invalidate()
+        actions.send(.contextObserved(nil))
     }
 
     func receive(_ context: AppKind?, focusRevision: UInt) {
+        guard let context else { clearContext(); return }
         let previous = current
         current = context
-        guard let context else {
-            choice = .init()
-            gate.invalidate()
-            actions.send(.contextObserved(nil))
-            return
-        }
         let apply = choice.shouldApply(context, after: previous, focusRevision: focusRevision)
-        gate.submit(apply ? .appChanged(context) : .contextObserved(context))
+        let handoff = previous?.getBrowserInfo() != nil && context.getBrowserInfo() != nil &&
+            previous?.getApp() == context.getApp()
+        gate.submit(apply ? .appChanged(context, pageHandoff: handoff) :
+            .contextObserved(context, pageHandoff: handoff))
     }
 
     func pageVerified() {
@@ -241,6 +251,7 @@ struct BrowserChoice<Source> {
         let context: AppKind
         let source: Source
         let focusRevision: UInt
+        let confirmedPageFocus: Bool
     }
 
     private var beforeGap: AppKind?
@@ -252,9 +263,11 @@ struct BrowserChoice<Source> {
         needsRefresh = true
     }
 
-    mutating func externalChange(_ source: Source, in context: AppKind?, reading: Bool, focusRevision: UInt) {
+    mutating func externalChange(_ source: Source, in context: AppKind?, reading: Bool, focusRevision: UInt,
+                                 confirmedPageFocus: Bool = false) {
         guard let context, context.getBrowserInfo() != nil, reading || context.isUnresolvedWebsite else { return }
-        manual = Manual(context: context, source: source, focusRevision: focusRevision)
+        manual = Manual(context: context, source: source, focusRevision: focusRevision,
+                        confirmedPageFocus: confirmedPageFocus)
     }
 
     mutating func shouldApply(_ context: AppKind, after previous: AppKind?, focusRevision: UInt) -> Bool {
@@ -267,9 +280,16 @@ struct BrowserChoice<Source> {
             if !needsRefresh && !previous.isUnresolvedWebsite { beforeGap = previous }
             return false
         }
-        if let manual, manual.focusRevision == focusRevision ||
-            context.isSameAppOrWebsite(with: manual.context, detectAddressBar: true) {
-            return false
+        // A raw AX event alone cannot prove a transition away from a page
+        // whose URL was never known. A verified window change calls invalidate().
+        if let manual, let earlier = manual.context.getBrowserInfo(), let next = context.getBrowserInfo() {
+            // A known page field can lead into a verified address bar even
+            // while its URL is missing. A failed field read cannot prove that.
+            let unknownPage = earlier.url == nil && !earlier.isFocusedOnAddressBar &&
+                !(manual.confirmedPageFocus && next.isFocusedOnAddressBar)
+            let sameField = earlier.isFocusedOnAddressBar == next.isFocusedOnAddressBar &&
+                (earlier.isFocusedOnAddressBar || earlier.url == next.url)
+            if unknownPage || sameField || manual.focusRevision == focusRevision { return false }
         }
         return needsRefresh || !context.isSameAppOrWebsite(with: beforeGap, detectAddressBar: true)
     }
@@ -279,8 +299,9 @@ struct BrowserChoice<Source> {
     mutating func verified(_ context: AppKind) -> Source? {
         guard !context.isUnresolvedWebsite else { return nil }
         defer { self = .init() }
-        guard let manual, context.getId() != nil,
-              context.isSameAppOrWebsite(with: manual.context, detectAddressBar: true) else { return nil }
+        guard let manual, context.getId() != nil, context.getApp() == manual.context.getApp(),
+              let previous = manual.context.getBrowserInfo(), !previous.isFocusedOnAddressBar,
+              let url = previous.url, url == context.getBrowserInfo()?.url else { return nil }
         return manual.source
     }
 }

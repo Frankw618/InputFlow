@@ -78,7 +78,9 @@ final class QueryWebAreaService {
     ) rethrows -> [Node] {
         // A page without a readable URL is unknown. Its embedded frames are
         // not a substitute for the top-level page's URL.
-        guard role != "AXWebArea", maximum > 0 else { return [] }
+        // Safari's address suggestions live under AXToolbar. They can consume
+        // the traversal budget before the actual tab's AXWebArea is reached.
+        guard role != "AXWebArea", role != "AXToolbar", maximum > 0 else { return [] }
         let available = try count()
         let requested = min(available ?? maximum, maximum)
         // Safari rejects an index-0 range read on an empty AXChildren array.

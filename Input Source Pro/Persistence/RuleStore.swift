@@ -51,7 +51,7 @@ enum RuleStore {
             return
         case .noMatch: break
         case .timedOut: throw RuleValidationError.browserRuleMatchingTimedOut
-        case .unavailable: throw CocoaError(.fileReadUnknown)
+        case .unavailable, .resourceLimit: throw CocoaError(.fileReadUnknown)
         }
         let host = try BrowserRule.validatedValue(type: .domain, value: url.host)
         if let existing = rules.first(where: {

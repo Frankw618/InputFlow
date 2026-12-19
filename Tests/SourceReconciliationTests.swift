@@ -58,6 +58,7 @@ final class SourceReconciliationTests: XCTestCase {
                 var owner = "host"
                 var reachable = true
                 var checks = 0
+                var checkingDelayedWork = false
                 func decision() -> FocusResolver.Decision<String> {
                     FocusResolver.resolve(frontmost: "host", usesAccessibility: true,
                         readApplication: { reachable ? .focused(owner) : .unreachable },
@@ -65,6 +66,11 @@ final class SourceReconciliationTests: XCTestCase {
                         isPanel: { $0 == "panel" }, checkingPanel: true)
                 }
                 harness.focus = {
+                    // Immediate writes now validate their owner too. Inject
+                    // the intended fault only when the delayed work fires.
+                    guard checkingDelayedWork else {
+                        return session.authorization(for: owner, decision: decision(), window: owner == "host" ? nil : 1)
+                    }
                     checks += 1
                     reachable = checks != failureAt
                     defer { reachable = true }
@@ -96,6 +102,7 @@ final class SourceReconciliationTests: XCTestCase {
                 harness.rejectionStatus = Int32(kEBUSYErr)
                 owner = "panel"
                 changes.send(())
+                checkingDelayedWork = true
                 harness.selectionAccepted = true
                 harness.clock.advance(by: busy ? 0.19 : 0.071)
                 XCTAssertTrue(harness.gate.hasPendingContext)
@@ -146,8 +153,8 @@ final class SourceReconciliationTests: XCTestCase {
         harness.rejectionStatus = Int32(kEAGAINErr)
         harness.selectionAccepted = false
         var checks = 0
-        harness.focus = { checks += 1; return checks <= 2 ? .pendingFocus : .allowed }
         harness.submit("panel")
+        harness.focus = { checks += 1; return checks <= 2 ? .pendingFocus : .allowed }
         harness.clock.advance(by: 10)
         XCTAssertEqual(harness.selected, ["US", "US"])
         XCTAssertFalse(harness.gate.hasPendingContext)
@@ -166,8 +173,8 @@ final class SourceReconciliationTests: XCTestCase {
     func testRepeatedIndeterminateFocusHasBoundedCostAndNoBlindWrite() {
         let harness = AutomaticHarness(rules: ["A": "FR", "B": "DE"])
         var checks = 0
-        harness.focus = { checks += 1; return .pendingFocus }
         harness.submit("A")
+        harness.focus = { checks += 1; return .pendingFocus }
         harness.submit("B")
         harness.clock.advance(by: 10)
         XCTAssertEqual(checks, 5)
@@ -185,8 +192,8 @@ final class SourceReconciliationTests: XCTestCase {
             _ = session.accept("panel", window: 1)
             var decision: FocusResolver.Decision<String> = .pending
             var window = 1
-            harness.focus = { session.authorization(for: "panel", decision: decision, window: window) }
             harness.submit("A")
+            harness.focus = { session.authorization(for: "panel", decision: decision, window: window) }
             harness.submit("panel")
             harness.clock.advance(by: 0.13)
             let staleTimer = harness.clock.lastCallback
@@ -198,7 +205,9 @@ final class SourceReconciliationTests: XCTestCase {
             case "owner": decision = .confirmed("A")
             case "window": window = 2
             case "trust": decision = .permissionLost
-            case "replacement": harness.submit("C")
+            case "replacement":
+                harness.focus = { .allowed }
+                harness.submit("C")
             default: XCTFail()
             }
             harness.clock.advance(by: 1.5)
@@ -233,8 +242,8 @@ final class SourceReconciliationTests: XCTestCase {
     func testPageHeldWhileRecheckingFocusCannotExtendASelection() {
         for hold in [0.1, 2] {
             let harness = AutomaticHarness(rules: ["A": "FR", "B": "US"])
-            harness.focus = { .pendingFocus }
             harness.submit("A")
+            harness.focus = { .pendingFocus }
             harness.submit("B")
             harness.clock.advance(by: 0.13)
             harness.awaitingPage = true
@@ -297,7 +306,6 @@ final class SourceReconciliationTests: XCTestCase {
         let actions = SourceReconciliationCore.SerializedActionRelay<Action>(onFault: { XCTFail("\($0)") })
         let gate = SourceReconciliationCore.AutomaticContextGate<Action>(
             now: { clock.now }, schedule: clock.schedule, awaitingPage: { reading },
-            beforeApplyingPending: { actions.send(.inputSourceChanged(actual)) },
             apply: { actions.send($0) }
         )
         let contexts = ContextSelection(gate: gate, actions: actions)
@@ -419,6 +427,159 @@ final class SourceReconciliationTests: XCTestCase {
         for pair in zip(harness.attemptTimes, harness.attemptTimes.dropFirst()) {
             XCTAssertGreaterThanOrEqual(pair.1 - pair.0, 0.12 - 0.000_001)
         }
+    }
+
+    func testImmediateAndQueuedSelectionRecheckOwnerAfterTargetResolution() {
+        for delayed in [false, true] {
+            let harness = AutomaticHarness(rules: ["A": "Pinyin", "B": "US"])
+            harness.submit("A")
+            harness.clock.advance(by: delayed ? 0.03 : 0.3)
+            var owner = "B"
+            var checks = 0
+            harness.focus = { checks += 1; return owner == "B" ? .allowed : .revoked }
+            harness.duringResolution = { owner = "A" }
+            harness.submit("B")
+            harness.clock.advance(by: 0.6)
+            XCTAssertEqual(checks, delayed ? 2 : 1)
+            XCTAssertEqual(harness.selected, ["Pinyin"])
+            XCTAssertEqual(harness.actual, "Pinyin")
+            XCTAssertNil(harness.history["B"])
+            XCTAssertFalse(harness.gate.hasPendingContext)
+        }
+    }
+
+    func testRevokedOwnerCannotCacheAnotherAppsHandOffDuringResolution() {
+        for delayed in [false, true] {
+            let harness = AutomaticHarness(rules: ["A": "Pinyin", "B": "US"])
+            harness.submit("A")
+            harness.clock.advance(by: delayed ? 0.03 : 0.3)
+            harness.history["B"] = "saved"
+            harness.duringResolution = { [weak harness] in
+                harness?.actual = "Italian"
+                harness?.focus = { .revoked }
+            }
+            harness.submit("B")
+            harness.clock.advance(by: 1.2)
+            XCTAssertEqual(harness.selected, ["Pinyin"])
+            XCTAssertEqual(harness.state.actualSource, "Italian")
+            XCTAssertEqual(harness.history["B"], "saved")
+            XCTAssertFalse(harness.gate.hasPendingContext)
+        }
+    }
+
+    func testInconclusiveFirstWriteHoldsNewContextUntilVerifiedOrSuperseded() {
+        for event in ["confirmed", "manual", "replaced", "expired"] {
+            let harness = AutomaticHarness(rules: ["panel": "US", "C": "IT"])
+            harness.focus = { .pendingFocus }
+            harness.submit("panel")
+            XCTAssertEqual(harness.state.appKind, "panel")
+            XCTAssertTrue(harness.gate.hasPendingContext)
+            XCTAssertTrue(harness.selected.isEmpty)
+            harness.focus = { .allowed }
+            switch event {
+            case "manual": harness.actual = "FR"
+            case "replaced": harness.submit("C")
+            case "expired": harness.resolutionDuration = 1.2
+            default: break
+            }
+            harness.clock.advance(by: 2)
+            XCTAssertEqual(harness.selected, event == "confirmed" ? ["US"] : event == "replaced" ? ["IT"] : [], event)
+            XCTAssertFalse(harness.gate.hasPendingContext)
+        }
+    }
+
+    func testUnavailableSourceListWaitsWithinTheSameDeadlineWithoutConsumingRestore() {
+        for outcome in ["recovered", "manual", "missing"] {
+            let harness = AutomaticHarness(rules: ["B": "EN"])
+            harness.usesHistoryForRules = true
+            harness.history["B"] = "Pinyin"
+            harness.sourcesReady = false
+            harness.submit("B")
+            XCTAssertEqual(harness.history["B"], "Pinyin")
+            XCTAssertTrue(harness.selected.isEmpty)
+            XCTAssertTrue(harness.gate.hasPendingContext)
+            if outcome == "manual" {
+                harness.actual = "Italian"
+                harness.observeNotification()
+            }
+            harness.sourcesReady = outcome != "missing"
+            harness.clock.advance(by: 1.5)
+            XCTAssertEqual(harness.selected, outcome == "recovered" ? ["Pinyin"] : [])
+            XCTAssertEqual(harness.history["B"], "Pinyin")
+            XCTAssertFalse(harness.gate.hasPendingContext)
+        }
+    }
+
+    func testUnidentifiedReadDoesNotConsumeRestoreOrBecomeTheNewBaseline() {
+        for missing in [1, 2, 3] {
+            let harness = AutomaticHarness(rules: ["B": "EN"])
+            harness.usesHistoryForRules = true
+            harness.history["B"] = "Pinyin"
+            harness.missingRead = missing
+            harness.submit("B")
+            if missing <= 2 {
+                XCTAssertTrue(harness.selected.isEmpty)
+                XCTAssertTrue(harness.gate.hasPendingContext)
+                XCTAssertEqual(harness.state.actualSource, "EN")
+            } else {
+                XCTAssertEqual(harness.state.pendingSelections.last?.requestedSource, "Pinyin")
+            }
+            XCTAssertEqual(harness.history["B"], "Pinyin")
+            harness.observeNotification()
+            harness.clock.advance(by: 1.2)
+            XCTAssertEqual(harness.history["B"], "Pinyin")
+            XCTAssertEqual(harness.selected, ["Pinyin"])
+            XCTAssertEqual(harness.actual, "Pinyin")
+        }
+    }
+
+    func testUnidentifiedReadbackPreservesAnOlderIntentWithoutInventingAUserChoice() {
+        let harness = AutomaticHarness(rules: ["A": "FR", "B": "DE"])
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.clock.advance(by: 0.2)
+        harness.missingRead = harness.directReads + 3
+        harness.submit("B")
+        XCTAssertEqual(harness.state.pendingSelections.map(\.requestedSource), ["FR", "DE"])
+        harness.actual = "FR"
+        harness.observeNotification()
+        XCTAssertNil(harness.history["B"])
+        harness.actual = "DE"
+        harness.observeNotification()
+        XCTAssertEqual(harness.history["B"], "DE")
+        XCTAssertEqual(harness.selected, ["FR", "DE"])
+    }
+
+    func testIndefiniteMissingSourceIsBoundedAndRevocationProtectsManualChoice() {
+        for manual in [true, false] {
+            let harness = AutomaticHarness(rules: ["B": "US"])
+            harness.alwaysMissing = true
+            harness.submit("B")
+            if manual {
+                harness.actual = "Pinyin"
+                harness.alwaysMissing = false
+                harness.observeNotification()
+            }
+            harness.clock.advance(by: 3)
+            XCTAssertTrue(harness.selected.isEmpty)
+            XCTAssertFalse(harness.gate.hasPendingContext)
+            XCTAssertLessThanOrEqual(harness.directReads, 5)
+            XCTAssertEqual(harness.history["B"], manual ? "Pinyin" : nil)
+        }
+    }
+
+    func testUnidentifiedNotificationsAreNotDeliveredAsSourceChanges() {
+        let triggers = PassthroughSubject<Void, Never>()
+        var source: String? = nil
+        var values: [String] = []
+        let token = SourceReconciliationCore.observations(tokens: triggers.eraseToAnyPublisher(),
+            readActual: { source }, observed: { _ in }).sink { values.append($0) }
+        defer { token.cancel() }
+        for value: String? in [nil, "US", nil, "US", nil, "Pinyin"] {
+            source = value
+            triggers.send(())
+        }
+        XCTAssertEqual(values, ["US", "US", "Pinyin"])
     }
 
     func testDelayedWritesRequireFreshFocusEvenBeforeAXDelivery() {
@@ -1139,6 +1300,21 @@ final class SourceReconciliationTests: XCTestCase {
         XCTAssertTrue(harness.gate.hasPendingContext)
         harness.clock.advance(by: 0.12)
         XCTAssertEqual(harness.selected, ["FR", "DE"])
+    }
+
+    func testTimerWithRevokedOwnerCannotSaveAnotherAppsUnreportedChoice() {
+        let harness = AutomaticHarness(rules: ["A": "DE", "B": "FR"])
+        harness.submit("A")
+        harness.history["B"] = "saved"
+        harness.submit("B")
+        XCTAssertTrue(harness.gate.hasPendingContext)
+        harness.focus = { .revoked }
+        harness.actual = "ZH"
+        harness.clock.advance(by: 0.13)
+        XCTAssertEqual(harness.selected, ["DE"])
+        XCTAssertFalse(harness.gate.hasPendingContext)
+        XCTAssertEqual(harness.state.inputSource, "ZH")
+        XCTAssertEqual(harness.history["B"], "saved")
     }
 
     func testPendingDeadlineReadsActualBeforeApplyingWhenNotificationIsMissing() {
@@ -1953,6 +2129,10 @@ final class SourceReconciliationTests: XCTestCase {
         var rules: [String: String]
         var usesHistoryForRules = false
         var actual = "EN"
+        var directReads = 0
+        var missingRead: Int?
+        var alwaysMissing = false
+        var sourcesReady = true
         var selectionTakesEffect = true
         var selectionAccepted = true
         var readbackAfterSelection: String?
@@ -1976,7 +2156,6 @@ final class SourceReconciliationTests: XCTestCase {
         lazy var gate = SourceReconciliationCore.AutomaticContextGate<SourceReconciliationCore.Action<String, String>>(
             now: { [weak self] in self?.clock.now ?? 0 }, schedule: { [clock] delay, action in clock.schedule(after: delay, action: action) },
             awaitingPage: { [weak self] in self?.awaitingPage == true },
-            beforeApplyingPending: { [weak self] in self?.observeNotification() },
             apply: { [weak self] in _ = self?.actions.send($0) }
         )
 
@@ -1987,7 +2166,11 @@ final class SourceReconciliationTests: XCTestCase {
                 dependencies: { [weak self] in
                     guard let self else { return nil }
                     return SourceReconciliationCore.Dependencies(
-                        readActual: { self.actual },
+                        readActual: {
+                            self.directReads += 1
+                            return self.alwaysMissing || self.missingRead == self.directReads ? nil : self.actual
+                        },
+                        sourcesReady: { self.sourcesReady },
                         rule: { context in
                             self.beforeRuleLookup(context)
                             self.ruleLookups.append(context)
@@ -2022,7 +2205,7 @@ final class SourceReconciliationTests: XCTestCase {
                                 }
                             )
                         },
-                        cache: { self.history[$0] = $1 },
+                        cache: { if self.sourcesReady { self.history[$0] = $1 } },
                         noChanges: Reason.noChanges, system: Reason.system,
                         gate: self.gate,
                         now: { self.clock.now },

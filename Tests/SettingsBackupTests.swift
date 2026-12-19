@@ -72,7 +72,7 @@ final class SettingsBackupTests: XCTestCase {
             let value = try boundaryBackup(bytes: capacity, login: login, compact: true)
             let export = try value.verifiedExport()
             XCTAssertEqual(export.data.count, capacity)
-            let recovery = try RecoveryBackupStore(directory: directory).save(export, now: Date())
+            let recovery = try RecoveryBackupStore(directory: directory).save(export, now: Date()).url
             let decoded = try SettingsBackup.decode(from: SettingsBackup.readData(from: recovery))
             let restored = try PreparedSettingsImport(decoded, over: value.preferences).backup
             XCTAssertTrue(restored.browserRules == value.browserRules)

@@ -7,9 +7,47 @@ import Foundation
 struct RecoveryBackupStore {
     private static let marker = "com.frank.InputFlow.verified-recovery-v2"
     private static let prefix = "settings-backup-"
+    private static let rollbackMarker = "com.frank.InputFlow.rolled-back-v2"
     let directory: URL
 
-    func save(_ snapshot: SettingsExport, now: Date) throws -> URL {
+    struct Receipt: Sendable {
+        let url: URL
+        fileprivate let identity: Data
+        private let device: dev_t
+        private let inode: ino_t
+        private let size: off_t
+        private let changedSeconds: time_t
+        private let changedNanoseconds: Int
+
+        fileprivate init(url: URL, identity: Data, info: stat) {
+            self.url = url
+            self.identity = identity
+            device = info.st_dev
+            inode = info.st_ino
+            size = info.st_size
+            changedSeconds = info.st_ctimespec.tv_sec
+            changedNanoseconds = info.st_ctimespec.tv_nsec
+        }
+
+        /// The worker already checked all bytes. Immediately before commit,
+        /// check only the directory and file metadata, with no further await.
+        func requireCurrentFile() throws {
+            let dir = try RecoveryBackupStore.openDirectory(url.deletingLastPathComponent())
+            defer { close(dir) }
+            var info = stat()
+            guard fstatat(dir, url.lastPathComponent, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                  info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1, info.st_uid == getuid(),
+                  info.st_dev == device, info.st_ino == inode, info.st_size == size,
+                  info.st_ctimespec.tv_sec == changedSeconds,
+                  info.st_ctimespec.tv_nsec == changedNanoseconds else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+        }
+    }
+
+    enum Outcome: Sendable { case cancelled, rolledBack, committed }
+
+    func save(_ snapshot: SettingsExport, now: Date) throws -> Receipt {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         let formatter = DateFormatter()
@@ -18,9 +56,7 @@ struct RecoveryBackupStore {
         formatter.dateFormat = "yyyy-MM-dd-HHmmssSSS"
         let name = Self.prefix + formatter.string(from: now) + "-" + UUID().uuidString.lowercased() + ".json"
         let url = directory.appendingPathComponent(name)
-        try Self.writeVerified(snapshot, to: url)
-        prune(preserving: name)
-        return url
+        return try Self.writeVerified(snapshot, to: url)
     }
 
     private static func openDirectory(_ url: URL) throws -> Int32 {
@@ -48,9 +84,10 @@ struct RecoveryBackupStore {
         return Data(hash.finalize())
     }
 
+    @discardableResult
     static func writeVerified(
         _ snapshot: SettingsExport, to url: URL, read: ((URL) throws -> Data)? = nil
-    ) throws {
+    ) throws -> Receipt {
         let dir = try openDirectory(url.deletingLastPathComponent())
         defer { close(dir) }
         let name = url.lastPathComponent
@@ -74,9 +111,21 @@ struct RecoveryBackupStore {
             }
             guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
             try file.synchronize()
-            guard fsync(dir) == 0, matches(info, directory: dir, name: name) else {
+            var final = stat()
+            guard fsync(dir) == 0, fstat(fd, &final) == 0, final.st_size == snapshot.data.count,
+                  matches(info, directory: dir, name: name) else {
                 throw CocoaError(.fileWriteUnknown)
             }
+            // Writing the xattr changes ctime. Bind the receipt to bytes
+            // read after that change, so an equal-length in-place edit made
+            // during the first readback cannot inherit a valid timestamp.
+            let receipt = Receipt(url: url, identity: markerValue, info: final)
+            try file.seek(toOffset: 0)
+            guard try SettingsBackup.readData(from: file) == snapshot.data else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try receipt.requireCurrentFile()
+            return receipt
         } catch {
             // Never remove a replacement entry or recursively delete a directory.
             removeOwned(info, directory: dir, name: name, requireMarker: false)
@@ -97,7 +146,13 @@ struct RecoveryBackupStore {
         return UUID(uuidString: uuid)?.uuidString.lowercased() == uuid
     }
 
-    private static func verifiedEntry(_ name: String, dir: Int32) -> stat? {
+    private struct Entry {
+        let name: String
+        let info: stat
+        let rolledBack: Bool
+    }
+
+    private static func verifiedEntry(_ name: String, dir: Int32, identity: Data? = nil) -> Entry? {
         guard Self.isAutomaticName(name) else { return nil }
         var info = stat()
         guard fstatat(dir, name, &info, AT_SYMLINK_NOFOLLOW) == 0,
@@ -106,31 +161,70 @@ struct RecoveryBackupStore {
         let fd = openat(dir, name, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
-        var record = Data(count: SHA256.byteCount)
-        let count = record.withUnsafeMutableBytes {
-            fgetxattr(fd, Self.marker, $0.baseAddress, $0.count, 0, 0)
+        func attribute(_ key: String) -> Data? {
+            var data = Data(count: SHA256.byteCount)
+            let count = data.withUnsafeMutableBytes {
+                fgetxattr(fd, key, $0.baseAddress, $0.count, 0, 0)
+            }
+            return count == data.count ? data : nil
         }
-        guard count == record.count,
+        var opened = stat()
+        guard fstat(fd, &opened) == 0, opened.st_dev == info.st_dev, opened.st_ino == info.st_ino,
+              let record = attribute(marker), identity == nil || record == identity,
               let data = try? SettingsBackup.readData(from: FileHandle(fileDescriptor: fd, closeOnDealloc: false)),
-              Self.ownership(name, info: info, data: data) == record,
-              Self.matches(info, directory: dir, name: name) else { return nil }
-        return info
+              ownership(name, info: info, data: data) == record,
+              matches(info, directory: dir, name: name) else { return nil }
+        return Entry(name: name, info: info, rolledBack: attribute(rollbackMarker) == record)
     }
 
-    private func prune(preserving current: String) {
-        guard let dir = try? Self.openDirectory(directory) else { return }
+    /// Only the verified file created by this operation is eligible for
+    /// cancellation cleanup. Earlier recovery points rotate only after commit.
+    func finish(_ recovery: Receipt, outcome: Outcome) {
+        guard recovery.url.deletingLastPathComponent().standardizedFileURL == directory.standardizedFileURL,
+              let dir = try? Self.openDirectory(directory) else { return }
         defer { close(dir) }
+        let name = recovery.url.lastPathComponent
+        guard let current = Self.verifiedEntry(name, dir: dir, identity: recovery.identity) else { return }
+        if outcome == .cancelled {
+            Self.removeOwned(current.info, directory: dir, name: name, requireMarker: true)
+            return
+        }
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return }
-        let older = names.compactMap { name -> (name: String, info: stat)? in
-            guard name != current, let info = Self.verifiedEntry(name, dir: dir) else { return nil }
-            return (name, info)
-        }.sorted {
+        let previous = names.compactMap { $0 == name ? nil : Self.verifiedEntry($0, dir: dir) }
+        if outcome == .rolledBack {
+            // Keep one recovery snapshot after a failed save, including across
+            // launches. A repeat failure cannot displace any previous file.
+            if previous.contains(where: \.rolledBack) {
+                Self.removeOwned(current.info, directory: dir, name: name, requireMarker: true)
+            } else {
+                Self.markRollback(current, dir: dir, identity: recovery.identity)
+            }
+            return
+        }
+
+        let ordered = previous.sorted {
+            // A failed transaction never outranks a committed restore point.
+            if $0.rolledBack != $1.rolledBack { return !$0.rolledBack }
             let lhs = $0.info.st_birthtimespec
             let rhs = $1.info.st_birthtimespec
             return (lhs.tv_sec, lhs.tv_nsec, $0.name) > (rhs.tv_sec, rhs.tv_nsec, $1.name)
         }
-        for entry in older.dropFirst(9) {
+        for entry in ordered.dropFirst(9) {
+            guard Self.matches(current.info, directory: dir, name: name) else { return }
             Self.removeOwned(entry.info, directory: dir, name: entry.name, requireMarker: true)
+        }
+    }
+
+    private static func markRollback(_ current: Entry, dir: Int32, identity: Data) {
+        let fd = openat(dir, current.name, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_dev == current.info.st_dev, info.st_ino == current.info.st_ino,
+              matches(info, directory: dir, name: current.name) else { return }
+        // A filesystem that refuses the marker leaves an extra verified file.
+        _ = identity.withUnsafeBytes {
+            fsetxattr(fd, rollbackMarker, $0.baseAddress, $0.count, 0, XATTR_CREATE)
         }
     }
 

@@ -49,6 +49,14 @@ extension BrowserRule {
         case noMatch
         case timedOut
         case unavailable
+        case resourceLimit
+
+        var canRetry: Bool {
+            switch self {
+            case .timedOut, .unavailable: return true
+            case .matched, .noMatch, .resourceLimit: return false
+            }
+        }
 
         var rule: BrowserRule? {
             guard case let .matched(rule) = self else { return nil }
@@ -58,7 +66,7 @@ extension BrowserRule {
         var isComplete: Bool {
             switch self {
             case .matched, .noMatch: return true
-            case .timedOut, .unavailable: return false
+            case .timedOut, .unavailable, .resourceLimit: return false
             }
         }
     }
@@ -114,7 +122,7 @@ extension BrowserRule {
             case .notMatched: continue
             // Do not jump past an unresolved higher-priority rule to a lower one.
             case .timedOut: return .timedOut
-            case .failed: return .unavailable
+            case .failed: return .resourceLimit
             }
         }
         return .noMatch

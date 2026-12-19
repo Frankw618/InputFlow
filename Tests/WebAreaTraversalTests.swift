@@ -75,6 +75,25 @@ final class WebAreaTraversalTests: XCTestCase {
         XCTAssertEqual(countReads, ["window"])
     }
 
+    func testAddressBarToolbarSuggestionsNeverConsumeTheSelectedPagesBudget() {
+        var inspected: [String] = []
+        let result = BoundedWebAreaTraversal.first(
+            root: "AXWindow", limits: .init(maxNodes: 5, maxDepth: 4, maxDuration: 1),
+            read: { $0 }, matches: { $0 == "AXWebArea" || $0 == "suggestion" },
+            children: { node, role, maximum in
+                let items = node == "AXWindow" ? ["AXTabGroup", "AXToolbar"] :
+                    (node == "AXToolbar" ? Array(repeating: "suggestion", count: 95) : ["AXWebArea"])
+                return QueryWebAreaService.readChildren(
+                    role: role, maximum: maximum,
+                    count: { inspected.append(node); return items.count },
+                    values: { Array(items.prefix($0)) }
+                )
+            }
+        )
+        XCTAssertEqual(result, "AXWebArea")
+        XCTAssertEqual(inspected, ["AXWindow", "AXTabGroup"])
+    }
+
     func testChildReadsRespectAvailableCountAndRemainingBudget() {
         var requestedCounts: [Int] = []
         for (available, maximum) in [(2, 255), (500, 3)] {

@@ -10,14 +10,19 @@ struct ApplicationDetail: View {
     @State private var doRestoreKeyboardState = NSToggleViewState.off
     @State private var doNotRestoreKeyboardState = NSToggleViewState.off
 
-    var mixed: Bool {
-        Set(selectedApp.map { $0.inputSourceId ?? "" }).count > 1
+    /// Compare the actual provider and mode, keeping unknown identifiers
+    /// distinct so opening a multi-selection never rewrites an unavailable IME.
+    static func keyboardSelection(for rules: Set<AppRule>, available: [PickerItem],
+                                  resolve: (String?) -> String?) -> PickerItem {
+        let ids = Set(rules.map { rule in resolve(rule.inputSourceId) ?? rule.inputSourceId ?? "" })
+        guard ids.count <= 1 else { return .mixed }
+        return .inputSourceSelection(rawID: ids.first, available: available)
     }
 
     var items: [PickerItem] {
-        let available = (mixed ? [PickerItem.mixed] : []) + PickerItem.sourceChoices(InputSource.sources)
+        let available = PickerItem.sourceChoices(InputSource.sources)
         guard let forceKeyboard, !available.contains(where: { $0.id == forceKeyboard.id }) else { return available }
-        return available + [forceKeyboard]
+        return forceKeyboard == .mixed ? [.mixed] + available : available + [forceKeyboard]
     }
 
     var body: some View {
@@ -111,17 +116,9 @@ struct ApplicationDetail: View {
     }
 
     func updateForceKeyboardId() {
-        if mixed {
-            forceKeyboard = PickerItem.mixed
-        } else if let keyboard = selectedApp.first?.forcedKeyboard {
-            forceKeyboard = PickerItem(
-                id: keyboard.persistentIdentifier,
-                title: keyboard.name,
-                toolTip: keyboard.persistentIdentifier
-            )
-        } else {
-            forceKeyboard = .inputSourceSelection(rawID: selectedApp.first?.inputSourceId, available: [])
-        }
+        let sources = InputSource.sources
+        forceKeyboard = Self.keyboardSelection(for: selectedApp, available: PickerItem.sourceChoices(sources),
+                                               resolve: InputSource.sourceResolver(in: sources))
     }
 
     func updateDoRestoreKeyboardState() {

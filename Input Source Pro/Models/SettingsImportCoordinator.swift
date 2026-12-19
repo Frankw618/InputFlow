@@ -153,29 +153,46 @@ final class SettingsImportCoordinator: ObservableObject {
 
     func performImport(from url: URL) async throws -> Outcome {
         let original = revision()
+        func requireCurrentSettings() throws {
+            guard revision() == original else { throw RuleValidationError.pendingChanges }
+            try Task.checkCancellation()
+        }
+
+        try Task.checkCancellation()
         let backup = try await readBackup(url)
-        guard revision() == original else { throw RuleValidationError.pendingChanges }
+        try requireCurrentSettings()
         guard confirm(backup) else { return .cancelled }
-        guard revision() == original else { throw RuleValidationError.pendingChanges }
+        try requireCurrentSettings()
         let current = try await exportCurrentSettings()
-        let (prepared, recoveryURL) = try await io.prepare(
+        try requireCurrentSettings()
+        let (prepared, recovery) = try await io.prepare(
             backup, replacing: current, in: backupDirectory, now: now()
         )
-        guard revision() == original else { throw RuleValidationError.pendingChanges }
-        try Task.checkCancellation()
-        try applyBackup(prepared)
-
-        var requiresLoginApproval = false
-        if let enabled = backup.preferences.isLaunchAtLogin {
-            do {
-                requiresLoginApproval = try updateLoginSetting(enabled)
-            } catch {
-                // Rules have already committed. Report that partial outcome and
-                // the verified recovery file instead of claiming a rollback.
-                throw Failure.loginSettingFailed(backupURL: recoveryURL, detail: error.localizedDescription)
-            }
+        do {
+            try requireCurrentSettings()
+            try recovery.requireCurrentFile()
+        } catch {
+            await io.finish(recovery, outcome: .cancelled)
+            throw error
         }
-        return .imported(backupURL: recoveryURL, requiresLoginApproval: requiresLoginApproval)
+        do {
+            try applyBackup(prepared)
+        } catch {
+            await io.finish(recovery, outcome: .rolledBack)
+            throw error
+        }
+
+        // No suspension between the database commit and the requested login
+        // change. Even a partial login failure leaves a committed replacement.
+        let login = Result { try backup.preferences.isLaunchAtLogin.map(updateLoginSetting) ?? false }
+        await io.finish(recovery, outcome: .committed)
+        let requiresLoginApproval: Bool
+        do {
+            requiresLoginApproval = try login.get()
+        } catch {
+            throw Failure.loginSettingFailed(backupURL: recovery.url, detail: error.localizedDescription)
+        }
+        return .imported(backupURL: recovery.url, requiresLoginApproval: requiresLoginApproval)
     }
 
     private static func confirmReplacement(_ backup: SettingsBackup) -> Bool {

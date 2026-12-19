@@ -55,7 +55,7 @@ final class BrowserRuleLookupCache {
                 return .matched(rule)
             case .noMatch: return .noMatch
             case .timedOut: return .timedOut
-            case .unavailable: return .unavailable
+            case .unavailable: return .resourceLimit
             }
         } catch {
             invalidate()

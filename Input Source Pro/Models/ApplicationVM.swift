@@ -4,7 +4,12 @@ import Combine
 
 @MainActor
 final class ApplicationVM: ObservableObject {
-    @Published private(set) var appKind: AppKind? = nil
+    private(set) var appKind: AppKind?
+    private let switching = PassthroughSubject<AppKind?, Never>()
+    var selectionContexts: AnyPublisher<AppKind?, Never> {
+        // TIS may only become available after several deduplicated address edits.
+        switching.prepend(appKind).eraseToAnyPublisher()
+    }
     @Published private(set) var appsDiff: AppsDiff<NSRunningApplication> = .empty
 
     private var subscriptions = Set<AnyCancellable>()
@@ -52,9 +57,11 @@ final class ApplicationVM: ObservableObject {
 
     private let verifiedPage = PassthroughSubject<Void, Never>()
     var pageVerifications: AnyPublisher<Void, Never> { verifiedPage.eraseToAnyPublisher() }
-    var awaitingBrowserPage: Bool { browser.isReading }
+    var awaitingBrowserPage: Bool { browser.hasUnverifiedPage }
+    var waitingForBrowserSelection: Bool { browser.isReading }
+    var confirmedBrowserPageFocus: Bool { browser.confirmedPageFocus }
     var browserFocusRevision: UInt { browser.focusRevision }
-    var pageWillVerify: AnyPublisher<Void, Never> { browser.willVerify }
+    var pageWillVerify: AnyPublisher<BrowserObservation.Verification, Never> { browser.willVerify }
     private let invalidation = PassthroughSubject<Void, Never>()
     var pendingSelectionInvalidations: AnyPublisher<Void, Never> { invalidation.eraseToAnyPublisher() }
     private let ordinary = PassthroughSubject<AppKind?, Never>()
@@ -64,6 +71,7 @@ final class ApplicationVM: ObservableObject {
     private let browser = BrowserObservation()
     private var session = FocusSession<NSRunningApplication, UIElement>()
     private var recheck: AnyCancellable?
+    private var departingPanel: NSRunningApplication?
     private var health = PanelHealth<NSRunningApplication>()
     private var confirmedPanel: NSRunningApplication?
     private var refreshPage = false
@@ -103,6 +111,7 @@ final class ApplicationVM: ObservableObject {
     private func watchContextChanges(_ triggers: AnyPublisher<InputSourceVM.Trigger, Never>) {
         ApplicationObservation.contexts(
             observations: ordinary.eraseToAnyPublisher(), forcedRefreshes: forced.eraseToAnyPublisher(),
+            recordLatest: { [weak self] in self?.appKind = $0 },
             sameContext: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) }
         )
         .sink { [weak self] context in
@@ -113,7 +122,7 @@ final class ApplicationVM: ObservableObject {
             } else {
                 InputSourceDiagnostics.record("application.observed none")
             }
-            self?.appKind = context
+            self?.switching.send(context)
         }
         .store(in: &subscriptions)
 
@@ -163,7 +172,7 @@ final class ApplicationVM: ObservableObject {
         forcePublication = false
         subject.send(context)
         // Even an unchanged result can release work that was held during AX reads.
-        if context?.getBrowserInfo() != nil && !browser.isReading { verifiedPage.send(()) }
+        if context?.getBrowserInfo() != nil && !awaitingBrowserPage { verifiedPage.send(()) }
     }
 
     private func events(_ config: Configuration, triggers: AnyPublisher<InputSourceVM.Trigger, Never>)
@@ -222,6 +231,7 @@ final class ApplicationVM: ObservableObject {
         if event == nil { forcePublication = false }
         guard config.active, suspensions.isEmpty else {
             session = .init()
+            departingPanel = nil
             return nil
         }
         let previous = session.owner
@@ -249,14 +259,20 @@ final class ApplicationVM: ObservableObject {
         case .retry: break
         }
         let usesAX = config.usesAX && preferencesVM.permissionsVM.isAccessibilityEnabled
+        func ordinaryFrontmost() -> NSRunningApplication? {
+            guard let host = NSWorkspace.shared.frontmostApplication,
+                  !NSApplication.isSpotlightApp(host.bundleIdentifier), !host.isTerminated else { return nil }
+            return host
+        }
         let (decision, window) = usesAX
             ? FocusResolver.system(checkingPanel: checkingPanel, previous: previous)
-            : (.confirmed(NSWorkspace.shared.frontmostApplication), nil)
+            : (.confirmed(ordinaryFrontmost()), nil)
         let owner: NSRunningApplication?
         switch decision {
         case .permissionLost:
             preferencesVM.permissionsVM.refresh()
-            owner = NSWorkspace.shared.frontmostApplication
+            departingPanel = nil
+            owner = ordinaryFrontmost()
         case .pending:
             let step: Int
             if case .retry(let n) = event { step = n } else { step = 0 }
@@ -273,22 +289,21 @@ final class ApplicationVM: ObservableObject {
                     self?.retries.send(.retry(step + 1))
                 }
             }
-            if case .rules = event {
-                // Never reapply a new rule to an unconfirmed stale owner.
-                session = .init()
-                return nil
-            }
-            let host = NSWorkspace.shared.frontmostApplication
-            if let previous, !previous.isTerminated {
-                // Missing AX data alone cannot certify a panel exit. Ordinary
-                // workspace activation still works when AX remains unavailable.
-                if wasPanel || previous == host || step < 3 { return target(previous, usesAX: usesAX) }
-            }
-            guard !checkingPanel || step == 3 else { return nil }
-            owner = host
+            let refreshing: Bool
+            if case .rules = event { refreshing = true } else { refreshing = false }
+            let candidate = session.pendingOwner(
+                frontmost: ordinaryFrontmost(), checkingPanel: checkingPanel,
+                refreshingRules: refreshing, step: step, isPanel: wasPanel,
+                exited: previous?.isTerminated == true
+            )
+            return candidate.map { target($0, usesAX: usesAX) }
         case .confirmed(let resolved):
             recheck = nil
             owner = resolved
+            // Revalidate an empty-panel exit at the write boundary even when
+            // macOS has not repopulated its system-wide AX attributes yet.
+            // A host with ordinary windows can itself support floating panels.
+            departingPanel = usesAX && wasPanel && previous != owner ? previous : nil
             if case .independent = event,
                let panel = health.independent(previous: previous, current: owner,
                                               isPanel: { NSApplication.isFloatingApp($0.bundleIdentifier) }),
@@ -305,23 +320,25 @@ final class ApplicationVM: ObservableObject {
         return target(owner, usesAX: usesAX)
     }
 
-    /// Delayed retries must still belong to the same page, owner and panel.
+    /// Validate both immediate and delayed writes against the latest observation.
     func selectionFocus(_ context: AppKind) -> SelectionAuthorization {
         let app = context.getApp()
         guard suspensions.isEmpty, !app.isTerminated,
-              context.isSameAppOrWebsite(with: appKind, detectAddressBar: true) else { return .revoked }
+              context.authorizesSelection(in: appKind, hasAddressDefault:
+                InputSource.resolvePersistedIdentifier(preferencesVM.preferences.browserAddressDefaultKeyboardId) != nil
+              ) else { return .revoked }
         guard preferencesVM.permissionsVM.isAccessibilityEnabled else {
             return FocusResolver.withoutAX(bundleIdentifier: app.bundleIdentifier,
                                            isWebsite: context.getBrowserInfo() != nil,
                                            isFrontmost: app == NSWorkspace.shared.frontmostApplication)
         }
-        if context.getBrowserInfo() != nil && awaitingBrowserPage { return .pendingFocus }
+        if context.getBrowserInfo() != nil && waitingForBrowserSelection { return .pendingFocus }
         return ownerAuthorization(app)
     }
 
     private func ownerAuthorization(_ app: NSRunningApplication) -> SelectionAuthorization {
         guard suspensions.isEmpty, session.owner == app, !app.isTerminated else { return .revoked }
-        let (decision, window) = FocusResolver.system(checkingPanel: true, previous: session.owner)
+        let (decision, window) = FocusResolver.system(checkingPanel: true, previous: departingPanel ?? session.owner)
         if case .permissionLost = decision { preferencesVM.permissionsVM.refresh() }
         return session.authorization(for: app, decision: decision, window: window)
     }

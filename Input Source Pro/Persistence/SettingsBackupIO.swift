@@ -48,9 +48,15 @@ actor SettingsBackupIO {
     }
 
     func prepare(_ backup: SettingsBackup, replacing current: SettingsExport,
-                 in directory: URL, now: Date) throws -> (PreparedSettingsImport, URL) {
+                 in directory: URL, now: Date) throws -> (PreparedSettingsImport, RecoveryBackupStore.Receipt) {
+        try Task.checkCancellation()
         let prepared = try PreparedSettingsImport(backup, over: current.preferences)
+        try Task.checkCancellation()
         let recovery = try RecoveryBackupStore(directory: directory).save(current, now: now)
         return (prepared, recovery)
+    }
+
+    func finish(_ recovery: RecoveryBackupStore.Receipt, outcome: RecoveryBackupStore.Outcome) {
+        RecoveryBackupStore(directory: recovery.url.deletingLastPathComponent()).finish(recovery, outcome: outcome)
     }
 }

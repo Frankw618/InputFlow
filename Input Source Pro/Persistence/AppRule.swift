@@ -30,10 +30,3 @@ extension AppRule {
         return NSWorkspace.shared.icon(forFile: path.path)
     }
 }
-
-extension AppRule {
-    @MainActor
-    var forcedKeyboard: InputSource? {
-        return InputSource.resolvePersistedIdentifier(inputSourceId)
-    }
-}

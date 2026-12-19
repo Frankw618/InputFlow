@@ -11,7 +11,6 @@ enum FocusResolver {
         return UIElement(element)
     }()
 
-
     enum Reading<Owner> {
         case focused(Owner)
         case missing
@@ -46,7 +45,7 @@ enum FocusResolver {
         let focused = readApplication()
         switch focused {
         case .denied: return .permissionLost
-        case let .focused(app) where !checkingPanel && !isPanel(app):
+        case let .focused(app) where !checkingPanel && !isPanel(app) && app == frontmost:
             return .confirmed(app)
         default: break
         }
@@ -54,7 +53,9 @@ enum FocusResolver {
         case .denied: return .permissionLost
         case let .focused(element):
             if case let .focused(app) = focused, element != app {
-                if isPanel(app) || isPanel(element) { return .pending }
+                // During a regular activation, the element and the workspace
+                // can agree on a new owner before AXFocusedApplication catches up.
+                if isPanel(app) || isPanel(element) || element == frontmost { return .pending }
                 return .confirmed(app)
             }
             // A remote UI helper must not steal ordinary application history.
@@ -112,7 +113,8 @@ enum FocusResolver {
                 // system attributes at noValue indefinitely. A successful empty
                 // window list plus a live, focused host window proves departure.
                 guard let previous, NSApplication.isFloatingApp(previous.bundleIdentifier),
-                      let host, host != previous, !host.isTerminated else { return false }
+                      let host, host != previous, !host.isTerminated,
+                      !NSApplication.isSpotlightApp(host.bundleIdentifier) else { return false }
                 if previous.isTerminated { return true }
                 let panel = AXUIElementCreateApplication(previous.processIdentifier)
                 var count: CFIndex = -1
@@ -134,13 +136,36 @@ enum FocusResolver {
 struct FocusSession<Owner: Equatable, Window: Equatable> {
     private(set) var owner: Owner?
     private var window: Window?
+    private var awaitingRuleConfirmation = false
+
+    /// Public context may need to become nil on a rule edit. Keep the previous
+    /// verified owner and window internally until AX can confirm the handoff.
+    mutating func pendingOwner(
+        frontmost: Owner?, checkingPanel: Bool, refreshingRules: Bool, step: Int,
+        isPanel: Bool, exited: Bool
+    ) -> Owner? {
+        if exited { self = .init() }
+        if refreshingRules {
+            awaitingRuleConfirmation = true
+            return nil
+        }
+        if let owner, isPanel || owner == frontmost || step < 3 {
+            if !awaitingRuleConfirmation { return owner }
+            if isPanel || step < 3 { return nil }
+        }
+        guard !checkingPanel || step >= 3 else { return nil }
+        // Ordinary activation may outlive a nonresponsive application. It is
+        // still checked again against system focus before an input-source write.
+        _ = accept(frontmost, window: nil)
+        return frontmost
+    }
 
     /// Validate a previous decision without mutating the observed session.
     /// A missing answer may recover. A confirmed departure revokes the request.
     func authorization(
         for app: Owner, decision: FocusResolver.Decision<Owner>, window: Window?
     ) -> SelectionAuthorization {
-        guard owner == app else { return .revoked }
+        guard owner == app, !awaitingRuleConfirmation else { return .revoked }
         switch decision {
         case .permissionLost: return .revoked
         case .pending: return .pendingFocus
@@ -151,6 +176,7 @@ struct FocusSession<Owner: Equatable, Window: Equatable> {
     }
 
     mutating func accept(_ newOwner: Owner?, window newWindow: Window?) -> Bool {
+        awaitingRuleConfirmation = false
         if owner != newOwner {
             owner = newOwner
             window = newWindow

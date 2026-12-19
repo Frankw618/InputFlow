@@ -20,15 +20,23 @@ class StatusItemController {
     private var currentRuleMenu: NSMenuItem? {
         guard let context = applicationVM.appKind else { return nil }
         let app = context.getApp()
-        guard app.bundleIdentifier != nil else { return nil }
+        guard !app.isTerminated, app.bundleIdentifier != nil else { return nil }
         if let url = context.ruleMenuURL(reading: applicationVM.awaitingBrowserPage), let host = url.host {
             return ruleMenu(for: app, name: host, sourceKey: \BrowserRule.inputSourceId,
                             lookup: { [preferencesVM] in preferencesVM.getBrowserRule(url: url) },
-                            save: { [preferencesVM] in preferencesVM.setBrowserInputSource($0, for: url) })
+                            save: { [applicationVM, preferencesVM] source in
+                                guard !app.isTerminated, applicationVM.appKind?.getApp() == app,
+                                      applicationVM.appKind?.ruleMenuURL(reading: applicationVM.awaitingBrowserPage) == url
+                                else { return false }
+                                return preferencesVM.setBrowserInputSource(source, for: url)
+                            })
         }
         let menu = ruleMenu(for: app, name: app.ruleDisplayName, sourceKey: \AppRule.inputSourceId,
                             lookup: { [preferencesVM] in preferencesVM.getAppCustomization(app: app) },
-                            save: { [preferencesVM] in preferencesVM.setForceKeyboard(for: app, $0) })
+                            save: { [applicationVM, preferencesVM] source in
+                                guard !app.isTerminated, applicationVM.appKind?.getApp() == app else { return false }
+                                return preferencesVM.setForceKeyboard(for: app, source)
+                            })
         menu.toolTip = app.bundleIdentifier
         return menu
     }
@@ -41,7 +49,7 @@ class StatusItemController {
         let sources = InputSource.sources
         let selection = RuleMenuSelection(
             changes: preferencesVM.runtimeRuleChanges, inputSourceKeyPath: sourceKey,
-            lookup: lookup, resolveSourceID: Self.sourceResolver(in: sources)
+            lookup: lookup, resolveSourceID: InputSource.sourceResolver(in: sources)
         )
         let choices: [InputSource?] = [nil] + sources
         var items: [NSMenuItem] = []
@@ -61,15 +69,6 @@ class StatusItemController {
             }
         }
         return NSMenuItem(title: String(format: "Default Keyboard for %@".i18n(), name), submenuItems: items)
-    }
-
-    private static func sourceResolver(in sources: [InputSource]) -> (String?) -> String? {
-        let identifiers = sources.map { (sourceID: $0.id, inputModeID: $0.inputModeID) }
-        return { rawID in
-            guard let rawID, !rawID.isEmpty,
-                  let index = InputSource.resolvedSourceIndex(rawID, in: identifiers) else { return nil }
-            return sources[index].persistentIdentifier
-        }
     }
 
     var settingsMenu: NSMenuItem? {

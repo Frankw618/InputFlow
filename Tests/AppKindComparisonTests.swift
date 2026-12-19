@@ -1,10 +1,54 @@
 import AppKit
+import Combine
 import XCTest
 @testable import Input_Source_Pro
 
 @MainActor
 final class AppKindComparisonTests: XCTestCase {
     private let app = NSRunningApplication.current
+
+    func testDeferredWebsiteSelectionCannotEscapeToAnotherAddressBarTab() {
+        let first = browser(url: URL(string: "https://first.example/"), addressBarFocused: true)
+        XCTAssertTrue(first.authorizesSelection(in: first, hasAddressDefault: false))
+        for next in [URL.newtab, nil, URL(string: "https://other.example/")] {
+            let address = browser(url: next, addressBarFocused: true)
+            XCTAssertTrue(first.isSameAppOrWebsite(with: address, detectAddressBar: true))
+            XCTAssertFalse(first.authorizesSelection(in: address, hasAddressDefault: false))
+            XCTAssertTrue(first.authorizesSelection(in: address, hasAddressDefault: true))
+            XCTAssertFalse(first.authorizesSelection(in: browser(url: next, addressBarFocused: false),
+                                                     hasAddressDefault: true))
+        }
+        XCTAssertFalse(first.authorizesSelection(in: nil, hasAddressDefault: true))
+    }
+
+    func testAddressBarMenuFollowsLatestTabWithoutReapplyingSelection() {
+        let events = PassthroughSubject<AppKind?, Never>()
+        let forced = PassthroughSubject<AppKind?, Never>()
+        var latest: AppKind?
+        var selectionCount = 0
+        let token = ApplicationObservation.contexts(
+            observations: events.eraseToAnyPublisher(), forcedRefreshes: forced.eraseToAnyPublisher(),
+            recordLatest: { latest = $0 },
+            sameContext: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) }
+        ).sink { context in
+            selectionCount += 1
+            XCTAssertEqual(latest?.getBrowserInfo()?.url, context?.getBrowserInfo()?.url,
+                           "Selection authorization must see the incoming page, including the first event")
+        }
+        defer { token.cancel() }
+        for url: URL? in [URL(string: "https://first.example"), .newtab, nil, URL(string: "https://other.example")] {
+            events.send(browser(url: url, addressBarFocused: true))
+            XCTAssertEqual(latest?.ruleMenuURL(reading: false), url)
+            XCTAssertNil(latest?.ruleMenuURL(reading: true))
+            XCTAssertEqual(selectionCount, 1)
+        }
+        forced.send(browser(url: .newtab, addressBarFocused: true))
+        XCTAssertEqual(selectionCount, 2)
+        XCTAssertEqual(latest?.ruleMenuURL(reading: false), .newtab)
+        events.send(nil)
+        XCTAssertNil(latest)
+        XCTAssertEqual(selectionCount, 3)
+    }
 
     func testChoiceMadeWhileLoadingSurvivesRecoveryButDoesNotLeakIntoNavigation() {
         let first = browser(url: URL(string: "https://example.com/1"), addressBarFocused: false)
@@ -54,6 +98,26 @@ final class AppKindComparisonTests: XCTestCase {
             XCTAssertFalse(choice.shouldApply(next, after: first, focusRevision: 2))
             XCTAssertNil(choice.verified(next), "Uncertain ownership never mutates other website history")
         }
+    }
+
+    func testKnownPageWithAnIncompleteMatchRespectsVerifiedAddressAndNavigationChanges() {
+        let url = URL(string: "https://first.example/")
+        let incomplete = AppKind.browser(app: app, info: AppKind.makeBrowserInfo(
+            url: url, rule: nil, isFocusedOnAddressBar: false, isRuleLookupComplete: false
+        ))
+        for next in [browser(url: url, addressBarFocused: true),
+                     browser(url: URL(string: "https://second.example/"), addressBarFocused: false)] {
+            var choice = BrowserChoice<String>()
+            choice.externalChange("Pinyin", in: incomplete, reading: false, focusRevision: 1)
+            XCTAssertTrue(choice.shouldApply(next, after: incomplete, focusRevision: 2))
+            XCTAssertNil(choice.verified(next))
+        }
+        var choice = BrowserChoice<String>()
+        choice.externalChange("Pinyin", in: incomplete, reading: false, focusRevision: 1)
+        let samePage = browser(url: url, addressBarFocused: false)
+        XCTAssertFalse(choice.shouldApply(samePage, after: incomplete, focusRevision: 2))
+        XCTAssertEqual(choice.verified(samePage), "Pinyin", "An unchanged URL can use the confirmed Restore key")
+        XCTAssertNil(choice.verified(samePage))
     }
 
     func testRuleRefreshSurvivesUnknownPageWithoutSuppressingTheNextMatch() {

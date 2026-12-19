@@ -2,11 +2,11 @@ import Carbon
 import Foundation
 
 enum SelectionAuthorization: Equatable {
-    case allowed, pendingFocus, revoked
+    case allowed, pendingFocus, pendingSource, revoked
 }
 
 enum InputSelectionResult: Equatable {
-    case unchanged, unavailable, revoked, pendingFocus, accepted
+    case unchanged, unavailable, revoked, pendingFocus, pendingSource, accepted
     case rejected(OSStatus)
 
     init(status: OSStatus) {
@@ -30,12 +30,12 @@ enum InputSourceSwitcher {
         let isSelectable: Bool
     }
 
-    private static func descriptor(_ source: TISInputSource) -> Descriptor {
+    private static func descriptor(_ source: InputSource) -> Descriptor {
         Descriptor(
             inputSourceID: source.id,
             inputModeID: source.inputModeID,
-            isEnabled: source.isEnabled,
-            isSelectable: source.isSelectable
+            isEnabled: source.tisInputSource.isEnabled == true,
+            isSelectable: source.tisInputSource.isSelectable == true
         )
     }
 
@@ -67,12 +67,13 @@ enum InputSourceSwitcher {
         authorizeSelection: (() -> SelectionAuthorization)? = nil,
         onSelectionAttempt: () -> Void = {}
     ) -> InputSelectionResult {
-        selectResolvedInputSource(
+        guard let sources = InputSource.selectableSources() else { return .pendingSource }
+        return selectResolvedInputSource(
             resolve: {
                 let target = matchingSource(
                     sourceID: inputSource.id, inputModeID: inputSource.inputModeID,
-                    in: inputSourceList(), describe: descriptor
-                )
+                    in: sources, describe: descriptor
+                )?.tisInputSource
                 if target == nil {
                     InputSourceDiagnostics.record("switch.unavailable source=\(inputSource.id) mode=\(inputSource.inputModeID ?? "nil")")
                 }
@@ -105,14 +106,10 @@ enum InputSourceSwitcher {
         switch authorizeSelection?() ?? .allowed {
         case .allowed: break
         case .pendingFocus: return .pendingFocus
+        case .pendingSource: return .pendingSource
         case .revoked: return .revoked
         }
         onSelectionAttempt()
         return select(target)
-    }
-
-    private static func inputSourceList() -> [TISInputSource] {
-        let sources = TISCreateInputSourceList(nil, false).takeRetainedValue() as NSArray
-        return sources as? [TISInputSource] ?? []
     }
 }

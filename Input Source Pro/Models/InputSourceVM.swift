@@ -20,7 +20,7 @@ class InputSourceVM: ObservableObject {
             tokens: inputSourceChangesSubject.eraseToAnyPublisher(),
             readActual: { InputSource.getCurrentInputSource() },
             observed: { InputSourceDiagnostics.record("inputSource.observed source=\($0.persistentIdentifier)") }
-        ).filter { !$0.id.isEmpty }.eraseToAnyPublisher()
+        )
 
         watchSystemNotification()
 
@@ -46,8 +46,8 @@ class InputSourceVM: ObservableObject {
         onSelectionAttempt: () -> Void = {}
     ) -> InputSelectionResult {
         InputSourceDiagnostics.record("inputSource.select source=\(inputSource.persistentIdentifier) pid=\(app?.processIdentifier ?? 0)")
-        let actual = InputSource.getCurrentInputSource()
-        return Self.selectIfNeeded(inputSource, readActual: { actual }, isIdentified: { !$0.id.isEmpty }) { source in
+        guard let actual = InputSource.getCurrentInputSource() else { return .pendingSource }
+        return Self.selectIfNeeded(inputSource, readActual: { actual }, isIdentified: \.isIdentified) { source in
             guard expected == nil || expected == actual else { return .revoked }
             return InputSourceSwitcher.switchToInputSource(
                 source, expected: actual, authorizeSelection: authorizeSelection,

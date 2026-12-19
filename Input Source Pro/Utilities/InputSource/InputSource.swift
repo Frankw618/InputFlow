@@ -7,9 +7,10 @@ final class InputSource {
 
     let tisInputSource: TISInputSource
 
-    var id: String { tisInputSource.id }
+    let id: String
     var name: String { tisInputSource.name }
-    var inputModeID: String? { tisInputSource.inputModeID }
+    let inputModeID: String?
+    let isIdentified: Bool
     var persistentIdentifier: String {
         if let inputModeID = normalizedInputModeID {
             return "\(id)\(Self.persistentIdentifierSeparator)\(inputModeID)"
@@ -36,6 +37,18 @@ final class InputSource {
 
     init(tisInputSource: TISInputSource) {
         self.tisInputSource = tisInputSource
+        // A later transient TIS failure cannot change a captured baseline.
+        id = tisInputSource.id
+        inputModeID = tisInputSource.inputModeID
+        isIdentified = Self.hasCompleteIdentity(sourceID: id, type: tisInputSource.inputSourceType,
+                                                inputModeID: inputModeID)
+    }
+
+    /// A physical layout can legitimately lack a mode. A live input mode
+    /// without its mode ID must not be confused with a stored bare source ID.
+    static func hasCompleteIdentity(sourceID: String, type: String?, inputModeID: String?) -> Bool {
+        guard !sourceID.isEmpty, let type, !type.isEmpty else { return false }
+        return type != kTISTypeKeyboardInputMode as String || InputSourceSwitcher.normalizedMode(inputModeID) != nil
     }
 
     private var normalizedInputModeID: String? {
@@ -50,9 +63,11 @@ extension InputSource: @preconcurrency Equatable {
 }
 
 extension InputSource {
-    @MainActor
-    static func getCurrentInputSource() -> InputSource {
-        return InputSource(tisInputSource: TISCopyCurrentKeyboardInputSource().takeRetainedValue())
+    /// Incomplete reads are never keyboard identities or evidence of a choice.
+    static func getCurrentInputSource() -> InputSource? {
+        guard let raw = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else { return nil }
+        let source = InputSource(tisInputSource: raw)
+        return source.isIdentified ? source : nil
     }
 
     static func resolvePersistedIdentifier(_ persistedIdentifier: String?) -> InputSource? {
@@ -69,9 +84,20 @@ extension InputSource {
     ) -> InputSource? {
         guard let index = resolvedSourceIndex(
             persistedIdentifier,
-            in: sources.map { (sourceID: $0.id, inputModeID: $0.normalizedInputModeID) }
+            in: sources.map(\.identity)
         ) else { return nil }
         return sources[index]
+    }
+
+    private var identity: (sourceID: String, inputModeID: String?) { (id, normalizedInputModeID) }
+
+    static func sourceResolver(in sources: [InputSource]) -> (String?) -> String? {
+        let identifiers = sources.map(\.identity)
+        return { rawID in
+            guard let rawID, !rawID.isEmpty,
+                  let index = resolvedSourceIndex(rawID, in: identifiers) else { return nil }
+            return sources[index].persistentIdentifier
+        }
     }
 
     static func resolvedSourceIndex(
@@ -95,18 +121,38 @@ extension InputSource {
 }
 
 extension InputSource {
-    static var sources: [InputSource] {
-        let inputSourceNSArray = TISCreateInputSourceList(nil, false).takeRetainedValue() as NSArray
-        guard let inputSourceList = inputSourceNSArray as? [TISInputSource] else { return [] }
+    /// UI callers can display an empty picker. Selection and Restore must
+    /// distinguish an incomplete enumeration from a genuinely absent target.
+    static var sources: [InputSource] { selectableSources() ?? [] }
 
-        let selectableSources = inputSourceList
-            .filter {
-                $0.category == kTISCategoryKeyboardInputSource as String &&
-                    $0.isEnabled && $0.isSelectable && !$0.id.isEmpty
-            }
-            .map { InputSource(tisInputSource: $0) }
+    static func selectableSources() -> [InputSource]? {
+        guard let inputSourceList = TISCreateInputSourceList(nil, false)?.takeRetainedValue() as? [TISInputSource]
+        else { return nil }
 
-        return deduplicatedByPersistentIdentifier(selectableSources)
+        guard let keyboards = selectableKeyboards(in: inputSourceList, properties: {
+            ($0.category, $0.isEnabled, $0.isSelectable)
+        }) else { return nil }
+        let sources = keyboards.map { InputSource(tisInputSource: $0) }
+        guard !sources.isEmpty, sources.allSatisfy(\.isIdentified) else { return nil }
+        return deduplicatedByPersistentIdentifier(sources)
+    }
+
+    static func selectableKeyboards<Source>(
+        in sources: [Source],
+        properties: (Source) -> (category: String?, enabled: Bool?, selectable: Bool?)
+    ) -> [Source]? {
+        var keyboards: [Source] = []
+        for source in sources {
+            let flags = properties(source)
+            guard let category = flags.category else { return nil }
+            guard category == kTISCategoryKeyboardInputSource as String,
+                  flags.enabled != false, flags.selectable != false else { continue }
+            // A failed property read on just one keyboard is not evidence
+            // that the user removed it from the enabled list.
+            guard flags.enabled == true, flags.selectable == true else { return nil }
+            keyboards.append(source)
+        }
+        return keyboards
     }
 
     /// Removes input sources that share the same `persistentIdentifier`, keeping the first

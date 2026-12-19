@@ -8,6 +8,46 @@ import XCTest
 final class FocusRecoveryTests: XCTestCase {
     private typealias Observer = FloatingApplicationObserver<String>
 
+    func testRuleRefreshCanClearPublicationWithoutForgettingThePanel() {
+        for conflict in [false, true] {
+            var session = FocusSession<String, Int>()
+            _ = session.accept("panel", window: 1)
+            for step in 0...5 {
+                let checking = session.owner == "panel"
+                let decision = FocusResolver.resolve(
+                    frontmost: "host", usesAccessibility: true,
+                    readApplication: { conflict && step > 0 ? .focused("host") : .unreachable },
+                    readElement: { conflict && step > 0 ? .focused("panel") : .unreachable },
+                    isPanel: { $0 == "panel" }, checkingPanel: checking
+                )
+                guard case .pending = decision else { return XCTFail("Invented a panel exit") }
+                XCTAssertNil(session.pendingOwner(frontmost: "host", checkingPanel: checking, refreshingRules: step == 0,
+                                                  step: step, isPanel: checking, exited: false))
+                XCTAssertEqual(session.owner, "panel")
+                XCTAssertEqual(session.authorization(for: "panel", decision: .confirmed("panel"), window: 1), .revoked)
+            }
+            XCTAssertFalse(session.accept("panel", window: 1))
+            XCTAssertEqual(session.authorization(for: "panel", decision: .confirmed("panel"), window: 1), .allowed)
+            XCTAssertTrue(session.accept("host", window: nil))
+        }
+    }
+
+    func testExitedOwnerAndOrdinaryWorkspaceHandoffsCanRecoverAfterRuleGap() {
+        var session = FocusSession<String, Int>()
+        _ = session.accept("panel", window: 1)
+        XCTAssertNil(session.pendingOwner(frontmost: "host", checkingPanel: true, refreshingRules: true,
+                                           step: 0, isPanel: true, exited: false))
+        XCTAssertNil(session.pendingOwner(frontmost: "host", checkingPanel: true, refreshingRules: false,
+                                           step: 1, isPanel: true, exited: true))
+        XCTAssertNil(session.owner)
+        XCTAssertEqual(session.pendingOwner(frontmost: "host", checkingPanel: false, refreshingRules: false,
+                                             step: 2, isPanel: false, exited: false), "host")
+        XCTAssertEqual(session.pendingOwner(frontmost: "other", checkingPanel: false, refreshingRules: false,
+                                             step: 1, isPanel: false, exited: false), "host")
+        XCTAssertEqual(session.pendingOwner(frontmost: "other", checkingPanel: false, refreshingRules: false,
+                                             step: 3, isPanel: false, exited: false), "other")
+    }
+
     func testAmbiguousAXReadsNeverSelectTheHostOverVerifiedPanel() {
         for application: FocusResolver.Reading<String> in [.unreachable, .missing] {
             let unknown = FocusResolver.resolve(
@@ -29,6 +69,21 @@ final class FocusRecoveryTests: XCTestCase {
             readApplication: { .focused("host") }, readElement: { .focused("panel") },
             isPanel: { $0 == "panel" }, checkingPanel: true)
         guard case .pending = conflict else { return XCTFail() }
+    }
+
+    func testOrdinaryFocusConflictWithFrontmostElementCannotAuthorizeOldOwner() {
+        var session = FocusSession<String, Int>()
+        _ = session.accept("previous", window: nil)
+        for panelCheck in [true, false] {
+            let result = FocusResolver.resolve(frontmost: "incoming", usesAccessibility: true,
+                readApplication: { .focused("previous") }, readElement: { .focused("incoming") },
+                isPanel: { _ in false }, checkingPanel: panelCheck)
+            XCTAssertEqual(session.authorization(for: "previous", decision: result, window: nil), .pendingFocus)
+        }
+        let remote = FocusResolver.resolve(frontmost: "previous", usesAccessibility: true,
+            readApplication: { .focused("previous") }, readElement: { .focused("helper") },
+            isPanel: { _ in false }, checkingPanel: true)
+        XCTAssertEqual(session.authorization(for: "previous", decision: remote, window: nil), .allowed)
     }
 
     func testEmptyPanelAndFocusedHostRecoverPersistentNoValueAfterMenuDismissal() {
@@ -297,9 +352,17 @@ final class FocusRecoveryTests: XCTestCase {
                                hasAddressDefault: @escaping () -> Bool = { true })
         -> AnyPublisher<Page, Never> {
         let app = NSRunningApplication.current
-        return browser.snapshots(for: .init(pid: app.processIdentifier, browser: .Safari),
-                                 events: events.eraseToAnyPublisher(), retaining: app,
-                                 eligible: eligible, verifyOwner: verify, hasAddressDefault: hasAddressDefault)
+        return browser.pages(for: .init(pid: app.processIdentifier, browser: .Safari),
+                             events: events.eraseToAnyPublisher(), retaining: app,
+                             eligible: eligible, verifyOwner: verify, hasAddressDefault: hasAddressDefault,
+                             lookup: { _ in .noMatch })
+            .compactMap { context in
+                context.getBrowserInfo().map {
+                    Page(url: $0.url, addressBar: $0.isFocusedOnAddressBar,
+                         hasKnownField: $0.isFocusedOnAddressBar || browser.confirmedPageFocus)
+                }
+            }
+            .eraseToAnyPublisher()
     }
 
     func testUnreadableAddressFieldDoesNotUseAStalePage() {
@@ -361,6 +424,44 @@ final class FocusRecoveryTests: XCTestCase {
         }
     }
 
+    func testAddressDefaultPublishesOnceWhileTheWebsiteMenuRecoversWithoutAnotherEvent() async {
+        let address = Page(url: nil, addressBar: true)
+        let complete = Page(url: URL(string: "https://second.example/"), addressBar: true)
+        let results = PageResults([address, address, complete])
+        var delays: [TimeInterval] = []
+        var selections = 0
+        var menu: [URL?] = []
+        let restored = expectation(description: "address menu URL recovered")
+        let events = PassthroughSubject<BrowserEvent, Never>()
+        let changes = PassthroughSubject<AppKind?, Never>()
+        let observer = BrowserObservation(read: { _ in results.next() }, schedule: { delay, action in
+            XCTAssertEqual(selections, 1, "The keyboard is independent of menu metadata")
+            delays.append(delay)
+            return AXObservationRetry.scheduleOnMain(after: 0, action: action)
+        })
+        let publication = ApplicationObservation.contexts(
+            observations: changes.eraseToAnyPublisher(), forcedRefreshes: Empty().eraseToAnyPublisher(),
+            recordLatest: { context in
+                let target = context?.ruleMenuURL(reading: observer.hasUnverifiedPage)
+                menu.append(target)
+                if target == complete.url { restored.fulfill() }
+            }, sameContext: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) }
+        ).sink { _ in selections += 1 }
+        let app = NSRunningApplication.current
+        let token = observer.pages(
+            for: .init(pid: app.processIdentifier, browser: .Safari), events: events.eraseToAnyPublisher(),
+            retaining: app, eligible: { true }, verifyOwner: { .allowed },
+            hasAddressDefault: { true }, lookup: { _ in .noMatch }
+        ).sink { changes.send($0) }
+        defer { token.cancel(); publication.cancel() }
+        events.send((app, nil, true))
+        await fulfillment(of: [restored], timeout: 1)
+        XCTAssertEqual(selections, 1)
+        XCTAssertEqual(menu, [nil, nil, complete.url])
+        XCTAssertEqual(delays, [0.08, 0.2])
+        XCTAssertFalse(observer.hasUnverifiedPage)
+    }
+
     func testAddressBarWaitsForMissingWebsiteOnlyWhenNoAddressDefaultIsAvailable() async {
         let address = Page(url: nil, addressBar: true)
         let complete = Page(url: URL(string: "https://example.com/"), addressBar: true)
@@ -371,15 +472,44 @@ final class FocusRecoveryTests: XCTestCase {
             })
             let events = PassthroughSubject<BrowserEvent, Never>()
             let delivery = expectation(description: "address bar resolution")
+            var delivered: [Page] = []
             let token = pagePublisher(browser, events, hasAddressDefault: { explicit }).sink { sample in
-                XCTAssertEqual(sample, explicit ? address : complete)
-                delivery.fulfill()
+                if delivered.isEmpty {
+                    XCTAssertEqual(sample, explicit ? address : complete)
+                    XCTAssertEqual(results.count, explicit ? 1 : 2)
+                }
+                delivered.append(sample)
+                if sample == complete { delivery.fulfill() }
             }
             defer { token.cancel() }
             events.send((.current, nil, true))
             await fulfillment(of: [delivery], timeout: 2)
-            XCTAssertEqual(results.count, explicit ? 1 : 2)
+            XCTAssertEqual(delivered, explicit ? [address, complete] : [complete])
+            XCTAssertEqual(results.count, 2)
         }
+    }
+
+    func testMissingAddressMenuURLAfterInitialFocusRecoveryIsBounded() async {
+        let address = Page(url: nil, addressBar: true)
+        let results = PageResults([.unknown, .unknown] + Array(repeating: address, count: 4))
+        var delays: [TimeInterval] = []
+        let browser = BrowserObservation(read: { _ in results.next() }, schedule: { delay, action in
+            delays.append(delay)
+            return AXObservationRetry.scheduleOnMain(after: 0, action: action)
+        })
+        let events = PassthroughSubject<BrowserEvent, Never>()
+        let finished = expectation(description: "metadata rechecks finish")
+        let token = pagePublisher(browser, events).sink { snapshot in
+            XCTAssertEqual(snapshot, address)
+            if results.count == 3 { XCTAssertEqual(delays, [0.08, 0.2]) }
+            if results.count == 6 { finished.fulfill() }
+        }
+        defer { token.cancel() }
+        events.send((.current, nil, true))
+        await fulfillment(of: [finished], timeout: 2)
+        XCTAssertEqual(results.count, 6)
+        XCTAssertEqual(delays, [0.08, 0.2, 0.08, 0.2, 0.45])
+        XCTAssertFalse(browser.hasUnverifiedPage)
     }
 
     func testCancelledPageTimerDoesNotRetainItsSubscriberOrEligibilityOwner() async {
@@ -419,7 +549,10 @@ final class FocusRecoveryTests: XCTestCase {
             if observed != actual && !browser.isReading { previousHistory = actual }
             observed = actual
         }
-        let checks = browser.willVerify.sink { sample() }
+        let checks = browser.willVerify.sink { phase in
+            XCTAssertEqual(phase, .leaving)
+            sample()
+        }
         let token = pagePublisher(browser, events).sink { _ in XCTFail("stale page") }
         events.send((.current, nil, true))
         await fulfillment(of: [waiting], timeout: 2)
@@ -432,9 +565,327 @@ final class FocusRecoveryTests: XCTestCase {
         checks.cancel()
     }
 
+    func testLeavingAnUnverifiedPageWithNoSourceIDCannotDonateHistoryToThePreviousSite() async {
+        typealias Core = SourceReconciliationCore
+        typealias Action = Core.Action<AppKind, String>
+        let waiting = expectation(description: "pending second tab")
+        let browser = BrowserObservation(read: { _ in .unknown }, schedule: { _, _ in
+            waiting.fulfill()
+            return AnyCancellable {}
+        })
+        var actual = "US"
+        var history: [String] = []
+        var selections: [String] = []
+        var missed = 0
+        let read: () -> String? = {
+            if browser.hasUnverifiedPage && actual == "Pinyin" { missed += 1; return nil }
+            return actual
+        }
+        let events = PassthroughSubject<BrowserEvent, Never>()
+        let actions = Core.SerializedActionRelay<Action>(onFault: { XCTFail("\($0)") })
+        let gate = Core.AutomaticContextGate<Action>(
+            now: { 0 }, schedule: { _, _ in XCTFail("No late action expected"); return AnyCancellable {} },
+            awaitingPage: { browser.isReading }, apply: { actions.send($0) }
+        )
+        let contexts = ContextSelection(gate: gate, actions: actions)
+        let state = Core.states(
+            actions: actions.publisher,
+            initial: Core.Snapshot<AppKind, String, Bool>(appKind: nil, inputSource: actual, inputSourceChangeReason: false),
+            dependencies: {
+                .init(readActual: read, rule: { _ in ("US", true) }, select: { target, _, _, authorize in
+                    InputSourceSwitcher.selectResolvedInputSource(
+                        resolve: { target }, authorizeSelection: authorize, onSelectionAttempt: gate.recordSelectionAttempt,
+                        select: { selections.append($0); actual = $0; return .accepted }
+                    )
+                }, cache: { app, source in
+                    if !browser.hasUnverifiedPage, app.getBrowserInfo()?.url != nil, source != "US" { history.append(source) }
+                }, noChanges: false, system: false, gate: gate, now: { 0 }, selectionFocus: { _ in .allowed })
+            }, sameContext: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) }
+        ).sink { _ in }
+        let sample = browser.willVerify.sink { contexts.preparePage($0, read: read) }
+        defer { sample.cancel(); state.cancel(); gate.cancel() }
+        contexts.receive(.browser(app: .current, info: AppKind.makeBrowserInfo(
+            url: URL(string: "https://first.example/"), rule: nil, isFocusedOnAddressBar: false)), focusRevision: 0)
+        let token = pagePublisher(browser, events).sink { _ in XCTFail("No confirmed second page") }
+        events.send((.current, .titleChanged, false))
+        await fulfillment(of: [waiting], timeout: 2)
+        actual = "Pinyin"
+        token.cancel()
+        contexts.receive(.normal(app: .current), focusRevision: 0)
+        XCTAssertEqual(missed, 1)
+        XCTAssertEqual(selections, ["US"])
+        XCTAssertEqual(history, [])
+        XCTAssertFalse(gate.hasPendingContext)
+    }
+
+    func testAddressBarWithoutURLFallsBackDespiteContinuousTitles() async {
+        await verifyAddressFallback(during: .titleChanged)
+    }
+
+    func testBackgroundWindowNoiseCannotStarveAddressFallback() async {
+        await verifyAddressFallback(during: .windowCreated)
+        await verifyAddressFallback(during: .uiElementDestroyed)
+    }
+
+    private func verifyAddressFallback(during event: AXNotification) async {
+        let events = PassthroughSubject<BrowserEvent, Never>()
+        let delivered = expectation(description: "URL still missing after the bounded fallback")
+        var waits: [TimeInterval] = []
+        let browser = BrowserObservation(read: { _ in Page(url: nil, addressBar: true) }, schedule: { delay, work in
+            waits.append(delay)
+            return AXObservationRetry.scheduleOnMain(after: delay, action: work)
+        })
+        var results: [Page] = []
+        let token = pagePublisher(browser, events, hasAddressDefault: { false }).sink { page in
+            results.append(page)
+            if results.count == 1 { delivered.fulfill() }
+        }
+        defer { token.cancel() }
+        let noise = Timer.publish(every: 0.045, on: .main, in: .common).autoconnect().sink { _ in
+            events.send((.current, event, false))
+        }
+        events.send((.current, nil, true))
+        await fulfillment(of: [delivered], timeout: 2)
+        noise.cancel()
+        XCTAssertEqual(waits, [0.08, 0.20, 0.45])
+        XCTAssertEqual(results.first, Page(url: nil, addressBar: true))
+    }
+
+    func testVerifiedBodyWithoutURLCanEnterAddressBarButUnknownFocusRemainsProtected() async {
+        let address = Page(url: URL(string: "https://example.com/"), addressBar: true)
+        for first in [Page.unknown, Page(url: nil, addressBar: false)] {
+            let sequence = PageResults([first, address])
+            let waiting = expectation(description: "initial URL pending")
+            let final = expectation(description: "address focused")
+            let browser = BrowserObservation(read: { _ in sequence.next() }, schedule: { _, _ in
+                waiting.fulfill()
+                return AnyCancellable {}
+            })
+            let app = NSRunningApplication.current
+            let events = PassthroughSubject<BrowserEvent, Never>()
+            let previous = AppKind.browser(app: app, info: AppKind.makeBrowserInfo(
+                url: nil, rule: nil, isFocusedOnAddressBar: false, isRuleLookupComplete: false))
+            var choice = BrowserChoice<String>()
+            let token = browser.pages(
+                for: .init(pid: app.processIdentifier, browser: .Safari), events: events.eraseToAnyPublisher(),
+                retaining: app, eligible: { true }, verifyOwner: { .allowed },
+                hasAddressDefault: { true }, lookup: { _ in .noMatch }
+            ).sink { context in
+                XCTAssertTrue(context.getBrowserInfo()?.isFocusedOnAddressBar == true)
+                XCTAssertEqual(choice.shouldApply(context, after: previous, focusRevision: browser.focusRevision),
+                               first.hasKnownField)
+                final.fulfill()
+            }
+            defer { token.cancel() }
+            events.send((app, nil, true))
+            await fulfillment(of: [waiting], timeout: 2)
+            XCTAssertEqual(browser.confirmedPageFocus, first.hasKnownField)
+            choice.externalChange("Pinyin", in: previous, reading: browser.isReading,
+                                  focusRevision: browser.focusRevision, confirmedPageFocus: browser.confirmedPageFocus)
+            events.send((app, .focusedUIElementChanged, false))
+            await fulfillment(of: [final], timeout: 2)
+        }
+    }
+
+    func testManualChoiceOnAnUnknownPageSurvivesUnverifiedAXEvents() async {
+        for notification: AXNotification? in [nil, .titleChanged, .windowCreated, .uiElementDestroyed,
+                                              .focusedWindowChanged, .mainWindowChanged, .focusedUIElementChanged] {
+            await checkManualChoice(event: notification, duringMatch: false)
+        }
+    }
+
+    func testManualChangeInsideRuleMatchDoesNotSwitchOrMutateOutgoingHistory() async {
+        await checkManualChoice(event: nil, duringMatch: true)
+    }
+
+    func testUnidentifiedProtectedSampleCannotAttributeAManualChoiceToTheOutgoingPage() async {
+        await checkManualChoice(event: nil, duringMatch: true, missedFinalRead: true)
+    }
+
+    private func checkManualChoice(event: AXNotification?, duringMatch: Bool, missedFinalRead: Bool = false) async {
+        typealias Core = SourceReconciliationCore
+        typealias Action = Core.Action<AppKind, String>
+        let owner = NSRunningApplication.current
+        let pages = PageResults((duringMatch ? [] : [.unknown]) + [
+            Page(url: URL(string: "https://second.example/"), addressBar: false)
+        ])
+        let waiting = duringMatch ? nil : expectation(description: "waiting for an initial URL")
+        let delivered = expectation(description: "page verified")
+        var pending: (() -> Void)?
+        var actual = "US"
+        var writes: [String] = []
+        var history: [String: String] = [:]
+        let browser = BrowserObservation(read: { _ in pages.next() }, schedule: { _, action in
+            pending = action
+            waiting?.fulfill()
+            return AnyCancellable {}
+        })
+        let events = PassthroughSubject<BrowserEvent, Never>()
+        let actions = Core.SerializedActionRelay<Action>(onFault: { XCTFail("\($0)") })
+        let gate = Core.AutomaticContextGate<Action>(
+            now: { 0 }, schedule: { _, _ in XCTFail("Unexpected automatic retry"); return AnyCancellable {} },
+            awaitingPage: { browser.isReading }, apply: { actions.send($0) }
+        )
+        let contexts = ContextSelection(gate: gate, actions: actions)
+        let state = Core.states(actions: actions.publisher,
+            initial: Core.Snapshot<AppKind, String, Bool>(appKind: nil, inputSource: actual, inputSourceChangeReason: false),
+            dependencies: {
+                .init(readActual: { actual }, rule: { $0.isUnresolvedWebsite ? nil : ("US", true) },
+                      select: { target, _, _, authorize in
+                          InputSourceSwitcher.selectResolvedInputSource(
+                              resolve: { target }, authorizeSelection: authorize, onSelectionAttempt: gate.recordSelectionAttempt,
+                              select: { writes.append($0); actual = $0; return .accepted }
+                          )
+                      }, cache: { app, source in
+                          guard !browser.isReading, let host = app.getBrowserInfo()?.url?.host else { return }
+                          history[host] = source == "US" ? nil : source
+                      }, noChanges: false, system: false, gate: gate,
+                      didObserveExternalChange: { source, app in
+                          contexts.externalChange(source, in: app, reading: browser.isReading,
+                                                  focusRevision: browser.focusRevision)
+                      }, now: { 0 }, enqueueLateCorrection: { actions.send(.resume($0)) },
+                      selectionFocus: { _ in .allowed })
+            }, sameContext: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) }
+        ).sink { _ in }
+        let sample = browser.willVerify.sink { phase in
+            contexts.preparePage(phase, read: { missedFinalRead ? nil : actual })
+        }
+        let changes = PassthroughSubject<AppKind?, Never>()
+        let published = ApplicationObservation.contexts(
+            observations: changes.eraseToAnyPublisher(), forcedRefreshes: Empty<AppKind?, Never>().eraseToAnyPublisher(),
+            sameContext: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) }
+        ).sink { contexts.receive($0, focusRevision: browser.focusRevision) }
+        let token = browser.pages(
+            for: .init(pid: owner.processIdentifier, browser: .Safari),
+            events: events.eraseToAnyPublisher(), retaining: owner, eligible: { true },
+            verifyOwner: { .allowed }, hasAddressDefault: { true }, lookup: { _ in
+                XCTAssertTrue(browser.isReading)
+                if duringMatch { actual = "Pinyin" }
+                return .noMatch
+            }
+        ).sink { context in
+            changes.send(context)
+            contexts.pageVerified()
+            delivered.fulfill()
+        }
+        defer { token.cancel(); sample.cancel(); published.cancel(); state.cancel(); gate.cancel() }
+        changes.send(.browser(app: owner, info: AppKind.makeBrowserInfo(
+            url: duringMatch ? URL(string: "https://first.example/") : nil, rule: nil,
+            isFocusedOnAddressBar: false, isRuleLookupComplete: duringMatch
+        )))
+        events.send((owner, nil, true))
+        if let waiting {
+            await fulfillment(of: [waiting], timeout: 1)
+            actual = "Pinyin"
+            actions.send(.inputSourceChanged(actual))
+            if let event { events.send((owner, event, false)) }
+            if event == nil || event == .titleChanged || event == .windowCreated || event == .uiElementDestroyed { pending?() }
+        }
+        await fulfillment(of: [delivered], timeout: 1)
+        XCTAssertEqual(actual, "Pinyin")
+        XCTAssertTrue(writes.isEmpty)
+        XCTAssertTrue(history.isEmpty, "An ambiguous choice belongs to neither website")
+        XCTAssertFalse(gate.hasPendingContext)
+    }
+
+    func testKnownAddressDefaultIsNotBlockedByTransientWebsiteMatching() async {
+        let owner = NSRunningApplication.current
+        let events = PassthroughSubject<BrowserEvent, Never>()
+        let page = Page(url: URL(string: "https://first.example/"), addressBar: true)
+        var matches = 0
+        var published: [Bool] = []
+        let complete = expectation(description: "menu metadata refreshed")
+        let browser = BrowserObservation(read: { _ in page }, schedule: { delay, work in
+            XCTAssertEqual(delay, 0.08)
+            XCTAssertEqual(published, [false], "An independent address default should already be available")
+            return AXObservationRetry.scheduleOnMain(after: 0, action: work)
+        })
+        let token = browser.pages(
+            for: .init(pid: owner.processIdentifier, browser: .Safari), events: events.eraseToAnyPublisher(),
+            retaining: owner, eligible: { true }, verifyOwner: { .allowed }, hasAddressDefault: { true },
+            lookup: { _ in matches += 1; return matches == 1 ? .timedOut : .noMatch }
+        ).sink { app in
+            XCTAssertFalse(browser.isReading)
+            XCTAssertTrue(app.getBrowserInfo()?.isFocusedOnAddressBar == true)
+            published.append(app.ruleMenuURL(reading: false) != nil)
+            if matches == 2 { complete.fulfill() }
+        }
+        defer { token.cancel() }
+        events.send((owner, nil, true))
+        await fulfillment(of: [complete], timeout: 2)
+        XCTAssertEqual(published, [false, true])
+    }
+
+    func testNewURLGetsItsOwnRetryBudgetAfterTitleOnlyNavigation() async {
+        let owner = NSRunningApplication.current
+        let events = PassthroughSubject<BrowserEvent, Never>()
+        let first = Page(url: URL(string: "https://first.example/"), addressBar: false)
+        let second = Page(url: URL(string: "https://second.example/"), addressBar: false)
+        let pages = PageResults([first, first, first, second, second])
+        var waits: [TimeInterval] = []
+        let browser = BrowserObservation(read: { _ in pages.next() }, schedule: { delay, work in
+            waits.append(delay)
+            return AXObservationRetry.scheduleOnMain(after: 0, action: work)
+        })
+        var secondReads = 0
+        let exhausted = expectation(description: "first URL exhausted")
+        let recovered = expectation(description: "second URL received")
+        let token = browser.pages(
+            for: .init(pid: owner.processIdentifier, browser: .Safari), events: events.eraseToAnyPublisher(),
+            retaining: owner, eligible: { true }, verifyOwner: { .allowed }, hasAddressDefault: { false },
+            lookup: { url in
+                if url == first.url { return .timedOut }
+                secondReads += 1
+                return secondReads == 1 ? .timedOut : .noMatch
+            }
+        ).sink { app in
+            if app.getBrowserInfo()?.url == first.url {
+                XCTAssertTrue(app.isUnresolvedWebsite)
+                exhausted.fulfill()
+            } else {
+                XCTAssertFalse(app.isUnresolvedWebsite)
+                recovered.fulfill()
+            }
+        }
+        defer { token.cancel() }
+        events.send((owner, nil, true))
+        await fulfillment(of: [exhausted], timeout: 2)
+        events.send((owner, .titleChanged, false))
+        await fulfillment(of: [recovered], timeout: 2)
+        XCTAssertEqual(waits, [0.08, 0.20, 0.08])
+    }
+
+    func testRuleRetriesAreBoundedAndResourceLimitsNeverScheduleWork() async {
+        for failure: BrowserRule.LookupResult in [.unavailable, .timedOut, .resourceLimit] {
+            var delays: [TimeInterval] = []
+            let page = Page(url: URL(string: "https://example.org/"), addressBar: false)
+            let browser = BrowserObservation(read: { _ in page }, schedule: { delay, action in
+                delays.append(delay)
+                return AXObservationRetry.scheduleOnMain(after: 0, action: action)
+            })
+            let owner = NSRunningApplication.current
+            let events = PassthroughSubject<BrowserEvent, Never>()
+            let done = expectation(description: "lookup cap")
+            let token = browser.pages(
+                for: .init(pid: owner.processIdentifier, browser: .Safari), events: events.eraseToAnyPublisher(),
+                retaining: owner, eligible: { true }, verifyOwner: { .allowed },
+                hasAddressDefault: { true }, lookup: { _ in failure }
+            ).sink { app in
+                XCTAssertTrue(app.isUnresolvedWebsite)
+                XCTAssertNil(app.ruleMenuURL(reading: false))
+                done.fulfill()
+            }
+            defer { token.cancel() }
+            events.send((owner, nil, true))
+            await fulfillment(of: [done], timeout: 2)
+            XCTAssertEqual(delays, failure.canRetry ? [0.08, 0.2] : [])
+            XCTAssertFalse(browser.isReading)
+        }
+    }
+
     func testBrowserRecoversWithoutAnotherAXEventAndStopsAfterSuccess() async {
         let complete = Page(url: URL(string: "https://example.com/page"), addressBar: false)
-        for target in [complete, Page(url: nil, addressBar: true), Page(url: .newtab, addressBar: false)] {
+        for target in [complete, Page(url: complete.url, addressBar: true), Page(url: .newtab, addressBar: false)] {
             let results = PageResults([.unknown, .unknown, target])
             var delays: [TimeInterval] = []
             let browser = BrowserObservation(read: { _ in results.next() }, schedule: { delay, action in
@@ -445,7 +896,8 @@ final class FocusRecoveryTests: XCTestCase {
             let delivered = expectation(description: "page became readable without an AX notification")
             var ownerChecks = 0
             var verifications = 0
-            let verification = browser.willVerify.sink {
+            let verification = browser.willVerify.sink { phase in
+                XCTAssertEqual(phase, .publishing)
                 XCTAssertTrue(browser.isReading)
                 verifications += 1
             }
@@ -534,7 +986,7 @@ final class FocusRecoveryTests: XCTestCase {
             let page = expectsPage ? expectation(description: "new snapshot") : nil
             var delivered = 0
             var protectedSamples = 0
-            let check = browser.willVerify.sink {
+            let check = browser.willVerify.sink { _ in
                 XCTAssertTrue(browser.isReading)
                 protectedSamples += 1
             }
@@ -605,6 +1057,60 @@ final class FocusRecoveryTests: XCTestCase {
         XCTAssertEqual(pages, [latest])
         XCTAssertFalse(browser.isReading)
         XCTAssertEqual(results.count, 2)
+    }
+
+    func testRepeatedOldPageCannotReleaseAManualChoiceWhileNewerNavigationIsQueued() async {
+        let first = Page(url: URL(string: "https://first.example/"), addressBar: false)
+        let second = Page(url: URL(string: "https://second.example/"), addressBar: false)
+        let results = PageResults([first, first, second])
+        let started = expectation(description: "first A read")
+        let repeated = expectation(description: "second A read")
+        let finished = expectation(description: "final B published")
+        let firstRelease = DispatchSemaphore(value: 0)
+        let secondRelease = DispatchSemaphore(value: 0)
+        defer { firstRelease.signal(); secondRelease.signal() }
+        let browser = BrowserObservation(read: { _ in
+            let value = results.next()
+            if results.count == 1 {
+                started.fulfill()
+                _ = firstRelease.wait(timeout: .now() + 3)
+            } else if results.count == 2 {
+                repeated.fulfill()
+                _ = secondRelease.wait(timeout: .now() + 3)
+            }
+            return value
+        })
+        let events = PassthroughSubject<BrowserEvent, Never>()
+        let owner = NSRunningApplication.current
+        let context = AppKind.browser(app: owner, info: AppKind.makeBrowserInfo(
+            url: first.url, rule: nil, isFocusedOnAddressBar: false))
+        var choice = BrowserChoice<String>()
+        var history: [String] = []
+        var applied = false
+        let token = browser.pages(
+            for: .init(pid: owner.processIdentifier, browser: .Safari), events: events.eraseToAnyPublisher(),
+            retaining: owner, eligible: { true }, verifyOwner: { .allowed },
+            hasAddressDefault: { true }, lookup: { _ in .noMatch }
+        ).sink { app in
+            if !context.isSameAppOrWebsite(with: app, detectAddressBar: true) {
+                applied = choice.shouldApply(app, after: context, focusRevision: browser.focusRevision)
+            }
+            if !browser.hasUnverifiedPage, let source = choice.verified(app) { history.append(source) }
+            if app.getBrowserInfo()?.url == second.url { finished.fulfill() }
+        }
+        defer { token.cancel() }
+        events.send((owner, .windowCreated, false))
+        await fulfillment(of: [started], timeout: 2)
+        events.send((owner, .uiElementDestroyed, false))
+        firstRelease.signal()
+        await fulfillment(of: [repeated], timeout: 2)
+        events.send((owner, .titleChanged, false))
+        choice.externalChange("Pinyin", in: context, reading: browser.isReading, focusRevision: browser.focusRevision)
+        secondRelease.signal()
+        await fulfillment(of: [finished], timeout: 2)
+        XCTAssertFalse(applied)
+        XCTAssertEqual(history, [])
+        XCTAssertFalse(browser.isReading)
     }
 
     func testContinuousTitlesCanConfirmAStablePageAndCancellationReleasesTheQueue() async {
