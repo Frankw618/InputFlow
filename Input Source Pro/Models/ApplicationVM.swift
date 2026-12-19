@@ -5,10 +5,11 @@ import Combine
 @MainActor
 final class ApplicationVM: ObservableObject {
     private(set) var appKind: AppKind?
-    private let switching = PassthroughSubject<AppKind?, Never>()
-    var selectionContexts: AnyPublisher<AppKind?, Never> {
-        // TIS may only become available after several deduplicated address edits.
-        switching.prepend(appKind).eraseToAnyPublisher()
+    typealias SelectionContext = (context: AppKind?, interruptedHost: NSRunningApplication?)
+    private let switching = PassthroughSubject<SelectionContext, Never>()
+    var selectionContexts: AnyPublisher<SelectionContext, Never> {
+        // Late subscribers need current metadata, never a previous edge's protection.
+        switching.prepend((appKind, nil)).eraseToAnyPublisher()
     }
     @Published private(set) var appsDiff: AppsDiff<NSRunningApplication> = .empty
 
@@ -111,7 +112,7 @@ final class ApplicationVM: ObservableObject {
     func allowsHistory(for app: NSRunningApplication) -> Bool {
         panelExit.allowsHistory(for: app) {
             guard suspensions.isEmpty, preferencesVM.permissionsVM.isAccessibilityEnabled else { return .pending }
-            return FocusResolver.system(checkingPanel: true, previous: departure.witness(for: session.owner) ?? session.owner).0
+            return systemFocus(checkingPanel: true).decision
         }
     }
 
@@ -151,7 +152,9 @@ final class ApplicationVM: ObservableObject {
             } else {
                 InputSourceDiagnostics.record("application.observed none")
             }
-            self?.switching.send(context)
+            guard let self else { return }
+            let interruptedHost = self.departure.takeInterruptedHost(entering: context?.getApp())
+            self.switching.send((context, interruptedHost))
         }
         .store(in: &subscriptions)
 
@@ -264,6 +267,16 @@ final class ApplicationVM: ObservableObject {
         return common.merge(with: changes.map(Trigger.panel), independent).eraseToAnyPublisher()
     }
 
+    private func systemFocus(checkingPanel: Bool, reuseDeparture: Bool = true)
+        -> (decision: FocusResolver.Decision<NSRunningApplication>, window: UIElement?, emptyExit: Bool) {
+        let owner = session.owner
+        let witness = reuseDeparture ? departure.witness(for: owner) : nil
+        var empty = false
+        let (raw, window) = FocusResolver.system(checkingPanel: checkingPanel, previous: witness ?? owner,
+                                                 onEmptyExit: { empty = true })
+        return (departure.validate(raw, for: owner, witness: witness, emptyExit: empty), window, empty)
+    }
+
     private func resolve(_ config: Configuration, event: Trigger?) -> Target? {
         confirmedPanel = nil
         refreshPage = false
@@ -313,11 +326,9 @@ final class ApplicationVM: ObservableObject {
         }
         if usesAX { panelExit.keepHost(NSWorkspace.shared.frontmostApplication) }
         else { panelExit.cancel() }
-        let exitWitness = panelExit.returningHost == nil ? previous : departure.witness(for: previous) ?? previous
-        var emptyExit = false
-        let (raw, window) = usesAX
-            ? FocusResolver.system(checkingPanel: checkingPanel, previous: exitWitness, onEmptyExit: { emptyExit = true })
-            : (.confirmed(ordinaryFrontmost()), nil)
+        let (raw, window, emptyExit) = usesAX
+            ? systemFocus(checkingPanel: checkingPanel, reuseDeparture: panelExit.returningHost != nil)
+            : (.confirmed(ordinaryFrontmost()), nil, false)
         let decision = panelExit.resolve(raw, accepting: acceptingExit)
         let owner: NSRunningApplication?
         var earlyReturn = false
@@ -407,7 +418,7 @@ final class ApplicationVM: ObservableObject {
     private func ownerAuthorization(_ app: NSRunningApplication, selecting: Bool = false) -> SelectionAuthorization {
         guard suspensions.isEmpty, session.owner == app, !app.isTerminated else { return .revoked }
         if panelExit.returningHost == app && NSWorkspace.shared.frontmostApplication != app { return .revoked }
-        let (raw, window) = FocusResolver.system(checkingPanel: true, previous: departure.witness(for: session.owner) ?? session.owner)
+        let (raw, window, _) = systemFocus(checkingPanel: true)
         if case .permissionLost = raw { preferencesVM.permissionsVM.refresh() }
         let decision = panelExit.resolve(raw, authorizing: selecting)
         return session.authorization(for: app, decision: decision,

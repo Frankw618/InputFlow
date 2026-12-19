@@ -158,14 +158,45 @@ extension FocusResolver {
 /// one-second selection deadline ends that authority.
 struct PanelDeparture<Owner: Equatable> {
     private var edge: (panel: Owner, host: Owner, expires: TimeInterval)?
+    private var interrupted: (panel: Owner, host: Owner)?
 
     mutating func confirmed(from previous: Owner?, to current: Owner?, wasPanel: Bool,
                             usingExitEvidence: Bool, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        // AX can announce reentry before the source notification. Carry
+        // attribution across observer replacement for this one edge only.
+        interrupted = nil
+        if let edge, previous == edge.host, current == edge.panel, now < edge.expires {
+            interrupted = (edge.panel, edge.host)
+        }
+        guard usingExitEvidence else { edge = nil; return }
         if let previous, let current, previous != current, wasPanel {
             edge = (previous, current, now + 1)
-        } else if !usingExitEvidence || current != edge?.host {
+        } else if current != edge?.host {
             edge = nil
         }
+    }
+
+    mutating func takeInterruptedHost(entering panel: Owner?) -> Owner? {
+        defer { interrupted = nil }
+        guard let interrupted, interrupted.panel == panel else { return nil }
+        return interrupted.host
+    }
+
+    /// A browser or history read can be the first direct host confirmation.
+    /// Recheck the original deadline after the potentially blocking AX calls.
+    mutating func validate(_ decision: FocusResolver.Decision<Owner>, for owner: Owner?,
+                           witness panel: Owner?, emptyExit: Bool,
+                           now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> FocusResolver.Decision<Owner> {
+        if case .permissionLost = decision { self = .init() }
+        guard case let .confirmed(current) = decision else { return decision }
+        if emptyExit, let panel {
+            guard current == owner, witness(for: owner, now: now) == panel else { return .pending }
+        } else if !emptyExit, let previous = edge, current != previous.panel {
+            // A stale report of the departing panel is handled by the echo
+            // filter. A direct host or third-party owner ends this handoff.
+            edge = nil
+        }
+        return decision
     }
 
     mutating func witness(for owner: Owner?, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Owner? {

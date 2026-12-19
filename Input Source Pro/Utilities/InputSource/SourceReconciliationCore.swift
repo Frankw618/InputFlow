@@ -77,7 +77,7 @@ enum SourceReconciliationCore {
 
     enum Action<Context, Source> {
         case start
-        case appChanged(Context, pageHandoff: Bool = false)
+        case appChanged(Context, protectHandoff: Bool = false)
         case resume(AutomaticRequest<Context, Source>, focusCheck: Int = 0)
         case contextObserved(Context?, pageHandoff: Bool = false)
         case inputSourceChanged(Source)
@@ -364,17 +364,16 @@ enum SourceReconciliationCore {
                                     baselineSource: $0.baselineSource, expiresAt: $0.expiresAt,
                                     allowsLateCorrection: false)
                          } : observed.pendingSelections)
-        case let .appChanged(app, pageHandoff):
+        case let .appChanged(app, protectHandoff):
             guard let actual = deps.readActual() else {
                 let request = Request(context: app, purpose: .deferred,
                                       expiresAt: deps.now() + deps.selectionIntentLifetime, revision: revision)
                 return awaitingVerification(request, check: 0, observed: state)
             }
-            // The last protected sample can itself be missing. If the first
-            // usable read arrives now, its manual change belongs to neither
-            // page with certainty. Retain it without reapplying the default.
-            let observed = observe(actual, cacheChangesFor: pageHandoff ? nil : state.appKind)
-            if pageHandoff, actual != state.actualSource, match(actual, in: live) == nil {
+            // During a page handoff or reentry over an unconfirmed host,
+            // a delayed user change has no reliable outgoing history owner.
+            let observed = observe(actual, cacheChangesFor: protectHandoff ? nil : state.appKind)
+            if protectHandoff, actual != state.actualSource, match(actual, in: live) == nil {
                 return State(appKind: app, inputSource: actual, inputSourceChangeReason: observed.inputSourceChangeReason,
                              actualSource: actual, pendingSelections: observed.pendingSelections)
             }

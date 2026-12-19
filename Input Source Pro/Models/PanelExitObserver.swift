@@ -34,13 +34,22 @@ final class PanelExitObserver<Owner: Equatable, Window: Equatable> {
         }
     }
 
+    /// After settlement, keep only the original window number and two
+    /// independent clocks. A read-only probe can protect history without
+    /// restarting the interval that filters ambiguous focus reports.
+    private struct Echo {
+        let windowID: CGWindowID
+        let returnedAt: TimeInterval
+        var protectHistoryFrom: TimeInterval
+    }
+
     private enum Phase {
         case entering
         case watching(Anchor)
         case checking(Anchor, Check)
         case offered(Proof)
         case returned(Proof)
-        case settled(TimeInterval)
+        case settled(Echo)
     }
 
     private final class Visit {
@@ -213,7 +222,7 @@ final class PanelExitObserver<Owner: Equatable, Window: Equatable> {
             if current.frontmost || current.panelWindow != proof.anchor.focus.panelWindow {
                 // An authorization check does not publish a new owner.
                 // Keep protecting history until the session actually changes.
-                visit.phase = .settled(now())
+                settle(visit, proof, reentry: true)
                 return raw
             }
             guard proof.matches(current) else { return .pending }
@@ -227,22 +236,30 @@ final class PanelExitObserver<Owner: Equatable, Window: Equatable> {
                 guard expected == actual else { return raw }
             }
             return .confirmed(visit.host)
-        case .settled(let time):
-            // A single late report may follow the true host. Hold only the
-            // owner pair, never AX handles or authorization, past settlement.
+        case .settled(var echo):
+            let recent = now() - echo.returnedAt < 0.85
             if let current = focus(visit.panel, visit.host) {
-                guard current.frontmost || liveWindows(visit.panel)?.visibleWindow(at: current.frame) != nil else {
-                    return .pending
+                if !current.frontmost {
+                    let windows = liveWindows(visit.panel)
+                    if recent {
+                        guard windows?.visibleWindow(at: current.frame) != nil else { return .pending }
+                    } else if windows?.hasFaded(echo.windowID, at: current.frame) == true {
+                        // Past the grace period, suppress only positive evidence
+                        // of the old hidden window. Otherwise use ordinary AX.
+                        return .pending
+                    }
                 }
-            } else if now() - time < 0.85 { return .pending }
-            visit.phase = .settled(now())
+            } else if recent { return .pending }
+            echo.protectHistoryFrom = now()
+            visit.phase = .settled(echo)
             return raw
         default: return raw
         }
     }
 
-    private func settle(_ visit: Visit, _ proof: Proof) {
-        visit.phase = .settled(proof.time)
+    private func settle(_ visit: Visit, _ proof: Proof, reentry: Bool = false) {
+        visit.phase = .settled(Echo(windowID: proof.anchor.id, returnedAt: proof.time,
+                                    protectHistoryFrom: reentry ? now() : proof.time))
     }
 
     /// During the early handoff a TIS notification can beat a quick re-open's
@@ -251,7 +268,7 @@ final class PanelExitObserver<Owner: Equatable, Window: Equatable> {
         guard let visit, owner == visit.host else { return true }
         switch visit.phase {
         case .returned: break
-        case let .settled(time) where now() - time < 0.85: break
+        case let .settled(echo) where now() - echo.protectHistoryFrom < 0.85: break
         default: return true
         }
         guard case .confirmed(owner) = actualOwner() else { return false }

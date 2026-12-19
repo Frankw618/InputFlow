@@ -170,9 +170,10 @@ final class InputSourceCoordinator {
             .store(in: &subscriptions)
 
         applicationVM.selectionContexts
-            .sink { [weak self] context in
+            .sink { [weak self] update in
                 guard let self else { return }
-                self.contexts.receive(context, focusRevision: self.applicationVM.browserFocusRevision)
+                self.contexts.receive(update.context, focusRevision: self.applicationVM.browserFocusRevision,
+                                      interruptedHost: update.interruptedHost)
             }
             .store(in: &subscriptions)
 
@@ -226,14 +227,15 @@ final class ContextSelection<Source: Equatable> {
         actions.send(.contextObserved(nil))
     }
 
-    func receive(_ context: AppKind?, focusRevision: UInt) {
+    func receive(_ context: AppKind?, focusRevision: UInt, interruptedHost: NSRunningApplication? = nil) {
         guard let context else { clearContext(); return }
         let previous = current
         current = context
         let apply = choice.shouldApply(context, after: previous, focusRevision: focusRevision)
         let handoff = previous?.getBrowserInfo() != nil && context.getBrowserInfo() != nil &&
             previous?.getApp() == context.getApp()
-        gate.submit(apply ? .appChanged(context, pageHandoff: handoff) :
+        let reentry = interruptedHost != nil && previous?.getApp() == interruptedHost
+        gate.submit(apply ? .appChanged(context, protectHandoff: handoff || reentry) :
             .contextObserved(context, pageHandoff: handoff))
     }
 

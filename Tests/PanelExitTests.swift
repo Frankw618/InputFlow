@@ -408,6 +408,60 @@ final class PanelExitTests: XCTestCase {
         XCTAssertTrue(f.offers.isEmpty)
     }
 
+    func testDirectHandoffMustNotAuthorizeAFollowingEmptyFocusSample() {
+        for previous in ["Spotlight", "regular-window-with-panel-support"] {
+            var departure = PanelDeparture<String>()
+            departure.confirmed(from: previous, to: "Safari", wasPanel: true,
+                                usingExitEvidence: false, now: 10)
+            let witness = departure.witness(for: "Safari", now: 10.1)
+            XCTAssertNil(witness)
+            let decision = FocusResolver.resolve(
+                frontmost: "Safari", usesAccessibility: true, readApplication: { .missing },
+                readElement: { .missing }, isPanel: { $0 == previous }, checkingPanel: true,
+                confirmsExit: { witness == previous }
+            )
+            var session = FocusSession<String, Int>()
+            _ = session.accept("Safari", window: nil)
+            XCTAssertEqual(session.authorization(for: "Safari", decision: decision, window: nil), .pendingFocus)
+        }
+    }
+
+    func testReadOnlyHostConfirmationAndElapsedAXCallRevokeTheOriginalWitness() {
+        var departure = PanelDeparture<String>()
+        departure.confirmed(from: "panel", to: "host", wasPanel: true, usingExitEvidence: true, now: 0)
+        let old = departure.witness(for: "host", now: 0.1)
+        XCTAssertEqual(old, "panel")
+        guard case .confirmed("host") = departure.validate(.confirmed("host"), for: "host",
+            witness: old, emptyExit: false, now: 0.2) else { return XCTFail() }
+        XCTAssertNil(departure.witness(for: "host", now: 0.3))
+        guard case .pending = departure.validate(.confirmed("host"), for: "host", witness: old,
+            emptyExit: true, now: 0.31) else { return XCTFail("A stale read was accepted") }
+        departure.confirmed(from: "panel", to: "host", wasPanel: true, usingExitEvidence: true, now: 1)
+        let started = departure.witness(for: "host", now: 1.99)
+        guard case .pending = departure.validate(.confirmed("host"), for: "host",
+            witness: started, emptyExit: true, now: 2.01) else { return XCTFail("AX outlived the witness") }
+    }
+
+    func testOnlyUnconfirmedReturnToTheSamePanelProtectsTheNextEdge() {
+        for kind in ["same", "different", "confirmed", "expired", "cancelled", "otherOwner"] {
+            var departure = PanelDeparture<String>()
+            departure.confirmed(from: "panel", to: "host", wasPanel: true, usingExitEvidence: true, now: 0)
+            if kind == "confirmed" || kind == "cancelled" {
+                let result: FocusResolver.Decision<String> = kind == "confirmed" ? .confirmed("host") : .permissionLost
+                _ = departure.validate(result, for: "host", witness: "panel", emptyExit: false, now: 0.1)
+            }
+            if kind == "otherOwner" {
+                _ = departure.validate(.confirmed("other"), for: "host", witness: "panel",
+                                       emptyExit: false, now: 0.1)
+            }
+            let next = kind == "different" ? "other" : "panel"
+            departure.confirmed(from: "host", to: next, wasPanel: false, usingExitEvidence: false,
+                                now: kind == "expired" ? 1.1 : 0.2)
+            XCTAssertEqual(departure.takeInterruptedHost(entering: next), kind == "same" ? "host" : nil, kind)
+            XCTAssertNil(departure.takeInterruptedHost(entering: next), kind)
+        }
+    }
+
     func testEmptyPanelEvidenceIsLimitedToOneHostAndCannotOutliveItsHandoff() {
         var departure = PanelDeparture<String>()
         departure.confirmed(from: "panel", to: "Safari", wasPanel: true, usingExitEvidence: true, now: 0)
@@ -636,5 +690,82 @@ final class PanelExitTests: XCTestCase {
             if moment == "select" { addWindow() }
             XCTAssertNotEqual(f.owner(allowingWrite: true), f.host)
         }
+    }
+
+    func testSettledEchoGuardFallsBackToNormalAXWhenOldHiddenWindowIsNotVerified() {
+        for evidence: Snapshot? in [nil, .init(windows: [Self.window(12, 0.7)]),
+                                    .init(windows: [Self.window(12), Self.window(13)])] {
+            let f = Fixture()
+            f.enter()
+            f.fade()
+            f.advance(0.20)
+            _ = f.monitor.resolve(.confirmed(f.host))
+            f.advance(1.1)
+            f.focus = .init(panelWindow: 3, hostWindow: 2, frame: Self.frame, frontmost: false)
+            f.snapshot = evidence
+            XCTAssertEqual(f.owner(), f.panel)
+            f.advance(5)
+            XCTAssertEqual(f.owner(), f.panel)
+        }
+    }
+
+    func testContextSelectionProtectsOnlyTheInterruptedEdge() {
+        typealias Core = SourceReconciliationCore
+        typealias Action = Core.Action<AppKind, String>
+        let actions = Core.SerializedActionRelay<Action>(onFault: { XCTFail("\($0)") })
+        var protection: [Bool] = []
+        let gate = Core.AutomaticContextGate<Action>(
+            now: { 0 }, schedule: { _, _ in XCTFail("Unexpected timer"); return AnyCancellable {} },
+            apply: { action in
+                if case let .appChanged(_, protect) = action { protection.append(protect) }
+            })
+        let contexts = ContextSelection(gate: gate, actions: actions)
+        let host = NSRunningApplication.current
+        contexts.receive(.normal(app: host), focusRevision: 0)
+        contexts.receive(.normal(app: host), focusRevision: 0, interruptedHost: host)
+        contexts.receive(.normal(app: host), focusRevision: 0)
+        contexts.receive(nil, focusRevision: 0)
+        contexts.receive(.normal(app: host), focusRevision: 0, interruptedHost: host)
+        XCTAssertEqual(protection, [false, true, false, false])
+    }
+
+    func testReentryBeforeTISDoesNotDonateAnUnreportedChoiceToUnconfirmedHost() {
+        typealias Core = SourceReconciliationCore
+        let f = Fixture()
+        f.enter()
+        f.fade()
+        f.advance(0.20)
+        var session = FocusSession<String, Int>()
+        _ = session.accept(f.host, window: nil)
+        var departure = PanelDeparture<String>()
+        departure.confirmed(from: f.panel, to: f.host, wasPanel: true, usingExitEvidence: true, now: f.now)
+        f.advance(0.15)
+        f.focus = .init(panelWindow: 1, hostWindow: 2, frame: Self.frame, frontmost: true)
+        guard let incoming = f.owner() else { return XCTFail("Should recognize reentry") }
+        XCTAssertEqual(incoming, f.panel)
+        let previous = session.owner
+        departure.confirmed(from: previous, to: incoming, wasPanel: false, usingExitEvidence: false, now: f.now)
+        _ = session.accept(incoming, window: 1)
+        f.monitor.cancel()
+        f.monitor.enter(incoming, over: f.host)
+        var history = "Pinyin"
+        let deps = Core.Dependencies<String, String, Bool>(
+            readActual: { "US" }, rule: { _ in ("Pinyin", true) },
+            select: { _, _, _, _ in XCTFail("Do not override the unreported choice"); return .revoked },
+            cache: { app, value in
+                if app == f.host, f.monitor.allowsHistory(for: app, actualOwner: { .confirmed(f.panel) }) {
+                    history = value
+                }
+            }, noChanges: false, system: false
+        )
+        let initial = Core.Snapshot(appKind: f.host, inputSource: "Pinyin", inputSourceChangeReason: false)
+        let interrupted = departure.takeInterruptedHost(entering: incoming)
+        XCTAssertEqual(interrupted, previous)
+        XCTAssertNil(departure.takeInterruptedHost(entering: incoming))
+        let after = Core.reduce(initial, .appChanged(incoming, protectHandoff: interrupted == previous),
+                                deps: deps, sameContext: ==)
+        XCTAssertEqual(after.appKind, f.panel)
+        XCTAssertEqual(after.actualSource, "US")
+        XCTAssertEqual(history, "Pinyin")
     }
 }
