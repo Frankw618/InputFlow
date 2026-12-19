@@ -2,27 +2,17 @@ import Carbon
 import Foundation
 
 extension TISInputSource {
-    enum Category {
-        static var keyboardInputSource: String {
-            return kTISCategoryKeyboardInputSource as String
-        }
-    }
-
     private func getProperty(_ key: CFString) -> AnyObject? {
-        let cfType = TISGetInputSourceProperty(self, key)
-        if cfType != nil {
-            return Unmanaged<AnyObject>.fromOpaque(cfType!).takeUnretainedValue()
-        } else {
-            return nil
-        }
+        guard let value = TISGetInputSourceProperty(self, key) else { return nil }
+        return Unmanaged<AnyObject>.fromOpaque(value).takeUnretainedValue()
     }
 
     var id: String {
-        return getProperty(kTISPropertyInputSourceID) as! String
+        getProperty(kTISPropertyInputSourceID) as? String ?? ""
     }
 
     var name: String {
-        return getProperty(kTISPropertyLocalizedName) as! String
+        getProperty(kTISPropertyLocalizedName) as? String ?? id
     }
 
     var category: String? {

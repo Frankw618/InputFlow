@@ -45,9 +45,10 @@ struct BrowserRulesSettingsView: View {
                         getToolTip: { $0.toolTip },
                         onSelect: handleBrowserAddressDefaultKeyboardSelect
                     )
-                    .disabled(!preferencesVM.preferences.isEnhancedModeEnabled)
 
-                    EnhancedModeRequiredBadge()
+                    if !permissionsVM.isAccessibilityEnabled {
+                        AccessibilityPermissionBadge()
+                    }
 
                     Spacer(minLength: 0)
                 }
@@ -78,17 +79,12 @@ struct BrowserRulesSettingsView: View {
                     .frame(height: 16)
                     .padding(.horizontal, 8)
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(Browser.allCases.sorted { $0.rawValue < $1.rawValue }, id: \.rawValue) { browser in
-                            if NSApplication.isBrowserInstalled(browser.rawValue) {
-                                Toggle(isOn: isEnableFor(browser)) {
-                                    Text("\(browser.displayName)")
-                                }
-                            }
-                        }
+                HStack(spacing: 12) {
+                    ForEach(Browser.allCases, id: \.self) { browser in
+                        Toggle(browser.displayName, isOn: isEnableFor(browser))
                     }
                 }
+                Spacer()
             }
             .padding(10)
             .border(width: 1, edges: [.top], color: NSColor.gridColor.color)
@@ -96,8 +92,9 @@ struct BrowserRulesSettingsView: View {
                 BrowserRuleEditView(isPresented: $isPresented, rule: nil)
             })
             .sheet(isPresented: isShowPermissionRequest) {
-                BrowserPermissionRequestView(
+                AccessibilityPermissionRequestView(
                     isPresented: isShowPermissionRequest,
+                    explanation: "Browser Rules Accessibility Permission Description".i18n(),
                     onSuccess: permissionRequestSuccess
                 )
             }
@@ -138,7 +135,7 @@ struct BrowserRulesSettingsView: View {
 
     func isEnableFor(_ browser: Browser) -> Binding<Bool> {
         Binding(
-            get: { browser.isEnabled(in: preferencesVM.preferences) },
+            get: { preferencesVM.preferences[browser] },
             set: { enableFor(browser, enable: $0) }
         )
     }
@@ -163,13 +160,7 @@ struct BrowserRulesSettingsView: View {
     }
 
     func toggle(browser: Browser, isEnable: Bool) {
-        preferencesVM.update {
-            if isEnable {
-                $0.isEnhancedModeEnabled = true
-            }
-
-            $0[browser] = isEnable
-        }
+        preferencesVM.update { $0[browser] = isEnable }
     }
 
     func handleBrowserAddressDefaultKeyboardSelect(_ browserAddressDefaultKeyboard: PickerItem) {

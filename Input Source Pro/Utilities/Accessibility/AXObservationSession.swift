@@ -87,7 +87,9 @@ final class AXObservationSession<Window: Equatable> {
     private let schedule: AXObservationRetry.Schedule
     private var applicationConnection: AXObservationRetry?
     private var windowConnection: AXObservationRetry?
-    private var window: Window?
+    private var lastVerifiedWindow: Window?
+    private var registeredWindow: Window?
+    private let windowReplaced: () -> Void
     private var discovery: AXObservationRetry?
     private var currentWindow: (() throws -> Window?)?
     private var registerWindow: ((Window) throws -> AXObservationRegistration)?
@@ -96,8 +98,10 @@ final class AXObservationSession<Window: Equatable> {
 
     var hasWindow: Bool { windowConnection?.isRegistered == true }
 
-    init(schedule: @escaping AXObservationRetry.Schedule = AXObservationRetry.scheduleOnMain) {
+    init(schedule: @escaping AXObservationRetry.Schedule = AXObservationRetry.scheduleOnMain,
+         windowReplaced: @escaping () -> Void = {}) {
         self.schedule = schedule
+        self.windowReplaced = windowReplaced
     }
 
     func start(
@@ -130,7 +134,13 @@ final class AXObservationSession<Window: Equatable> {
             let recovering = discovery != nil
             discovery?.cancel()
             discovery = nil
-            updateWindow(latest ?? created())
+            if let latest {
+                updateWindow(latest)
+            } else {
+                // A newly-created background window can be watched, but only
+                // a successful focused-window read can establish a transition.
+                replaceRegistration(with: created())
+            }
             if recovering { reportDiscovery(true) }
         } catch {
             guard AXObservationRegistration.isTransient(error), discovery == nil else { return }
@@ -153,11 +163,21 @@ final class AXObservationSession<Window: Equatable> {
     }
 
     func updateWindow(_ newWindow: Window?) {
-        guard let registerWindow else { return }
-        guard window != newWindow else { return }
+        guard registerWindow != nil else { return }
+        if let newWindow {
+            let changed = lastVerifiedWindow.map { $0 != newWindow } ?? false
+            lastVerifiedWindow = newWindow
+            if changed { windowReplaced() }
+            guard lastVerifiedWindow == newWindow else { return }
+        }
+        replaceRegistration(with: newWindow)
+    }
+
+    private func replaceRegistration(with newWindow: Window?) {
+        guard let registerWindow, registeredWindow != newWindow else { return }
         windowConnection?.cancel()
         windowConnection = nil
-        window = newWindow
+        registeredWindow = newWindow
         if let newWindow {
             let connection = AXObservationRetry(schedule: schedule, completed: { [weak self] result in
                 self?.registrationDidFinish?(.init(scope: .window, isRegistered: result.isRegistered,
@@ -174,7 +194,8 @@ final class AXObservationSession<Window: Equatable> {
         discovery?.cancel()
         discovery = nil
         registerWindow = nil
-        window = nil
+        lastVerifiedWindow = nil
+        registeredWindow = nil
         windowConnection?.cancel()
         windowConnection = nil
         applicationConnection?.cancel()

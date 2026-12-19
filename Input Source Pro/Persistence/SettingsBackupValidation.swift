@@ -2,8 +2,9 @@ import Foundation
 
 extension SettingsBackup {
     func validate() throws {
-        guard schemaVersion == Self.currentSchemaVersion else {
-            throw SettingsBackupError.unsupportedSchemaVersion(schemaVersion)
+        if let browsers = preferences.enabledBrowsers,
+           browsers.count > Browser.allCases.count || Set(browsers).count != browsers.count {
+            throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Duplicate browser identifier"))
         }
         try Self.validateRules(appRules: appRules, browserRules: browserRules)
     }
@@ -15,7 +16,7 @@ extension SettingsBackup {
                   !identifier.isEmpty,
                   identifier == identifier.trimmingCharacters(in: .whitespacesAndNewlines),
                   let name = rule.bundleName, !name.isEmpty,
-                  rule.createdAt != nil, rule.url?.isFileURL == true
+                  rule.createdAt?.timeIntervalSinceReferenceDate.isFinite == true, rule.url?.isFileURL == true
             else { throw RuleValidationError.invalidApplicationRule }
             guard appIdentifiers.insert(identifier).inserted else {
                 throw RuleValidationError.duplicateApplicationRule
@@ -23,6 +24,9 @@ extension SettingsBackup {
         }
         var browserMatches = Set<String>()
         for rule in browserRules {
+            if let created = rule.createdAt, !created.timeIntervalSinceReferenceDate.isFinite {
+                throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Invalid browser rule date"))
+            }
             guard let rawType = rule.typeValue, let type = BrowserRuleType(rawValue: rawType) else {
                 throw RuleValidationError.invalidRuleType
             }
@@ -38,6 +42,14 @@ extension SettingsBackup {
     }
 }
 
+extension SettingsBackupPreferences {
+    /// A failed login change can leave either system state. JSON "false"
+    /// occupies one more byte than "true", even in the compact representation.
+    var exportCapacity: Int {
+        SettingsBackup.maximumFileSize - (isLaunchAtLogin == true ? 1 : 0)
+    }
+}
+
 /// An immutable, size-checked export. Reuse validation across file write and
 /// byte-for-byte verification, without reparsing identical data on the UI thread.
 struct SettingsExport: Sendable {
@@ -46,6 +58,7 @@ struct SettingsExport: Sendable {
 
     init(data: Data) throws {
         preferences = try SettingsBackup.decode(from: data).preferences
+        guard data.count <= preferences.exportCapacity else { throw SettingsBackupError.fileTooLarge }
         self.data = data
     }
 }
@@ -54,12 +67,11 @@ struct PreparedSettingsImport: Sendable {
     let backup: SettingsBackup
 
     init(_ backup: SettingsBackup, over current: SettingsBackupPreferences) throws {
-        // Sparse V1 fields inherit current preferences. The projection is never
-        // applied to UserDefaults, even temporarily. A login failure can leave
-        // either boolean value, so reserve the longer representation.
+        // Omitted fields inherit current preferences. The projection is never
+        // applied to UserDefaults, even temporarily. The exporter reserves
+        // space for either outcome without changing the requested login value.
         var projected = backup.preferences
-        projected.isLaunchAtLogin = false
-        if projected.isEnhancedModeEnabled == nil { projected.isEnhancedModeEnabled = current.isEnhancedModeEnabled }
+        projected.isLaunchAtLogin = projected.isLaunchAtLogin ?? current.isLaunchAtLogin ?? false
         if projected.isRestorePreviouslyUsedInputSource == nil {
             projected.isRestorePreviouslyUsedInputSource = current.isRestorePreviouslyUsedInputSource
         }
@@ -69,10 +81,7 @@ struct PreparedSettingsImport: Sendable {
         if projected.browserAddressDefaultKeyboardId == nil {
             projected.browserAddressDefaultKeyboardId = current.browserAddressDefaultKeyboardId
         }
-        for browser in Browser.allCases {
-            let key = browser.profile.backup
-            if projected[keyPath: key] == nil { projected[keyPath: key] = current[keyPath: key] }
-        }
+        projected.enabledBrowsers = projected.enabledBrowsers ?? current.enabledBrowsers
         let full = SettingsBackup(app: .current, preferences: projected, appRules: backup.appRules,
                                   browserRules: backup.browserRules)
         _ = try full.verifiedExport()

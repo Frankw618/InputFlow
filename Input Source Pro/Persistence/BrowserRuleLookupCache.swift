@@ -1,5 +1,6 @@
 import Cocoa
 import Combine
+import Synchronization
 
 /// A committed-store snapshot keeps matcher values and permanent IDs, never
 /// managed objects that could outlive a replacement or context reset.
@@ -65,37 +66,33 @@ final class BrowserRuleLookupCache {
 
 /// A hard entry limit; NSCache countLimit is an eviction hint rather than a
 /// retained-entry guarantee. Compiling on a background import must not hold the lock.
-final class BoundedRegularExpressionCache {
-    private let lock = NSLock()
+final class BoundedRegularExpressionCache: Sendable {
+    private struct Entries {
+        var values: [String: NSRegularExpression] = [:]
+        var insertionOrder: [String] = []
+    }
+
     private let capacity: Int
-    private var values: [String: NSRegularExpression] = [:]
-    private var insertionOrder: [String] = []
+    private let entries = Mutex(Entries())
 
     init(capacity: Int = 128) { self.capacity = min(128, max(1, capacity)) }
 
-    var count: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return values.count
-    }
+    var count: Int { entries.withLock { $0.values.count } }
 
     func expression(for pattern: String) throws -> NSRegularExpression {
         guard pattern.utf8.prefix(BrowserRule.maximumRegexPatternBytes + 1).count <= BrowserRule.maximumRegexPatternBytes else {
             throw RuleValidationError.regexTooLong
         }
-        lock.lock()
-        let existing = values[pattern]
-        lock.unlock()
-        if let existing { return existing }
+        if let cached = entries.withLock({ $0.values[pattern] }) { return cached }
         let expression = try NSRegularExpression(pattern: pattern, options: .caseInsensitive)
-        lock.lock()
-        defer { lock.unlock() }
-        if let cached = values[pattern] { return cached }
-        if values.count == capacity {
-            values.removeValue(forKey: insertionOrder.removeFirst())
+        return entries.withLock { cache in
+            if let cached = cache.values[pattern] { return cached }
+            if cache.values.count == capacity {
+                cache.values.removeValue(forKey: cache.insertionOrder.removeFirst())
+            }
+            cache.insertionOrder.append(pattern)
+            cache.values[pattern] = expression
+            return expression
         }
-        values[pattern] = expression
-        insertionOrder.append(pattern)
-        return expression
     }
 }

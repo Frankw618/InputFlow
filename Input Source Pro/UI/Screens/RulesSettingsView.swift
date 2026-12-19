@@ -55,7 +55,8 @@ struct RulesSettingsView: View {
         }
 
         if panel.runModal() == .OK {
-            if let rules = preferencesVM.addAppCustomizations(panel.urls.map { ($0, $0.bundleId()) }) {
+            let applications = panel.urls.map { ($0, Bundle(url: $0)?.bundleIdentifier ?? "") }
+            if let rules = preferencesVM.addAppCustomizations(applications) {
                 ruleSelection.applications = Set(rules)
             }
         }

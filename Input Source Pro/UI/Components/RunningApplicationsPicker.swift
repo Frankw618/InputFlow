@@ -1,8 +1,6 @@
 import SwiftUI
 
 struct RunningApplicationsPicker: View {
-    @EnvironmentObject var preferencesVM: PreferencesVM
-
     let appIconSize: CGFloat = 18
 
     let onSelect: (NSRunningApplication) -> Void
@@ -13,7 +11,7 @@ struct RunningApplicationsPicker: View {
 
     var body: some View {
         Menu("Add Running Apps") {
-            ForEach(preferencesVM.filterApps(NSWorkspace.shared.runningApplications), id: \.processIdentifier) { app in
+            ForEach(PreferencesVM.filterApps(NSWorkspace.shared.runningApplications), id: \.processIdentifier) { app in
                 Button(action: { onSelect(app) }) {
                     Text(app.ruleDisplayName)
 

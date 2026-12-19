@@ -1,9 +1,23 @@
 "InputFlow" = "InputFlow";
+"About %@" = "About %@";
+"Hide %@" = "Hide %@";
+"Quit %@" = "Quit %@";
+"Hide Others" = "Hide Others";
+"Show All" = "Show All";
+"File" = "File";
+"Undo" = "Undo";
+"Redo" = "Redo";
+"Cut" = "Cut";
+"Paste" = "Paste";
+"Select All" = "Select All";
+"Window" = "Window";
+"Minimize" = "Minimize";
+"Zoom" = "Zoom";
 "Preferences" = "Settings";
 "Quit" = "Quit";
 "Default Keyboard for %@" = "Default Keyboard for %@";
-"Current App" = "Current App";
 "Default Keyboard Tooltip" = "Leave blank to set no default input source for this rule. Other applicable defaults and the restore policy still apply.";
+"Mixed" = "Mixed";
 "Default" = "Default";
 
 "General" = "General";
@@ -11,35 +25,28 @@
 "App Rules" = "App Rules";
 "Browser Rules" = "Browser Rules";
 "Others" = "Others";
-"About" = "About";
 
 "System" = "System";
 "Launch at Login" = "Launch at Login";
 "Hide Menu Bar Icon" = "Hide Menu Bar Icon";
 "Hide Menu Bar Icon Description" = "Automatic switching stays on. Open InputFlow from Spotlight or Applications to return to Settings.";
-"Enhanced Mode" = "Enhanced Mode";
-"Enhanced Mode Description" = "Uses Accessibility to detect websites and support apps such as Spotlight.";
-"Enhanced Mode Permission Description" = "InputFlow needs Accessibility permission to enable **Enhanced Mode**.";
+"Accessibility Permission Description" = "InputFlow needs Accessibility permission to recognize Spotlight and websites in enabled browsers.";
 "Open Accessibility Preferences" = "Open Accessibility Preferences";
 
 "For All Apps and Websites" = "For All Apps and Websites";
 "When Switching Back to the App or Website" = "When Switching Back to the App or Website";
 
 "Troubleshooting" = "Troubleshooting";
-"Enhanced Mode Required" = "Enhanced Mode Required";
 
 "%@ App(s) Selected" = "%@ App(s) Selected";
-"System-Wide" = "System-Wide";
 "Default Keyboard" = "Default Input Source";
 "Keyboard Restore Strategy" = "Input Source Restore Strategy";
-"Restore Previously Used Keyboard" = "Restore Previously Used Keyboard";
 "Use Default Keyboard Instead" = "Use Default Input Source";
 "Restore Previously Used One" = "Restore Previously Used One";
 "Add Running Apps" = "Add Running Apps";
 "(unknown)" = "(unknown)";
 
 "Permission Required" = "Permission Required";
-"Authorized" = "Authorized";
 "Browser Rules Accessibility Permission Description" = "In order to get notified when browser tabs are switched, InputFlow needs **Accessibility** permission.";
 
 "Edit" = "Edit";
@@ -50,6 +57,7 @@
 "Restore Strategy" = "Restore Strategy";
 "Keyboard" = "Keyboard";
 "Cancel" = "Cancel";
+"Add" = "Add";
 "Save" = "Save";
 "Close" = "Close";
 
@@ -59,11 +67,7 @@
 
 "Default Keyboard for Address Bar" = "Default Keyboard for Address Bar";
 
-"Version" = "Version";
-
 "Copy" = "Copy";
-
-"Delete" = "Delete";
 
 "Settings Backup" = "Settings Backup";
 "Export Settings" = "Export Settings";
@@ -83,9 +87,9 @@
 "Upstream Attribution" = "Based on Input Source Pro by Runju & Die2 · GPL-3.0";
 "Accessibility Setup Instructions" = "In System Settings → Privacy & Security → Accessibility, enable InputFlow. If it is missing, use + to add InputFlow from Applications.";
 
-// Independent rule migration
+// Local rule store
 "Unable to Open Rules" = "Unable to Open Rules";
-"InputFlow could not open or migrate your rules. Existing Input Source Pro data has not been changed." = "InputFlow could not open or migrate your rules. Existing Input Source Pro data has not been changed.";
+"InputFlow could not open your rules." = "InputFlow could not open your rules.";
 
 // System cursor compatibility
 "Cursor Lag Fix" = "Fix Typing/Cursor Lag";
@@ -128,7 +132,7 @@
 
 "The settings backup must be a regular file." = "The settings backup must be a regular file.";
 
-"The settings backup exceeds the 10 MiB limit." = "The settings backup exceeds the 10 MiB limit.";
+"Settings Backup Size Limit" = "Settings and recovery data must fit within 10 MiB.";
 
 "Import Request Limit Reached" = "Import Request Limit Reached";
 "Import Request Limit Message" = "Some import requests were skipped because too many arrived at once or a request was too large. Please retry those files individually.";

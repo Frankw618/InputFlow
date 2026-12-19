@@ -1,128 +1,47 @@
 import AppKit
 import AXSwift
 
-private let chromiumSearchBarDescMap = [
-    "Aadressi- ja otsinguriba": true,
-    "Address and search bar": true,
-    "Address bar at bar sa paghahanap": true,
-    "Adres ve arama çubuğu": true,
-    "Adres- en soekbalk": true,
-    "Adres- en zoekbalk": true,
-    "Adreses un meklēšanas josla": true,
-    "Adresna traka i traka za pretraživanje": true,
-    "Adresní a vyhledávací řádek": true,
-    "Adreso ir paieškos juosta": true,
-    "Adress- och sökfält": true,
-    "Adress- und Suchleiste": true,
-    "Adresse og søgelinje": true,
-    "Adresse- og søkefelt": true,
-    "Bar alamat dan carian": true,
-    "Bar cyfeiriad a chwilio": true,
-    "Bara de adrese și de căutare": true,
-    "Barra d'adreces i de cerca": true,
-    "Barra de direcciones y de búsqueda": true,
-    "Barra de direcciones y de búsqueda ": true,
-    "Barra de enderezos e de busca": true,
-    "Barra de endereço e de pesquisa": true,
-    "Barra de pesquisa e endereço": true,
-    "Barra degli indirizzi e di ricerca": true,
-    "Barre d'adresse et de recherche": true,
-    "Bilah penelusuran dan alamat": true,
-    "Cím- és keresősáv": true,
-    "Helbide- eta bilaketa-barra": true,
-    "Ikheli nebha yosesho": true,
-    "Manzil va qidiruv paneli": true,
-    "Naslovna in iskalna vrstica": true,
-    "Osoite- ja hakupalkki": true,
-    "Panel s adresou a vyhľadávací panel": true,
-    "Pasek adresu i wyszukiwania": true,
-    "Shiriti i adresës dhe i kërkimit": true,
-    "Thanh địa chỉ và tìm kiếm": true,
-    "Traka za adresu i pretragu": true,
-    "Traka za adresu i pretraživanje": true,
-    "Upau wa anwani na utafutaji": true,
-    "Veffanga- og leitarstika": true,
-    "Ünvan və axtarış paneli": true,
-    "Γραμμή διευθύνσεων και αναζήτησης": true,
-    "Адрасны радок і панэль пошуку": true,
-    "Адресная строка и строка поиска": true,
-    "Адресний і пошуковий рядок": true,
-    "Дарек жана издөө тилкеси": true,
-    "Лента за адреса и за пребарување": true,
-    "Лента за адреси и за търсене": true,
-    "Мекенжайы және іздеу жолағы": true,
-    "Трака за адресу и претрагу": true,
-    "Хаяг ба хайлтын цонх": true,
-    "Հասցեագոտի և որոնման գոտի": true,
-    "שורת חיפוש וכתובות אתרים": true,
-    "شريط العناوين والبحث": true,
-    "نوار جستجو و آدرس": true,
-    "پتہ اور تلاش بار": true,
-    "ठेगाना र खोज पट्टी": true,
-    "पता और सर्च बार": true,
-    "पत्ता आणि शोध बार": true,
-    "ঠিকনা আৰু সন্ধানৰ বাৰ": true,
-    "ঠিকানা এবং সার্চ দণ্ড": true,
-    "ਪਤਾ ਅਤੇ ਖੋਜ ਬਾਰ": true,
-    "સરનામું અને શોધ બાર": true,
-    "ଠିକଣା ଏବଂ ସନ୍ଧାନ ବାର୍": true,
-    "முகவரி மற்றும் தேடல் பட்டி": true,
-    "అడ్రస్‌ మరియు శోధన బార్": true,
-    "ವಿಳಾಸ ಹಾಗೂ ಹುಡುಕಾಟ ಪಟ್ಟಿ": true,
-    "വിലാസവും തിരയൽ ബാറും": true,
-    "ලිපිනය සහ සෙවීම් බාර් එක": true,
-    "ที่อยู่และแถบค้นหา": true,
-    "ແຖບ​ທີ່​ຢູ່​ ແລະ​ຄົ້ນ​ຫາ": true,
-    "လိပ်စာ နှင့် ရှာဖွေရေး ဘား": true,
-    "მისამართი და ძიების ზოლი": true,
-    "የአድራሻ እና ፍለጋ አሞሌ": true,
-    "អាសយដ្ឋាន និងរបាស្វែងរក": true,
-    "アドレス検索バー": true,
-    "地址和搜索栏": true,
-    "網址與搜尋列": true,
-    "주소창 및 검색창": true,
-]
+private let chromeAddressLabels: Set<String> = ["Address and search bar", "地址和搜索栏"]
 
 extension Browser {
-    func isFocusOnBrowserAddress(focusedElement: UIElement?) -> Bool {
-        guard let focusedElement = focusedElement
-        else { return false }
+    func isFocusOnBrowserAddress(focusedElement: UIElement) throws -> Bool {
+        try isBrowserAddress(read: focusedElement.browserAttribute, isInPage: focusedElement.isInsideWebArea)
+    }
 
-        switch profile.detector {
-        case .safari:
-            return focusedElement.domIdentifier() == "WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD"
+    func isBrowserAddress(read: (String) throws -> Any?, isInPage: () -> Bool) throws -> Bool {
+        func value<T>(_ key: String, as: T.Type) throws -> T? {
+            guard let raw = try read(key) else { return nil }
+            guard let typed = raw as? T else { throw AXError.illegalArgument }
+            return typed
+        }
 
-        case .arc:
-            return focusedElement.domIdentifier() == "commandBarTextField"
-
-        case .vivaldi:
-            let classList = focusedElement.domClassList()
-            return classList.contains("UrlBar-UrlField") && classList.contains("vivaldi-addressfield")
-
-        case .opera:
-            return focusedElement.domClassList().contains("AddressTextfieldView")
-
-        case .chromium:
-            if focusedElement.domClassList().contains("OmniboxViewViews") {
-                if let description = focusedElement.safeString(attribute: .description),
-                   chromiumSearchBarDescMap[description] == true
-                {
-                    return true
+        do {
+            switch self {
+            case .Safari:
+                return try value(Attribute.identifier.rawValue, as: String.self) == "WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD"
+            case .Chrome:
+                let classes = try value("AXDOMClassList", as: [String].self) ?? []
+                guard classes.contains("OmniboxViewViews") else { return false }
+                // Either label can establish a positive match. A timeout on
+                // one must not discard a match on the other.
+                var failure: Error?
+                var hasLabel = false
+                for key in [Attribute.description, .title] {
+                    do {
+                        guard let text = try value(key.rawValue, as: String.self), !text.isEmpty else { continue }
+                        if chromeAddressLabels.contains(text) { return true }
+                        hasLabel = true
+                    } catch {
+                        failure = error
+                    }
                 }
-
-                if let title = focusedElement.safeString(attribute: .title),
-                   chromiumSearchBarDescMap[title] == true
-                {
-                    return true
-                }
-
-                return false
-            } else {
+                if let failure { throw failure }
+                guard hasLabel else { throw AXError.noValue }
                 return false
             }
-
-        case .firefox:
-            return focusedElement.firefoxDomIdentifier() == "urlbar-input"
+        } catch AXError.noValue {
+            if isInPage() { return false }
+            throw AXError.noValue
         }
     }
 }

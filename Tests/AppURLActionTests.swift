@@ -57,33 +57,19 @@ final class AppURLActionTests: XCTestCase {
     func testHostFormImportWithPath() {
         XCTAssertEqual(
             action("inputflow://import?path=/tmp/settings.json"),
-            .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: false)
-        )
-    }
-
-    func testPathFormImportWithPath() {
-        XCTAssertEqual(
-            action("inputflow:import?path=/tmp/settings.json"),
-            .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: false)
-        )
-    }
-
-    func testTripleSlashFormImportWithPath() {
-        XCTAssertEqual(
-            action("inputflow:///import?path=/tmp/settings.json"),
-            .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: false)
+            .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"))
         )
     }
 
     func testSchemeAndActionAreCaseInsensitive() {
         XCTAssertEqual(
             action("InputFlow://IMPORT?path=/tmp/settings.json"),
-            .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: false)
+            .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"))
         )
     }
 
     func testPercentEncodedPathIsDecodedOnce() {
-        guard case let .importSettings(fileURL, _) =
+        guard case let .importSettings(fileURL) =
             action("inputflow://import?path=/tmp/my%20config.json")
         else {
             return XCTFail("Expected importSettings")
@@ -92,7 +78,7 @@ final class AppURLActionTests: XCTestCase {
     }
 
     func testTildeIsExpanded() {
-        guard case let .importSettings(fileURL, _) =
+        guard case let .importSettings(fileURL) =
             action("inputflow://import?path=~/settings.json")
         else {
             return XCTFail("Expected importSettings")
@@ -116,53 +102,23 @@ final class AppURLActionTests: XCTestCase {
         XCTAssertEqual(action("inputflow://import?path=./settings.json"), .importInvalidPath)
     }
 
-    func testHostFormTrailingPathSegmentsAreIgnored() {
-        // Only the first segment is the action; trailing junk is ignored so a
-        // recognized action with extra path still resolves.
-        XCTAssertEqual(
-            action("inputflow://import/extra?path=/tmp/settings.json"),
-            .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: false)
-        )
+    func testUnsupportedImportSpellingsDoNotActivateTheApplication() {
+        for variant in ["inputflow:import", "inputflow:///import", "inputflow://import/extra",
+                        "inputflow://user@import", "inputflow://import:80"] {
+            XCTAssertEqual(action(variant + "?path=/tmp/settings.json"), .unsupported)
+        }
     }
 
-    func testPathFormTrailingPathSegmentsAreIgnored() {
-        // Same leniency through the host-less path-form branch (`split("/").first`),
-        // which the host-form case above never reaches.
-        XCTAssertEqual(
-            action("inputflow:import/extra?path=/tmp/settings.json"),
-            .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: false)
-        )
+    func testDuplicateAndEmbeddedNullPathsAreInvalid() {
+        XCTAssertEqual(action("inputflow://import?path=/tmp/a&path=/tmp/b"), .importInvalidPath)
+        XCTAssertEqual(action("inputflow://import?path=/tmp/a%00b"), .importInvalidPath)
     }
 
-    func testSilentFlagOneIsParsed() {
-        XCTAssertEqual(
-            action("inputflow://import?path=/tmp/settings.json&silent=1"),
-            .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: true)
-        )
-    }
-
-    func testSilentFlagTrueIsParsedCaseInsensitively() {
-        XCTAssertEqual(
-            action("inputflow://import?path=/tmp/settings.json&silent=TRUE"),
-            .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: true)
-        )
-    }
-
-    func testSilentDefaultsToFalseWhenAbsent() {
-        XCTAssertEqual(
-            action("inputflow://import?path=/tmp/settings.json"),
-            .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: false)
-        )
-    }
-
-    func testSilentZeroEmptyAndOtherValuesAreFalse() {
-        // Only an explicit `1`/`true` enables silent; anything else keeps the
-        // confirming behaviour so a typo can't silently swallow the alert.
-        for value in ["0", "yes", "false", ""] {
+    func testQueryOptionsCannotBypassConfirmation() {
+        for value in ["1", "TRUE", "0", "yes", "false", ""] {
             XCTAssertEqual(
                 action("inputflow://import?path=/tmp/settings.json&silent=\(value)"),
-                .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"), silent: false),
-                "silent=\(value) should not enable silent mode"
+                .importSettings(fileURL: URL(fileURLWithPath: "/tmp/settings.json"))
             )
         }
     }

@@ -38,11 +38,6 @@ extension BrowserRule {
         }
     }
 
-    func validate(url: URL) -> Bool {
-        guard let type = BrowserRuleType(rawValue: typeValue) else { return false }
-        return Self.validate(type: type, url: url, value: value)
-    }
-
     func id() -> String {
         return "\(type.name)_\(value ?? "")_\(createdAt?.timeIntervalSince1970 ?? 0)"
     }

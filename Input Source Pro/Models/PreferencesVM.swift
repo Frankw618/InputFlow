@@ -22,7 +22,7 @@ final class RuntimeRuleChangeNotifier: ObservableObject {
 @MainActor
 final class PreferencesVM: ObservableObject {
     @Published
-    var preferences = Preferences()
+    var preferences: Preferences
 
     let permissionsVM: PermissionsVM
 
@@ -38,16 +38,19 @@ final class PreferencesVM: ObservableObject {
     lazy var browserRuleLookupCache = BrowserRuleLookupCache(context: container.viewContext)
     private(set) var startupError: Error?
 
-    let versionStr = Bundle.main.displayVersion
+    let versionStr = Bundle.main.shortVersion
 
-    let buildStr = "\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "unknown")"
+    let buildStr = String(Bundle.main.buildVersion)
 
-    init(permissionsVM: PermissionsVM) {
+    init(
+        permissionsVM: PermissionsVM, preferences: Preferences = Preferences(),
+        loadStore: (NSPersistentContainer) throws -> Void = { try InputFlowStorage.loadStore(in: $0) }
+    ) {
         self.permissionsVM = permissionsVM
+        self.preferences = preferences
         container = NSPersistentContainer(name: "Main")
         do {
-            try InputFlowStorage.loadStore(in: container)
-            _ = try LegacyRuleMigration.migrateIfNeeded(into: container.viewContext)
+            try loadStore(container)
         } catch {
             startupError = error
             return
@@ -92,30 +95,18 @@ final class PreferencesVM: ObservableObject {
 }
 
 extension PreferencesVM {
-    nonisolated static func browserURL(
-        for bundleIdentifier: String?,
-        isAccessibilityEnabled: Bool,
-        isEnabled: (Browser) -> Bool,
-        readURL: (Browser) -> URL?
-    ) -> URL? {
-        guard
-            isAccessibilityEnabled,
-            let bundleIdentifier,
-            let browser = Browser(rawValue: bundleIdentifier),
-            isEnabled(browser)
-        else { return nil }
-
-        // Failure to read Safari is not evidence of a new tab. Only explicit
-        // internal URLs are normalized to .newtab by Browser.normalizedTabURL.
-        return readURL(browser)
+    static func observedBrowser(
+        for bundleIdentifier: String?, trusted: Bool, preferences: Preferences
+    ) -> Browser? {
+        guard trusted, let bundleIdentifier, let browser = Browser(rawValue: bundleIdentifier),
+              preferences[browser] else { return nil }
+        return browser
     }
 
-    func filterApps(_ apps: [NSRunningApplication]) -> [NSRunningApplication] {
-        let isDetectSpotlightLikeApp = preferences.isEnhancedModeEnabled
-
-        return apps.filter { app in
-            (isDetectSpotlightLikeApp && NSApplication.isFloatingApp(app.bundleIdentifier))
-                || app.activationPolicy == .regular
+    static func filterApps(_ apps: [NSRunningApplication]) -> [NSRunningApplication] {
+        apps.filter {
+            guard let id = $0.bundleIdentifier else { return false }
+            return $0.activationPolicy == .regular || NSApplication.isFloatingApp(id)
         }
     }
 }
@@ -123,56 +114,35 @@ extension PreferencesVM {
 struct Preferences {
     private enum Key {
         static let prevInstalledBuildVersion = "prevInstalledBuildVersion"
-        static let isLaunchAtLogin = "isLaunchAtLogin"
         static let isMenuBarIconHidden = "isMenuBarIconHidden"
-        static let isEnhancedModeEnabled = "isDetectSpotlightLikeApp"
         static let isRestorePreviouslyUsedInputSource = "isRestorePreviouslyUsedInputSource"
         static let systemWideDefaultKeyboardId = "systemWideDefaultKeyboardId"
         static let browserAddressDefaultKeyboardId = "browserAddressDefaultKeyboardId"
     }
 
-    private let browserDefaults: UserDefaults
+    private let defaults: UserDefaults
 
-    init(browserDefaults: UserDefaults = .standard) {
-        self.browserDefaults = browserDefaults
+    @UserDefault var prevInstalledBuildVersion: Int
+    // Local presentation only. Importing settings must not hide the app.
+    @UserDefault var isMenuBarIconHidden: Bool
+    @UserDefault var isRestorePreviouslyUsedInputSource: Bool
+    @UserDefault var systemWideDefaultKeyboardId: String
+    @UserDefault var browserAddressDefaultKeyboardId: String
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        func preference<T>(_ key: String, _ value: T) -> UserDefault<T> {
+            UserDefault(wrappedValue: value, key, userDefaults: defaults)
+        }
+        _prevInstalledBuildVersion = preference(Key.prevInstalledBuildVersion, 0)
+        _isMenuBarIconHidden = preference(Key.isMenuBarIconHidden, false)
+        _isRestorePreviouslyUsedInputSource = preference(Key.isRestorePreviouslyUsedInputSource, false)
+        _systemWideDefaultKeyboardId = preference(Key.systemWideDefaultKeyboardId, "")
+        _browserAddressDefaultKeyboardId = preference(Key.browserAddressDefaultKeyboardId, "")
     }
 
     subscript(browser: Browser) -> Bool {
-        get { browserDefaults.bool(forKey: browser.profile.key) }
-        set { browserDefaults.set(newValue, forKey: browser.profile.key) }
-    }
-
-    @UserDefault(Preferences.Key.prevInstalledBuildVersion)
-    var prevInstalledBuildVersion = 0
-
-    @UserDefault(Preferences.Key.isLaunchAtLogin)
-    // Retained for version-1 backup compatibility. The live control reads
-    // SMAppService through LoginItemModel; launch never changes registration.
-    var isLaunchAtLogin = false
-
-    // Local presentation only; importing a settings backup must not hide the app.
-    @UserDefault(Preferences.Key.isMenuBarIconHidden)
-    var isMenuBarIconHidden = false
-
-    @UserDefault(Preferences.Key.isEnhancedModeEnabled)
-    var isEnhancedModeEnabled = false
-
-    @UserDefault(Preferences.Key.isRestorePreviouslyUsedInputSource)
-    var isRestorePreviouslyUsedInputSource = false
-
-    @UserDefault(Preferences.Key.systemWideDefaultKeyboardId)
-    var systemWideDefaultKeyboardId = ""
-
-    @UserDefault(Preferences.Key.browserAddressDefaultKeyboardId)
-    var browserAddressDefaultKeyboardId = ""
-}
-
-extension Preferences {
-    var buildVersion: Int { Bundle.main.buildVersion }
-}
-
-extension PreferencesVM {
-    static func needsEnhancedModePrompt(bundleIdentifier: String?, enabled: Bool, trusted: Bool) -> Bool {
-        NSApplication.isFloatingApp(bundleIdentifier) && !(enabled && trusted)
+        get { defaults.bool(forKey: browser.preferenceKey) }
+        set { defaults.set(newValue, forKey: browser.preferenceKey) }
     }
 }

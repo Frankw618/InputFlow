@@ -348,17 +348,27 @@ final class AppKeyboardCacheTests: XCTestCase {
                                                          appUsesDefault: false, websiteStrategy: nil))
     }
 
-    func testEverySupportedBrowserHasAnAddressBarDetectorIncludingThorium() {
-        XCTAssertEqual(Browser.allCases.count, 18)
-        XCTAssertEqual(Set(Browser.allCases.map { $0.profile.key }).count, 18)
-        XCTAssertEqual(Set(Browser.allCases.map { $0.profile.backup }).count, 18)
-        XCTAssertEqual(Browser.Thorium.profile.detector, .chromium)
+    func testOnlyStableSafariAndChromeHaveIndependentWebsitePreferences() throws {
+        XCTAssertEqual(Browser.allCases.map(\.rawValue), ["com.apple.Safari", "com.google.Chrome"])
+        let name = "InputFlow.BrowserTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        defaults.set(true, forKey: "isEnableURLSwitchForSafari")
+        var preferences = Preferences(defaults: defaults)
+        XCTAssertTrue(preferences[.Safari])
+        XCTAssertFalse(preferences[.Chrome])
+        preferences[.Chrome] = true
+        XCTAssertTrue(defaults.bool(forKey: "isEnableURLSwitchForChrome"))
+        XCTAssertTrue(preferences[.Safari])
+        preferences[.Safari] = false
+        XCTAssertTrue(preferences[.Chrome])
+        XCTAssertNil(Browser(rawValue: "com.example.browser"))
         for browser in Browser.allCases {
             XCTAssertFalse(browser.displayName.isEmpty)
             var backup = SettingsBackupPreferences()
-            backup[keyPath: browser.profile.backup] = true
-            let record = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(backup)) as? [String: Bool]
-            XCTAssertEqual(record, [browser.profile.key: true])
+            backup.enabledBrowsers = [browser]
+            let record = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(backup)) as? [String: [String]]
+            XCTAssertEqual(record, ["enabledBrowsers": [browser.rawValue]])
         }
     }
 

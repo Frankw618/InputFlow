@@ -75,16 +75,18 @@ struct ApplicationDetail: View {
                 }
             }
 
-            if selectedApp.contains(where: { PreferencesVM.needsEnhancedModePrompt(bundleIdentifier: $0.bundleId, enabled: preferencesVM.preferences.isEnhancedModeEnabled, trusted: permissionsVM.isAccessibilityEnabled) }) {
+            if selectedApp.contains(where: {
+                PermissionsVM.needsAccessibilityPrompt(bundleIdentifier: $0.bundleId, trusted: permissionsVM.isAccessibilityEnabled)
+            }) {
                 Divider().padding(.vertical, 4)
 
-                EnhancedModeRequiredBadge()
+                AccessibilityPermissionBadge()
             }
 
             Spacer()
         }
         .disabled(selectedApp.isEmpty)
-        .onChange(of: selectedApp) { _ in
+        .onChange(of: selectedApp) {
             refreshSelection()
         }
         .onAppear(perform: refreshSelection)

@@ -32,7 +32,7 @@ final class AppKeyboardCache {
     }
 
     func save(_ kind: AppKind, keyboard: InputSource?) {
-        guard let key = kind.getId(), let bundleID = kind.getApp().bundleId(),
+        guard let key = kind.getId(), let bundleID = kind.getApp().bundleIdentifier,
               let keyboard else { return }
         save(key: key, context: Context(bundleID: bundleID, websiteURL: kind.getBrowserInfo()?.url,
                                        websiteRestoreStrategy: kind.getBrowserInfo()?.rule?.keyboardRestoreStrategy),

@@ -1,5 +1,15 @@
 import SwiftUI
-import VisualEffects
+
+private struct SidebarMaterial: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        view.blendingMode = .behindWindow
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
 
 struct PreferencesView: View {
     @EnvironmentObject var navigationVM: NavigationVM
@@ -14,7 +24,7 @@ struct PreferencesView: View {
     var body: some View {
         return HStack(spacing: 0) {
             ZStack {
-                VisualEffectBlur(material: .sidebar, blendingMode: .behindWindow, state: .followsWindowActiveState)
+                SidebarMaterial()
 
                 HStack {
                     VStack {
@@ -110,7 +120,7 @@ struct PreferencesView: View {
         .frame(minWidth: 780, minHeight: 620)
         .background(NSColor.background.color)
         .environment(\.managedObjectContext, preferencesVM.container.viewContext)
-        .onChange(of: navigationVM.selection) { _ in
+        .onChange(of: navigationVM.selection) {
             asyncSelection = navigationVM.selection
         }
         .onAppear {
@@ -141,7 +151,7 @@ extension NavigationVM.Nav {
         rawValue.i18n()
     }
 
-    @ViewBuilder
+    @MainActor @ViewBuilder
     func getView() -> some View {
         switch self {
         case .general:

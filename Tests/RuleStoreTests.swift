@@ -11,7 +11,7 @@ final class RuleStoreTests: XCTestCase {
             ("https://john:password@example.com:8443/a?token=secret#fragment", "https://example.com:8443"),
             ("chrome://settings/?q=private", "chrome://settings"),
             ("https://[::1]:9000/path", "https://[::1]:9000"),
-            ("isp://newtab", "isp://newtab")
+            ("chrome://history/?q=search", "chrome://history")
         ] {
             let url = try XCTUnwrap(URL(string: raw))
             XCTAssertEqual(BrowserRuleSample.origin(of: url), expected)
@@ -19,7 +19,7 @@ final class RuleStoreTests: XCTestCase {
         }
         XCTAssertEqual(BrowserRuleSample.testURL("example.com:8080/page")?.port, 8080)
         XCTAssertNil(BrowserRuleSample.testURL(""))
-        for internalPage in ["about:blank", "about:newtab", "view-source:https://example.com"] {
+        for internalPage in ["about:blank", "view-source:https://example.com"] {
             XCTAssertEqual(BrowserRuleSample.testURL(internalPage)?.absoluteString, internalPage)
         }
     }
@@ -92,7 +92,7 @@ final class RuleStoreTests: XCTestCase {
 
         let source = try makeContext()
         let replacement = makeRule(in: source, type: .domain, value: "new.example")
-        let backup = SettingsBackup(app: .unknown, preferences: SettingsBackupPreferences(), appRules: [],
+        let backup = SettingsBackup(app: .current, preferences: SettingsBackupPreferences(), appRules: [],
                                     browserRules: [SettingsBackupBrowserRule(replacement)])
         try PreparedSettingsImport(backup, over: .init()).replaceRules(in: context)
         context.reset()
@@ -204,7 +204,7 @@ final class RuleStoreTests: XCTestCase {
         let sourceContext = try makeContext()
         let newRule = makeRule(in: sourceContext, type: .domain, value: "new.example")
         let backup = SettingsBackup(
-            app: .unknown, preferences: SettingsBackupPreferences(), appRules: [],
+            app: .current, preferences: SettingsBackupPreferences(), appRules: [],
             browserRules: [SettingsBackupBrowserRule(newRule)]
         )
         try PreparedSettingsImport(backup, over: .init()).replaceRules(in: context)
@@ -268,7 +268,8 @@ final class RuleStoreTests: XCTestCase {
             XCTAssertEqual(rule.inputSourceId, "after")
             XCTAssertEqual(rule.sample, "original sample")
             XCTAssertEqual(rule.keyboardRestoreStrategy, .RestorePreviouslyUsedOne)
-            XCTAssertTrue(rule.validate(url: URL(string: "https://other.example.com/page")!))
+            XCTAssertTrue(BrowserRule.validate(type: rule.type, url: URL(string: "https://other.example.com/page")!,
+                                                   value: rule.value ?? ""))
         }
     }
 

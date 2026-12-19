@@ -100,7 +100,7 @@ extension PreferencesVM {
         init(_ preferencesVM: PreferencesVM) { self.preferencesVM = preferencesVM }
 
         private func policy(for app: AppKind) -> Policy {
-            let bundle = app.getApp().bundleId()
+            let bundle = app.getApp().bundleIdentifier
             if let bundle, let cached = policies[bundle] { return cached }
             let rule = preferencesVM.getAppCustomization(bundleId: bundle)
             let result = Policy(restores: rule?.doRestoreKeyboard == true,
@@ -144,7 +144,7 @@ extension PreferencesVM {
         }
 
         func remember(_ source: InputSource, for app: AppKind) {
-            guard app.getId() != nil else { return }
+            guard !source.id.isEmpty, app.getId() != nil else { return }
             let cache = preferencesVM.appKeyboardCache
             if shouldRestore(app), defaultSource(app) != source {
                 cache.save(app, keyboard: source)

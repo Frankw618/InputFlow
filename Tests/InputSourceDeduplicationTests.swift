@@ -4,6 +4,16 @@ import XCTest
 
 @MainActor
 final class InputSourceDeduplicationTests: XCTestCase {
+    func testMissingSourceIdentityNeverPermitsNativeWrites() {
+        for (current, target) in [("", "US"), ("US", ""), ("", "")] {
+            XCTAssertEqual(InputSourceVM.selectIfNeeded(target, readActual: { current },
+                                                         isIdentified: { !$0.isEmpty }) { _ in
+                XCTFail("No selection may use an unknown ID")
+                return .accepted
+            }, .revoked)
+        }
+    }
+
     func testResolvedSelectionRejectsAChangedActualSourceBeforeAttempting() {
         var actual = "late-completion"
         var steps: [String] = []
@@ -15,7 +25,7 @@ final class InputSourceDeduplicationTests: XCTestCase {
             },
             authorizeSelection: {
                 steps.append("authorize")
-                return actual == "late-completion"
+                return actual == "late-completion" ? .allowed : .revoked
             },
             onSelectionAttempt: { steps.append("attempt") },
             select: { _ in steps.append("select"); return .accepted }
@@ -32,7 +42,7 @@ final class InputSourceDeduplicationTests: XCTestCase {
         var selections = 0
         let selected = InputSourceSwitcher.selectResolvedInputSource(
             resolve: { now = 1; return "target" },
-            authorizeSelection: { now < 1 },
+            authorizeSelection: { now < 1 ? .allowed : .revoked },
             onSelectionAttempt: { attempts += 1 },
             select: { _ in selections += 1; return .accepted }
         )
@@ -47,7 +57,7 @@ final class InputSourceDeduplicationTests: XCTestCase {
             var steps: [String] = []
             let selected = InputSourceSwitcher.selectResolvedInputSource(
                 resolve: { steps.append("resolve"); return "resolved-target" },
-                authorizeSelection: { steps.append("authorize"); return true },
+                authorizeSelection: { steps.append("authorize"); return .allowed },
                 onSelectionAttempt: { steps.append("attempt") },
                 select: { target in
                     XCTAssertEqual(target, "resolved-target")
@@ -64,7 +74,7 @@ final class InputSourceDeduplicationTests: XCTestCase {
     func testUnresolvedTargetDoesNotAuthorizeOrRecordAnAttempt() {
         let selected = InputSourceSwitcher.selectResolvedInputSource(
             resolve: { nil as String? },
-            authorizeSelection: { XCTFail("No native target is available"); return true },
+            authorizeSelection: { XCTFail("No native target is available"); return .allowed },
             onSelectionAttempt: { XCTFail("No selection was attempted") },
             select: { _ in XCTFail("There is no source to select"); return .accepted }
         )
@@ -97,7 +107,7 @@ final class InputSourceDeduplicationTests: XCTestCase {
             performSelection: { target in
                 InputSourceSwitcher.selectResolvedInputSource(
                     resolve: { steps.append("resolve"); return target },
-                    authorizeSelection: { steps.append("authorize"); return true },
+                    authorizeSelection: { steps.append("authorize"); return .allowed },
                     onSelectionAttempt: { steps.append("attempt") },
                     select: { _ in steps.append("select"); return .accepted }
                 )
@@ -115,7 +125,20 @@ final class InputSourceDeduplicationTests: XCTestCase {
         XCTAssertEqual(InputSource.resolvedSourceIndex("method.requested::shared.mode", in: identities), 1)
         XCTAssertNil(InputSource.resolvedSourceIndex("method.missing::shared.mode", in: identities))
         XCTAssertEqual(InputSource.resolvedSourceIndex("method.requested", in: identities), 1)
-        XCTAssertEqual(InputSource.resolvedSourceIndex("shared.mode", in: identities), 0)
+        XCTAssertNil(InputSource.resolvedSourceIndex("shared.mode", in: identities))
+        XCTAssertNil(InputSource.resolvedSourceIndex("method.first::", in: identities))
+        XCTAssertNil(InputSource.resolvedSourceIndex("::shared.mode", in: identities))
+        XCTAssertNil(InputSource.resolvedSourceIndex("", in: [("", nil)]))
+    }
+
+    func testBothCurrentPinyinSpellingsAndUSResolveToTheirExactSources() {
+        let pinyin = "com.apple.inputmethod.SCIM.ITABC"
+        let us = "com.apple.keylayout.US"
+        let inputs: [(String, String?)] = [(us, nil), (pinyin, pinyin)]
+        XCTAssertEqual(InputSource.resolvedSourceIndex(us, in: inputs), 0)
+        XCTAssertEqual(InputSource.resolvedSourceIndex(pinyin, in: inputs), 1)
+        XCTAssertEqual(InputSource.resolvedSourceIndex("\(pinyin)::\(pinyin)", in: inputs), 1)
+        XCTAssertNil(InputSource.resolvedSourceIndex("\(pinyin)::\(us)", in: inputs))
     }
 
     func testSharedModeIDDoesNotSelectADifferentInputMethod() throws {

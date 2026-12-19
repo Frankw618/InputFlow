@@ -1,9 +1,23 @@
 "InputFlow" = "InputFlow";
+"About %@" = "关于 %@";
+"Hide %@" = "隐藏 %@";
+"Quit %@" = "退出 %@";
+"Hide Others" = "隐藏其他应用";
+"Show All" = "全部显示";
+"File" = "文件";
+"Undo" = "撤销";
+"Redo" = "重做";
+"Cut" = "剪切";
+"Paste" = "粘贴";
+"Select All" = "全选";
+"Window" = "窗口";
+"Minimize" = "最小化";
+"Zoom" = "缩放";
 "Preferences" = "设置";
 "Quit" = "退出";
 "Default Keyboard for %@" = "为「%@」设置默认输入法";
-"Current App" = "当前应用";
 "Default Keyboard Tooltip" = "留空表示此规则不指定默认输入法；其他适用的默认设置和恢复策略仍然生效。";
+"Mixed" = "多种设置";
 "Default" = "默认";
 
 "General" = "通用";
@@ -11,36 +25,28 @@
 "App Rules" = "应用规则";
 "Browser Rules" = "浏览器规则";
 "Others" = "其他";
-"About" = "关于";
 
 "System" = "系统";
 "Launch at Login" = "在登录时启动";
 "Hide Menu Bar Icon" = "隐藏菜单栏图标";
 "Hide Menu Bar Icon Description" = "自动切换仍会继续。通过 Spotlight 或「应用程序」打开 InputFlow，即可返回设置。";
-"Enhanced Mode" = "增强模式";
-"Enhanced Mode Description" = "使用辅助功能权限识别网页，并支持 Spotlight 等应用。";
-"Enhanced Mode Permission Description" = "为了启用「增强模式」，InputFlow 需要你为它开启系统的「辅助功能」权限。";
+"Accessibility Permission Description" = "InputFlow 需要“辅助功能”权限才能识别 Spotlight 和已启用浏览器中的网页。";
 "Open Accessibility Preferences" = "打开「辅助功能」设置";
 
 "For All Apps and Websites" = "适用于所有应用和网站";
 "When Switching Back to the App or Website" = "切换回应用或网站时";
 
 "Troubleshooting" = "故障排除";
-"Enhanced Mode Required" = "需要增强模式";
-
 
 "%@ App(s) Selected" = "已选中 %@ 个应用";
-"System-Wide" = "全局";
 "Default Keyboard" = "默认输入法";
 "Keyboard Restore Strategy" = "输入法恢复策略";
-"Restore Previously Used Keyboard" = "自动恢复应用上次使用的输入法";
 "Use Default Keyboard Instead" = "总是切换至默认输入法";
 "Restore Previously Used One" = "恢复上次使用的输入法";
 "Add Running Apps" = "添加运行中的应用";
 "(unknown)" = "（未知）";
 
 "Permission Required" = "需要授权";
-"Authorized" = "授权成功";
 "Browser Rules Accessibility Permission Description" = "为了知道浏览器什么时候切换页面，需要你为它开启系统的「辅助功能」权限。";
 
 "Edit" = "编辑";
@@ -51,6 +57,7 @@
 "Restore Strategy" = "恢复策略";
 "Keyboard" = "输入法";
 "Cancel" = "取消";
+"Add" = "添加";
 "Save" = "保存";
 "Close" = "关闭";
 
@@ -60,11 +67,7 @@
 
 "Default Keyboard for Address Bar" = "地址栏默认输入法";
 
-"Version" = "版本";
-
 "Copy" = "复制";
-
-"Delete" = "删除";
 
 "Settings Backup" = "设置备份";
 "Export Settings" = "导出设置";
@@ -84,9 +87,9 @@
 "Upstream Attribution" = "基于 Runju 与 Die2 开发的 Input Source Pro · GPL-3.0";
 "Accessibility Setup Instructions" = "在“系统设置 → 隐私与安全性 → 辅助功能”中打开 InputFlow。若列表中没有它，点击“+”，从“应用程序”中添加 InputFlow。";
 
-// Independent rule migration
+// Local rule store
 "Unable to Open Rules" = "无法打开规则";
-"InputFlow could not open or migrate your rules. Existing Input Source Pro data has not been changed." = "InputFlow 无法打开或迁移规则。原 Input Source Pro 数据未被更改。";
+"InputFlow could not open your rules." = "InputFlow 无法打开你的规则。";
 
 // System cursor compatibility
 "Cursor Lag Fix" = "修复输入／光标延迟";
@@ -129,7 +132,7 @@
 
 "The settings backup must be a regular file." = "设置备份必须是普通文件。";
 
-"The settings backup exceeds the 10 MiB limit." = "设置备份超过了 10 MiB 的大小限制。";
+"Settings Backup Size Limit" = "设置及恢复所需的数据不能超过 10 MiB。";
 
 "Import Request Limit Reached" = "导入请求超出限制";
 "Import Request Limit Message" = "同时收到的导入请求过多，或请求过大，部分请求已跳过。请逐个重新导入这些文件。";

@@ -2,7 +2,7 @@ import AppKit
 import Combine
 
 /// One import path for Settings and URL requests. Confirmation and a durable
-/// recovery backup always precede replacement, including legacy silent URLs.
+/// recovery backup always precede replacement.
 @MainActor
 final class SettingsImportCoordinator: ObservableObject {
     enum Outcome: Equatable {
@@ -27,6 +27,7 @@ final class SettingsImportCoordinator: ObservableObject {
     struct Revision: Equatable {
         let rules: Int
         let preferences: SettingsBackupPreferences
+        var loginStatus: LoginItemModel.Status?
     }
 
     private let io: SettingsBackupIO
@@ -46,22 +47,20 @@ final class SettingsImportCoordinator: ObservableObject {
         self.init(
             io: io,
             revision: {
-                var preferences = SettingsBackupPreferences(preferencesVM.preferences)
-                preferences.isLaunchAtLogin = LoginItemModel.systemStatus().isRequested
-                return Revision(rules: preferencesVM.runtimeRuleChangeNotifier.version, preferences: preferences)
+                let status = LoginItemModel.systemStatus()
+                let preferences = SettingsBackupPreferences(preferencesVM.preferences, launchAtLogin: status.isRequested)
+                return Revision(rules: preferencesVM.runtimeRuleChangeNotifier.version, preferences: preferences,
+                                loginStatus: status)
             },
             backupDirectory: InputFlowStorage.directoryURL.appendingPathComponent("Backups", isDirectory: true),
             readBackup: { try await io.read($0) },
             exportCurrentSettings: {
-                let snapshot = try preferencesVM.makeSettingsBackup()
+                let snapshot = try preferencesVM.makeSettingsBackup(loginStatus: LoginItemModel.systemStatus())
                 return try await io.export(snapshot)
             },
             applyBackup: preferencesVM.importSettingsBackup,
             updateLoginSetting: { enabled in
-                defer {
-                    preferencesVM.update { $0.isLaunchAtLogin = loginItemModel.isRequested }
-                }
-                return try loginItemModel.setEnabled(enabled) == .requiresApproval
+                try loginItemModel.setEnabled(enabled) == .requiresApproval
             },
             confirm: Self.confirmReplacement,
             present: Self.presentResult
@@ -180,7 +179,7 @@ final class SettingsImportCoordinator: ObservableObject {
     }
 
     private static func confirmReplacement(_ backup: SettingsBackup) -> Bool {
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Replace Current Settings?".i18n()

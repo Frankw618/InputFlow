@@ -1,28 +1,99 @@
+import Combine
 import CoreData
 import XCTest
 @testable import Input_Source_Pro
 
 final class SettingsBackupTests: XCTestCase {
     func testEncodedBackupCanBeReadByTheSharedImportBoundary() throws {
-        let backup = try decode(Self.legacyBackup)
+        let backup = try decode(Self.fixture)
         let data = try backup.verifiedExport().data
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
         defer { try? FileManager.default.removeItem(at: url) }
         try data.write(to: url)
 
         let restored = try SettingsBackup.decode(from: SettingsBackup.readData(from: url))
-        XCTAssertEqual(restored.schemaVersion, 1)
+        XCTAssertEqual(restored.schemaVersion, 2)
         XCTAssertEqual(restored.appRules.first?.bundleId, backup.appRules.first?.bundleId)
         XCTAssertEqual(restored.browserRules.first?.inputSourceId, backup.browserRules.first?.inputSourceId)
     }
 
+    private func boundaryBackup(bytes: Int, login: Bool, compact: Bool) throws -> SettingsBackup {
+        var preferences = SettingsBackupPreferences()
+        preferences.isLaunchAtLogin = login
+        preferences.isRestorePreviouslyUsedInputSource = true
+        preferences.systemWideDefaultKeyboardId = "US"
+        preferences.browserAddressDefaultKeyboardId = "US"
+        preferences.enabledBrowsers = [.Safari]
+        func make(_ count: Int) throws -> SettingsBackup {
+            let rule = try JSONDecoder().decode(SettingsBackupBrowserRule.self, from:
+                JSONSerialization.data(withJSONObject: [
+                    "typeValue": 1, "value": "example.com", "disabled": false,
+                    "sample": String(repeating: "x", count: count),
+                ])
+            )
+            return SettingsBackup(app: .current, preferences: preferences, appRules: [], browserRules: [rule])
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        if !compact { encoder.outputFormatting.insert(.prettyPrinted) }
+        return try make(bytes - encoder.encode(make(0)).count)
+    }
+
+    func testMaximumPrettyExportRestoresEvenIfLoginStateChanges() throws {
+        for login in [true, false] {
+            let backup = try boundaryBackup(bytes: SettingsBackup.maximumFileSize, login: login, compact: false)
+            // Exercise an incoming file before the exporter chooses its representation.
+            let pretty = JSONEncoder()
+            pretty.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            let original = try pretty.encode(backup)
+            XCTAssertEqual(original.count, SettingsBackup.maximumFileSize)
+            let preparedInput = try PreparedSettingsImport(SettingsBackup.decode(from: original), over: backup.preferences)
+            XCTAssertEqual(preparedInput.backup.preferences.isLaunchAtLogin, login)
+            let export = try backup.verifiedExport()
+            let decoded = try SettingsBackup.decode(from: export.data)
+            XCTAssertEqual(decoded.preferences, backup.preferences)
+            XCTAssertTrue(decoded.browserRules == backup.browserRules)
+            var current = backup.preferences
+            current.isLaunchAtLogin = !login
+            let prepared = try PreparedSettingsImport(decoded, over: current)
+            XCTAssertEqual(prepared.backup.preferences.isLaunchAtLogin, login)
+            let afterFailure = SettingsBackup(app: .current, preferences: current, appRules: [],
+                                              browserRules: prepared.backup.browserRules)
+            XCTAssertLessThanOrEqual(try afterFailure.verifiedExport().data.count, SettingsBackup.maximumFileSize)
+        }
+    }
+
+    func testCompactLimitIncludesTheLongestLoginSpellingForExportsAndRecovery() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        for login in [true, false] {
+            let capacity = SettingsBackup.maximumFileSize - (login ? 1 : 0)
+            let value = try boundaryBackup(bytes: capacity, login: login, compact: true)
+            let export = try value.verifiedExport()
+            XCTAssertEqual(export.data.count, capacity)
+            let recovery = try RecoveryBackupStore(directory: directory).save(export, now: Date())
+            let decoded = try SettingsBackup.decode(from: SettingsBackup.readData(from: recovery))
+            let restored = try PreparedSettingsImport(decoded, over: value.preferences).backup
+            XCTAssertTrue(restored.browserRules == value.browserRules)
+            XCTAssertEqual(restored.preferences, value.preferences)
+            let overflow = try boundaryBackup(bytes: capacity + 1, login: login, compact: true)
+            XCTAssertThrowsError(try overflow.verifiedExport()) { error in
+                guard case SettingsBackupError.fileTooLarge = error else { return XCTFail("\(error)") }
+            }
+            XCTAssertThrowsError(try PreparedSettingsImport(overflow, over: value.preferences)) { error in
+                guard case SettingsBackupError.fileTooLarge = error else { return XCTFail("\(error)") }
+            }
+        }
+    }
+
     func testEncodedBackupRejectsOversizedOutput() throws {
         let ruleData = try JSONSerialization.data(withJSONObject: [
-            "typeValue": 1, "value": "example.com",
+            "typeValue": 1, "value": "example.com", "disabled": false,
             "sample": String(repeating: "x", count: SettingsBackup.maximumFileSize),
         ])
         let rule = try JSONDecoder().decode(SettingsBackupBrowserRule.self, from: ruleData)
-        let backup = SettingsBackup(app: .unknown, preferences: SettingsBackupPreferences(), appRules: [], browserRules: [rule])
+        let backup = SettingsBackup(app: .current, preferences: SettingsBackupPreferences(), appRules: [], browserRules: [rule])
 
         XCTAssertThrowsError(try backup.verifiedExport().data) { error in
             guard case SettingsBackupError.fileTooLarge = error else {
@@ -34,9 +105,9 @@ final class SettingsBackupTests: XCTestCase {
     func testEncodedBackupRejectsRulesThatCouldNotBeRestored() throws {
         let invalid = try JSONDecoder().decode(
             SettingsBackupBrowserRule.self,
-            from: Data(#"{"typeValue":1,"value":"https://not-a-domain"}"#.utf8)
+            from: Data(#"{"typeValue":1,"value":"https://not-a-domain","disabled":false}"#.utf8)
         )
-        let backup = SettingsBackup(app: .unknown, preferences: SettingsBackupPreferences(), appRules: [], browserRules: [invalid])
+        let backup = SettingsBackup(app: .current, preferences: SettingsBackupPreferences(), appRules: [], browserRules: [invalid])
         XCTAssertThrowsError(try backup.verifiedExport().data)
     }
 
@@ -64,7 +135,7 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertEqual(BrowserRule.firstEnabledRule(matching: url, in: [first, second])?.inputSourceId, "first")
 
         let backup = SettingsBackup(
-            app: .unknown, preferences: SettingsBackupPreferences(),
+            app: .current, preferences: SettingsBackupPreferences(),
             appRules: [SettingsBackupAppRule(app)],
             browserRules: [SettingsBackupBrowserRule(first), SettingsBackupBrowserRule(second)]
         )
@@ -77,37 +148,23 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertEqual(BrowserRule.firstEnabledRule(matching: url, in: importedRules)?.inputSourceId, "first")
     }
 
-    func testPreciseDatesKeepTraditionalISO8601FieldsReadableByVersionOneReaders() throws {
-        let original = try decode(Self.legacyBackup)
-        let baseDate = try XCTUnwrap(original.appRules.first?.createdAt)
-        var sourceJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.legacyBackup.utf8)) as? [String: Any])
-        for collection in ["appRules", "browserRules"] {
-            var records = try XCTUnwrap(sourceJSON[collection] as? [[String: Any]])
-            records[0]["createdAtTimeIntervalSinceReferenceDate"] = baseDate.timeIntervalSinceReferenceDate + 0.125
-            sourceJSON[collection] = records
-        }
-        let backup = try SettingsBackup.decode(from: JSONSerialization.data(withJSONObject: sourceJSON))
-        let data = try backup.verifiedExport().data
-        let legacyDecoder = JSONDecoder()
-        legacyDecoder.dateDecodingStrategy = .iso8601
-        let legacy = try legacyDecoder.decode(LegacyDateEnvelope.self, from: data)
-        XCTAssertEqual(legacy.schemaVersion, 1)
-        XCTAssertEqual(legacy.appRules.first?.createdAt, original.appRules.first?.createdAt)
-        XCTAssertEqual(legacy.browserRules.first?.createdAt, original.browserRules.first?.createdAt)
-
+    func testOneExactTimestampPerRulePreservesSubsecondOrder() throws {
+        let original = try decode(Self.fixture)
+        let data = try original.verifiedExport().data
+        let roundTrip = try SettingsBackup.decode(from: data)
+        XCTAssertEqual(roundTrip, original)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let appRules = try XCTUnwrap(json["appRules"] as? [[String: Any]])
-        let browserRules = try XCTUnwrap(json["browserRules"] as? [[String: Any]])
-        for record in [try XCTUnwrap(appRules.first), try XCTUnwrap(browserRules.first)] {
-            XCTAssertNotNil(record["createdAt"] as? String)
-            XCTAssertNotNil(record["createdAtTimeIntervalSinceReferenceDate"] as? NSNumber)
+        for collection in ["appRules", "browserRules"] {
+            let rule = try XCTUnwrap((json[collection] as? [[String: Any]])?.first)
+            XCTAssertEqual(rule["createdAt"] as? Double, 1_000_000.125)
+            XCTAssertNil(rule["createdAtTimeIntervalSinceReferenceDate"])
         }
     }
 
     func testMalformedPreciseDatesAreRejectedForBothRuleKinds() throws {
-        let original = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.legacyBackup.utf8)) as? [String: Any])
-        let precisionKey = "createdAtTimeIntervalSinceReferenceDate"
-        let invalidValues: [Any] = ["not a number", 0.0, true]
+        let original = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.fixture.utf8)) as? [String: Any])
+        let precisionKey = "createdAt"
+        let invalidValues: [Any] = ["not a number", ["bad"], true]
         for collection in ["appRules", "browserRules"] {
             for invalid in invalidValues {
                 var json = original
@@ -120,19 +177,22 @@ final class SettingsBackupTests: XCTestCase {
             var json = original
             var records = try XCTUnwrap(json[collection] as? [[String: Any]])
             records[0].removeValue(forKey: "createdAt")
-            records[0][precisionKey] = 1_000_000.125
             json[collection] = records
-            XCTAssertThrowsError(try SettingsBackup.decode(from: JSONSerialization.data(withJSONObject: json)))
+            let bytes = try JSONSerialization.data(withJSONObject: json)
+            if collection == "appRules" {
+                XCTAssertThrowsError(try SettingsBackup.decode(from: bytes))
+            } else {
+                XCTAssertNil(try SettingsBackup.decode(from: bytes).browserRules.first?.createdAt)
+            }
         }
     }
 
     func testNonfinitePreciseDatesAreRejectedEvenWithPermissiveFloatDecoder() throws {
-        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.legacyBackup.utf8)) as? [String: Any])
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.fixture.utf8)) as? [String: Any])
         var records = try XCTUnwrap(json["browserRules"] as? [[String: Any]])
-        records[0]["createdAtTimeIntervalSinceReferenceDate"] = "NaN"
+        records[0]["createdAt"] = "NaN"
         json["browserRules"] = records
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
         decoder.nonConformingFloatDecodingStrategy = .convertFromString(
             positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN"
         )
@@ -142,7 +202,7 @@ final class SettingsBackupTests: XCTestCase {
     func testBackupReaderPreservesRegularFileBytes() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
         defer { try? FileManager.default.removeItem(at: url) }
-        let data = Data(Self.legacyBackup.utf8)
+        let data = Data(Self.fixture.utf8)
         try data.write(to: url)
         XCTAssertEqual(try SettingsBackup.readData(from: url), data)
     }
@@ -161,7 +221,7 @@ final class SettingsBackupTests: XCTestCase {
     func testBackupReaderRejectsOversizedFileBeforeDecoding() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
         defer { try? FileManager.default.removeItem(at: url) }
-        try Data(Self.legacyBackup.utf8).write(to: url)
+        try Data(Self.fixture.utf8).write(to: url)
         let handle = try FileHandle(forWritingTo: url)
         try handle.truncate(atOffset: UInt64(SettingsBackup.maximumFileSize + 1))
         try handle.close()
@@ -169,69 +229,123 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertThrowsError(try SettingsBackup.readData(from: url))
     }
 
-    func testLegacyBackupIgnoresRetiredFieldsAndMalformedCollections() throws {
-        let backup = try decode(Self.legacyBackup)
-
-        XCTAssertEqual(backup.schemaVersion, 1)
-        XCTAssertEqual(backup.preferences.systemWideDefaultKeyboardId, "com.apple.keylayout.ABC")
-        XCTAssertEqual(backup.preferences.browserAddressDefaultKeyboardId, "com.apple.keylayout.US")
-        XCTAssertEqual(backup.preferences.isEnhancedModeEnabled, true)
-        XCTAssertEqual(backup.preferences.isEnableURLSwitchForSafari, true)
-        XCTAssertEqual(backup.preferences.isRestorePreviouslyUsedInputSource, true)
-        XCTAssertEqual(backup.appRules.first?.bundleId, "com.example.Editor")
-        XCTAssertEqual(backup.appRules.first?.doRestoreKeyboard, true)
-        XCTAssertEqual(backup.appRules.first?.doNotRestoreKeyboard, false)
-        XCTAssertEqual(backup.browserRules.first?.typeValue, BrowserRuleType.domainSuffix.rawValue)
-        XCTAssertEqual(backup.browserRules.first?.value, "example.com")
-    }
-
-    func testExportPreservesSwitchingRulesAndWritesEmptyLegacyCollections() throws {
-        let backup = try decode(Self.legacyBackup)
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        let data = try encoder.encode(backup)
+    func testExportContainsOnlyCurrentSettingsAndRuleCollections() throws {
+        let original = try decode(Self.fixture)
+        let data = try original.verifiedExport().data
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(Set(json.keys), ["schemaVersion", "app", "exportedAt", "preferences", "appRules", "browserRules"])
         let preferences = try XCTUnwrap(json["preferences"] as? [String: Any])
-        let appRules = try XCTUnwrap(json["appRules"] as? [[String: Any]])
-        let browserRules = try XCTUnwrap(json["browserRules"] as? [[String: Any]])
-
-        XCTAssertEqual((json["keyboardConfigs"] as? [Any])?.count, 0)
-        XCTAssertEqual((json["hotKeyGroups"] as? [Any])?.count, 0)
-        XCTAssertEqual((json["keyboardShortcuts"] as? [String: Any])?.count, 0)
-        for key in ["indicatorInfo", "indicatorPosition", "isEnableAlwaysOnIndicator",
-                    "shortcutTriggerMode", "isFunctionKeysEnabled", "isShowIconInMenuBar",
-                    "isCJKVFixEnabled", "cJKVFixStrategy"] {
-            XCTAssertNil(preferences[key], key)
+        XCTAssertNil(preferences["isEnhancedModeEnabled"])
+        XCTAssertNil(preferences["isMenuBarIconHidden"])
+        XCTAssertEqual(preferences["enabledBrowsers"] as? [String], [Browser.Safari.rawValue])
+        let app = try XCTUnwrap((json["appRules"] as? [[String: Any]])?.first)
+        for key in ["hideIndicator", "forceEnglishPunctuation", "functionKeyModeRaw", "keyboardRestoreStrategy", "removed"] {
+            XCTAssertNil(app[key])
         }
-        for key in ["hideIndicator", "forceEnglishPunctuation", "functionKeyModeRaw"] {
-            XCTAssertNil(appRules.first?[key], key)
-        }
-        XCTAssertNil(browserRules.first?["hideIndicator"])
-
-        let roundTrip = try decode(String(decoding: data, as: UTF8.self))
-        XCTAssertEqual(roundTrip.appRules.count, backup.appRules.count)
-        XCTAssertEqual(roundTrip.browserRules.count, backup.browserRules.count)
-        XCTAssertEqual(roundTrip.appRules.first?.inputSourceId, backup.appRules.first?.inputSourceId)
-        XCTAssertEqual(roundTrip.appRules.first?.doRestoreKeyboard, true)
-        XCTAssertEqual(roundTrip.browserRules.first?.keyboardRestoreStrategyRaw,
-                       KeyboardRestoreStrategy.UseDefaultKeyboardInstead.rawValue)
-        XCTAssertEqual(roundTrip.browserRules.first?.typeValue, BrowserRuleType.domainSuffix.rawValue)
+        XCTAssertEqual(try SettingsBackup.decode(from: data), original)
     }
 
-    func testUnsupportedSchemaFailsBeforeImport() {
-        XCTAssertThrowsError(try decode(#"{"schemaVersion": 2}"#)) { error in
-            guard case SettingsBackupError.unsupportedSchemaVersion(2) = error else {
-                return XCTFail("Unexpected error: \(error)")
+    func testUnsupportedSchemaFailsBeforeImport() throws {
+        for version in [1, 3] {
+            XCTAssertThrowsError(try decode("{\"schemaVersion\":\(version)}")) { error in
+                guard case SettingsBackupError.unsupportedSchemaVersion(let actual) = error else {
+                    return XCTFail("Unexpected error: \(error)")
+                }
+                XCTAssertEqual(actual, version)
             }
         }
     }
 
+    func testCurrentSettingsLeaveRetiredModeAndLocalPresentationAlone() throws {
+        let name = "InputFlow.PermissionTests." + UUID().uuidString
+        let isolated = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { isolated.removePersistentDomain(forName: name) }
+        isolated.set(false, forKey: "isDetectSpotlightLikeApp")
+        var preferences = Preferences(defaults: isolated)
+        preferences.isMenuBarIconHidden = true
+        preferences[.Chrome] = true
+        let current = SettingsBackupPreferences(preferences, launchAtLogin: false)
+        let prepared = try PreparedSettingsImport(decode(Self.fixture), over: current)
+        prepared.backup.preferences.apply(to: &preferences)
+        let exported = SettingsBackupPreferences(preferences, launchAtLogin: false)
+        XCTAssertEqual(exported.enabledBrowsers, [.Safari])
+        XCTAssertEqual(exported.systemWideDefaultKeyboardId, "com.apple.keylayout.ABC")
+        XCTAssertFalse(isolated.bool(forKey: "isDetectSpotlightLikeApp"))
+        XCTAssertTrue(preferences.isMenuBarIconHidden)
+        XCTAssertFalse(preferences[.Chrome])
+        XCTAssertNil(isolated.object(forKey: "isLaunchAtLogin"))
+    }
+
+    @MainActor
+    func testPersonalPreferencesAndSeventyRulesRoundTripOnAnIsolatedStore() throws {
+        let suite = "InputFlow.RoundTripTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let permission = PermissionsVM(check: { true }, refreshEvents: Empty().eraseToAnyPublisher())
+        let vm = PreferencesVM(permissionsVM: permission, preferences: Preferences(defaults: defaults)) { container in
+            try container.persistentStoreCoordinator.addPersistentStore(ofType: NSInMemoryStoreType,
+                configurationName: nil, at: nil)
+        }
+        XCTAssertNil(vm.startupError)
+        vm.update {
+            $0.isMenuBarIconHidden = true
+            $0.isRestorePreviouslyUsedInputSource = true
+            $0.systemWideDefaultKeyboardId = "com.apple.keylayout.US"
+            $0.browserAddressDefaultKeyboardId = "com.apple.keylayout.US"
+            $0[.Safari] = true
+            $0[.Chrome] = false
+        }
+        let context = vm.container.viewContext
+        let pinyin = "com.apple.inputmethod.SCIM.ITABC"
+        let sources = ["com.apple.keylayout.US", pinyin, "\(pinyin)::\(pinyin)"]
+        for i in 0..<26 {
+            let app = NSEntityDescription.insertNewObject(forEntityName: "AppRule", into: context) as! AppRule
+            app.bundleId = i == 0 ? "com.apple.campo" : "com.example.App\(i)"
+            app.bundleName = "App \(i)"
+            app.createdAt = Date(timeIntervalSinceReferenceDate: 1_000_000 + Double(i) / 100)
+            app.doNotRestoreKeyboard = i.isMultiple(of: 2)
+            app.doRestoreKeyboard = !app.doNotRestoreKeyboard
+            app.inputSourceId = sources[i % sources.count]
+            app.url = URL(fileURLWithPath: "/Applications/App \(i).app")
+        }
+        for i in 0..<44 {
+            let web = NSEntityDescription.insertNewObject(forEntityName: "BrowserRule", into: context) as! BrowserRule
+            web.type = .domain
+            web.value = "page-\(i).example.com"
+            web.createdAt = Date(timeIntervalSinceReferenceDate: 1_000_000 + Double(i) / 100)
+            web.sample = i < 2 ? "chrome://page-\(i).example.com" : "https://page-\(i).example.com"
+            web.inputSourceId = sources[i % sources.count]
+            web.disabled = i.isMultiple(of: 4)
+            web.keyboardRestoreStrategyRaw = i.isMultiple(of: 3) ? KeyboardRestoreStrategy.UseDefaultKeyboardInstead.rawValue : nil
+        }
+        try context.save()
+        XCTAssertThrowsError(try vm.makeSettingsBackup(loginStatus: .unavailable))
+        let original = try vm.makeSettingsBackup(loginStatus: .enabled)
+        XCTAssertEqual(original.appRules.count, 26)
+        XCTAssertEqual(original.browserRules.count, 44)
+        for cycle in 1...3 {
+            let file = try vm.makeSettingsBackup(loginStatus: .enabled).verifiedExport()
+            let decoded = try SettingsBackup.decode(from: file.data)
+            vm.update { $0[.Chrome] = true; $0[.Safari] = false }
+            let current = SettingsBackupPreferences(vm.preferences, launchAtLogin: false)
+            try vm.importSettingsBackup(PreparedSettingsImport(decoded, over: current))
+            let reexport = try vm.makeSettingsBackup(loginStatus: .enabled)
+            XCTAssertEqual(reexport.preferences, original.preferences)
+            XCTAssertEqual(reexport.appRules, original.appRules)
+            XCTAssertEqual(reexport.browserRules, original.browserRules)
+            XCTAssertTrue(vm.preferences.isMenuBarIconHidden)
+            XCTAssertFalse(vm.preferences[.Chrome])
+            XCTAssertTrue(vm.preferences[.Safari])
+            XCTAssertEqual(vm.runtimeRuleChangeNotifier.version, cycle)
+            XCTAssertFalse(context.hasChanges)
+        }
+    }
+
     func testMalformedActiveSettingStillFailsValidation() {
-        let invalid = Self.legacyBackup.replacingOccurrences(
-            of: #""isEnhancedModeEnabled": true"#,
-            with: #""isEnhancedModeEnabled": "invalid""#
-        )
-        XCTAssertThrowsError(try decode(invalid))
+        for invalid in [#""invalid""#, #"["unknown.browser"]"#, #"["com.apple.Safari","com.apple.Safari"]"#] {
+            let json = Self.fixture.replacingOccurrences(of: #"["com.apple.Safari"]"#, with: invalid)
+            XCTAssertThrowsError(try decode(json))
+        }
     }
 
     @MainActor
@@ -261,7 +375,7 @@ final class SettingsBackupTests: XCTestCase {
         let colorsID = colors.objectID
         let shortcutsID = shortcuts.objectID
 
-        try PreparedSettingsImport(decode(Self.legacyBackup), over: .init()).replaceRules(in: context)
+        try PreparedSettingsImport(decode(Self.fixture), over: .init()).replaceRules(in: context)
 
         let appRules = try context.fetch(AppRule.fetchRequest())
         let browserRules = try context.fetch(BrowserRule.fetchRequest())
@@ -296,7 +410,7 @@ final class SettingsBackupTests: XCTestCase {
         existing.inputSourceId = "com.apple.keylayout.US"
         try context.save()
         let existingID = existing.objectID
-        XCTAssertThrowsError(try decode(#"{"schemaVersion":1,"preferences":{},"appRules":[{}],"browserRules":[]}"#))
+        XCTAssertThrowsError(try decode(Self.envelope(apps: "{}")))
 
         let remaining = try context.fetch(AppRule.fetchRequest())
         XCTAssertEqual(remaining.map(\.objectID), [existingID])
@@ -311,27 +425,27 @@ final class SettingsBackupTests: XCTestCase {
             #"{"typeValue":1,"value":"https://example.com/path"}"#,
             #"{"typeValue":1,"value":"example.com","keyboardRestoreStrategyRaw":"unknown"}"#,
         ] {
-            let json = "{\"schemaVersion\":1,\"preferences\":{},\"appRules\":[],\"browserRules\":[\(record)]}"
-            XCTAssertThrowsError(try decode(json), record)
+            let withFlag = record.replacingOccurrences(of: #"{"typeValue""#, with: #"{"disabled":false,"typeValue""#)
+            XCTAssertThrowsError(try decode(Self.envelope(browsers: withFlag)), record)
         }
     }
 
     func testDuplicateBrowserMatchesAreRejectedAfterNormalization() {
-        XCTAssertThrowsError(try decode(#"{"schemaVersion":1,"preferences":{},"appRules":[],"browserRules":[{"typeValue":1,"value":"Example.com"},{"typeValue":1,"value":" example.com. "}]}"#))
+        let rules = #"{"disabled":false,"typeValue":1,"value":"Example.com"},{"disabled":false,"typeValue":1,"value":" example.com. "}"#
+        XCTAssertThrowsError(try decode(Self.envelope(browsers: rules))) { error in
+            guard case RuleValidationError.duplicateBrowserRule = error else { return XCTFail("\(error)") }
+        }
+    }
+
+    private static func envelope(apps: String = "", browsers: String = "") -> String {
+        """
+        {"schemaVersion":2,"app":{"shortVersion":"1.0.5","buildVersion":20},
+        "exportedAt":"2026-01-01T00:00:00Z","preferences":{},"appRules":[\(apps)],"browserRules":[\(browsers)]}
+        """
     }
 
     private func decode(_ json: String) throws -> SettingsBackup {
         try SettingsBackup.decode(from: Data(json.utf8))
-    }
-
-    private struct LegacyDateEnvelope: Decodable {
-        let schemaVersion: Int
-        let appRules: [LegacyRuleDate]
-        let browserRules: [LegacyRuleDate]
-    }
-
-    private struct LegacyRuleDate: Decodable {
-        let createdAt: Date?
     }
 
     @MainActor
@@ -352,48 +466,35 @@ final class SettingsBackupTests: XCTestCase {
         return context
     }
 
-    private static let legacyBackup = #"""
+    private static let fixture = #"""
     {
-      "schemaVersion": 1,
+      "schemaVersion": 2,
+      "app": {"shortVersion":"1.0.5","buildVersion":20},
+      "exportedAt": "2026-01-01T00:00:00Z",
       "preferences": {
-        "isEnhancedModeEnabled": true,
-        "isEnableURLSwitchForSafari": true,
+        "enabledBrowsers": ["com.apple.Safari"],
         "isRestorePreviouslyUsedInputSource": true,
         "systemWideDefaultKeyboardId": "com.apple.keylayout.ABC",
-        "browserAddressDefaultKeyboardId": "com.apple.keylayout.US",
-        "isCJKVFixEnabled": {"retired": true},
-        "cJKVFixStrategy": ["unsupported-retired-strategy"],
-        "indicatorInfo": "unsupported-retired-enum",
-        "indicatorPosition": {"malformed": true},
-        "isEnableAlwaysOnIndicator": true,
-        "shortcutTriggerMode": ["malformed"],
-        "isFunctionKeysEnabled": true,
-        "isShowIconInMenuBar": false
+        "browserAddressDefaultKeyboardId": "com.apple.keylayout.US"
       },
       "appRules": [{
         "bundleId": "com.example.Editor",
         "bundleName": "Editor",
-        "createdAt": "2026-10-20T12:00:00Z",
+        "createdAt": 1000000.125,
         "url": "file:///Applications/Editor.app",
         "inputSourceId": "com.apple.keylayout.ABC",
-        "keyboardRestoreStrategy": "RestorePreviouslyUsedOne",
-        "hideIndicator": {"invalid": true},
-        "forceEnglishPunctuation": true,
-        "functionKeyModeRaw": ["malformed"]
+        "doRestoreKeyboard": true,
+        "doNotRestoreKeyboard": false
       }],
       "browserRules": [{
-        "createdAt": "2026-10-20T12:00:00Z",
+        "createdAt": 1000000.125,
         "disabled": false,
         "typeValue": 0,
         "value": "example.com",
         "sample": "https://example.com/page",
         "inputSourceId": "com.apple.keylayout.US",
-        "keyboardRestoreStrategyRaw": "UseDefaultKeyboardInstead",
-        "hideIndicator": "invalid"
-      }],
-      "keyboardConfigs": "malformed",
-      "hotKeyGroups": {"malformed": true},
-      "keyboardShortcuts": ["malformed"]
+        "keyboardRestoreStrategyRaw": "UseDefaultKeyboardInstead"
+      }]
     }
     """#
 }

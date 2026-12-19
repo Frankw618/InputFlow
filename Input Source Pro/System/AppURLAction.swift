@@ -47,94 +47,29 @@ struct PendingURLRequests {
     }
 }
 
-/// The parsed meaning of an incoming `inputflow://` URL.
-///
-/// Parsing never throws: URLs that aren't ours resolve to `.unsupported`, and a
-/// recognized `import` action with no usable `path` resolves to
-/// `.importInvalidPath`, so the caller can surface a helpful error instead of
-/// failing silently.
+/// Only the documented import endpoint is actionable. Query arguments can
+/// name a file but can never change confirmation or recovery requirements.
 enum AppURLAction: Equatable {
-    /// Not an `inputflow` URL, or an unrecognized action — ignore silently.
     case unsupported
-    /// An `import` action whose `path` query item was missing, empty, or — after
-    /// tilde expansion — not an absolute path (see `path(from:)`).
     case importInvalidPath
-    /// A well-formed `import` action carrying the settings file to load, plus
-    /// the legacy silent flag. The flag remains parseable for old callers, but
-    /// imports always require confirmation and report their result.
-    case importSettings(fileURL: URL, silent: Bool)
+    case importSettings(fileURL: URL)
 
     init(url: URL) {
-        guard url.scheme?.lowercased() == AppURLScheme.scheme,
-              let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        else {
-            self = .unsupported
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.scheme?.lowercased() == AppURLScheme.scheme,
+              components.host?.lowercased() == "import",
+              components.user == nil, components.password == nil, components.port == nil,
+              components.path.isEmpty || components.path == "/"
+        else { self = .unsupported; return }
+
+        let paths = components.queryItems?.filter { $0.name == "path" } ?? []
+        guard paths.count == 1, let raw = paths[0].value, !raw.isEmpty, !raw.utf8.contains(0) else {
+            self = .importInvalidPath
             return
         }
-
-        switch Self.action(from: components) {
-        case "import":
-            guard let path = Self.path(from: components) else {
-                self = .importInvalidPath
-                return
-            }
-            // `URL(fileURLWithPath:)` (not `URL(string:)`) so paths with spaces
-            // and other non-URL characters resolve to a valid `file://` URL.
-            self = .importSettings(
-                fileURL: URL(fileURLWithPath: path),
-                silent: Self.silent(from: components)
-            )
-        default:
-            self = .unsupported
-        }
-    }
-
-    /// The action name, tolerating both the host form
-    /// (`inputflow://import?...`) and the path form
-    /// (`inputflow:import?...` / `inputflow:///import?...`). Only the
-    /// first segment is the action; any trailing path (`.../import/extra`) is
-    /// ignored, so a recognized action with extra junk still resolves.
-    private static func action(from components: URLComponents) -> String {
-        if let host = components.host, !host.isEmpty {
-            return host.lowercased()
-        }
-        let firstPathComponent = components.path
-            .split(separator: "/")
-            .first
-            .map(String.init) ?? ""
-        return firstPathComponent.lowercased()
-    }
-
-    /// The `path` query item, expanded and validated. `URLComponents` already
-    /// percent-decodes the value, so it must not be decoded again. A leading `~`
-    /// is expanded. Returns `nil` when the item is absent, empty, or — after
-    /// expansion — not an absolute path: a GUI app launched via `open` runs with
-    /// CWD `/`, so a relative path could never resolve to what the caller meant.
-    private static func path(from components: URLComponents) -> String? {
-        guard let raw = components.queryItems?
-            .first(where: { $0.name == "path" })?
-            .value,
-            !raw.isEmpty
-        else {
-            return nil
-        }
-        let expanded = (raw as NSString).expandingTildeInPath
-        guard expanded.hasPrefix("/") else { return nil }
-        return expanded
-    }
-
-    /// The `silent` query flag. `true` only for an explicit `silent=1` or
-    /// `silent=true` (case-insensitive); absent, empty, or any other value is
-    /// `false`. This value is retained only for parsing compatibility; it does
-    /// not bypass the interactive import coordinator.
-    private static func silent(from components: URLComponents) -> Bool {
-        guard let raw = components.queryItems?
-            .first(where: { $0.name == "silent" })?
-            .value?
-            .lowercased()
-        else {
-            return false
-        }
-        return raw == "1" || raw == "true"
+        // URLComponents has already percent-decoded the path.
+        let path = (raw as NSString).expandingTildeInPath
+        guard path.hasPrefix("/") else { self = .importInvalidPath; return }
+        self = .importSettings(fileURL: URL(filePath: path, directoryHint: .notDirectory))
     }
 }

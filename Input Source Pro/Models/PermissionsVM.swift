@@ -3,10 +3,8 @@ import Combine
 
 @MainActor
 final class PermissionsVM: ObservableObject {
-    @discardableResult
-    static func checkAccessibility(prompt: Bool) -> Bool {
-        let checkOptPrompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as NSString
-        return AXIsProcessTrustedWithOptions([checkOptPrompt: prompt] as CFDictionary?)
+    static func needsAccessibilityPrompt(bundleIdentifier: String?, trusted: Bool) -> Bool {
+        !trusted && NSApplication.isFloatingApp(bundleIdentifier)
     }
 
     @Published private(set) var isAccessibilityEnabled: Bool
@@ -17,11 +15,11 @@ final class PermissionsVM: ObservableObject {
         check: (() -> Bool)? = nil,
         refreshEvents: AnyPublisher<Void, Never>? = nil
     ) {
-        let checker = check ?? { Self.checkAccessibility(prompt: false) }
+        let checker = check ?? { AXIsProcessTrusted() }
         self.check = checker
         isAccessibilityEnabled = checker()
         let events = refreshEvents ?? Publishers.MergeMany([
-            Timer.interval(seconds: 5).map { _ in () }.eraseToAnyPublisher(),
+            Timer.interval(seconds: 5),
             NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
                 .map { _ in () }.eraseToAnyPublisher(),
             NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)

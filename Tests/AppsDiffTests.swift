@@ -4,17 +4,14 @@ import XCTest
 
 @MainActor
 final class AppsDiffTests: XCTestCase {
-    func testAlreadyRunningFloatingApplicationExitClearsHistoryAfterEnhancedModeIsEnabled() {
-        let harness = Harness(enhanced: false)
+    func testAlreadyRunningFloatingApplicationExitClearsHistory() {
+        let harness = Harness()
         let regular = Application(instance: 1, bundleID: "regular", isRegular: true)
         let floating = Application(instance: 2, bundleID: "floating", isFloating: true)
         harness.snapshots.send([regular, floating])
         harness.saveHistory(for: "regular")
         harness.saveHistory(for: "floating")
 
-        // The first process-list update after enabling Enhanced Mode is the
-        // floating application's exit. It must already be in the baseline.
-        harness.isEnhancedModeEnabled = true
         harness.snapshots.send([regular])
 
         XCTAssertNil(harness.cache.sourceID(for: "floating"))
@@ -24,19 +21,17 @@ final class AppsDiffTests: XCTestCase {
         XCTAssertEqual(harness.exits, [[], ["floating"]])
     }
 
-    func testEnhancedModeChangesAndUnrelatedLaunchesDoNotEndRunningApplicationsHistory() {
-        let harness = Harness(enhanced: true)
+    func testUnrelatedLaunchesDoNotEndRunningApplicationsHistory() {
+        let harness = Harness()
         let floating = Application(instance: 1, bundleID: "floating", isFloating: true)
         let unrelated = Application(instance: 2, bundleID: "unrelated", isRegular: true)
         harness.snapshots.send([floating])
         harness.saveHistory(for: "floating")
 
-        harness.isEnhancedModeEnabled = false
         XCTAssertEqual(harness.cache.sourceID(for: "floating"), "ZH")
         harness.snapshots.send([floating, unrelated])
         XCTAssertEqual(harness.cache.sourceID(for: "floating"), "ZH")
         XCTAssertEqual(harness.cache.sourceID(for: "floating_website"), "EN")
-        harness.isEnhancedModeEnabled = true
         harness.snapshots.send([floating])
 
         XCTAssertEqual(harness.cache.sourceID(for: "floating"), "ZH")
@@ -45,7 +40,7 @@ final class AppsDiffTests: XCTestCase {
     }
 
     func testActivationPolicyChangeDoesNotEndTheSameProcessHistory() {
-        let harness = Harness(enhanced: false)
+        let harness = Harness()
         let regular = Application(instance: 1, bundleID: "app", isRegular: true)
         let accessory = Application(instance: 1, bundleID: "app")
         harness.snapshots.send([regular])
@@ -58,7 +53,7 @@ final class AppsDiffTests: XCTestCase {
     }
 
     func testHistoryLastsUntilTheLastPreviouslyObservedBundleInstanceExits() {
-        let harness = Harness(enhanced: false)
+        let harness = Harness()
         let first = Application(instance: 1, bundleID: "app", isRegular: true)
         let second = Application(instance: 2, bundleID: "app", isRegular: true)
         harness.snapshots.send([first, second])
@@ -77,7 +72,7 @@ final class AppsDiffTests: XCTestCase {
     }
 
     func testSameSnapshotRestartClearsOldHistoryButAnOverlappingSurvivorKeepsIt() {
-        let harness = Harness(enhanced: false)
+        let harness = Harness()
         let first = Application(instance: 1, bundleID: "app", isRegular: true)
         let replacement = Application(instance: 2, bundleID: "app", isRegular: true)
         let next = Application(instance: 3, bundleID: "app", isRegular: true)
@@ -96,7 +91,7 @@ final class AppsDiffTests: XCTestCase {
     }
 
     func testInitialAndRepeatedSnapshotsAndUnidentifiedExitsLeaveHistoryAlone() {
-        let harness = Harness(enhanced: false)
+        let harness = Harness()
         let app = Application(instance: 1, bundleID: "app", isRegular: true)
         let unidentified = Application(instance: 2, bundleID: nil, isRegular: true)
         harness.saveHistory(for: "app")
@@ -285,13 +280,10 @@ final class AppsDiffTests: XCTestCase {
     private final class Harness {
         let snapshots = PassthroughSubject<[Application], Never>()
         let cache = AppKeyboardCache()
-        // Caller/UI state is deliberately not an input to lifecycle tracking.
-        var isEnhancedModeEnabled: Bool
         private(set) var exits: [Set<String>] = []
         private var token: AnyCancellable?
 
-        init(enhanced: Bool) {
-            isEnhancedModeEnabled = enhanced
+        init() {
             let changes = AppsDiff<Application>.publisher(
                 snapshots: snapshots.eraseToAnyPublisher()
             ).handleEvents(receiveOutput: { [weak self] diff in

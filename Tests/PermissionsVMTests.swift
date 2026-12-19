@@ -4,16 +4,12 @@ import XCTest
 
 @MainActor
 final class PermissionsVMTests: XCTestCase {
-    @MainActor
-    func testFloatingRulePromptRequiresBothModeAndLivePermission() {
-        for enabled in [true, false] {
-            for trusted in [true, false] {
-                XCTAssertEqual(PreferencesVM.needsEnhancedModePrompt(bundleIdentifier: "com.apple.campo",
-                                                                      enabled: enabled, trusted: trusted),
-                               !(enabled && trusted))
-                XCTAssertFalse(PreferencesVM.needsEnhancedModePrompt(bundleIdentifier: "com.example.app",
-                                                                      enabled: enabled, trusted: trusted))
-            }
+    func testFloatingRulePromptFollowsActualPermission() {
+        for trusted in [true, false] {
+            XCTAssertEqual(PermissionsVM.needsAccessibilityPrompt(bundleIdentifier: "com.apple.campo",
+                                                                    trusted: trusted), !trusted)
+            XCTAssertFalse(PermissionsVM.needsAccessibilityPrompt(bundleIdentifier: "com.example.app",
+                                                                  trusted: trusted))
         }
     }
 

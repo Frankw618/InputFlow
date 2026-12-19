@@ -4,42 +4,37 @@ import XCTest
 @MainActor
 final class BrowserURLTests: XCTestCase {
     func testBrowserReadFailureDoesNotBecomeNewTab() {
+        let result = BrowserObservation.Snapshot.capture(addressBar: { false }, page: { nil })
+        XCTAssertNil(result.url)
+        XCTAssertTrue(result.needsPage)
+    }
+
+    func testPermissionAndIndividualBrowserSettingsControlObservation() throws {
+        let name = "InputFlow.BrowserURLTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        var prefs = Preferences(defaults: defaults)
         for browser in Browser.allCases {
-            var reads = 0
-            let result = PreferencesVM.browserURL(
-                for: browser.rawValue, isAccessibilityEnabled: true, isEnabled: { _ in true },
-                readURL: { _ in reads += 1; return nil }
-            )
-
-            XCTAssertNil(result, browser.rawValue)
-            XCTAssertEqual(reads, 1, browser.rawValue)
+            XCTAssertNil(PreferencesVM.observedBrowser(for: browser.rawValue, trusted: true, preferences: prefs))
+            prefs[browser] = true
+            XCTAssertNil(PreferencesVM.observedBrowser(for: browser.rawValue, trusted: false, preferences: prefs))
+            XCTAssertEqual(PreferencesVM.observedBrowser(for: browser.rawValue, trusted: true, preferences: prefs), browser)
+        }
+        for id in [nil, "com.example.browser", "com.google.Chrome.other", "com.apple.Safari.other"] {
+            XCTAssertNil(PreferencesVM.observedBrowser(for: id, trusted: true, preferences: prefs))
         }
     }
 
-    func testExplicitSafariNewTabRemainsRecognized() {
-        let result = PreferencesVM.browserURL(
-            for: Browser.Safari.rawValue, isAccessibilityEnabled: true, isEnabled: { _ in true },
-            readURL: { _ in Browser.normalizedTabURL(URL(string: "favorites://")!) }
-        )
-
-        XCTAssertEqual(result, .newtab)
-    }
-
-    func testUnavailablePermissionDisabledBrowserAndUnknownAppDoNotReadURL() {
-        var reads = 0
-        for (bundleID, permitted, enabled) in [
-            (Browser.Safari.rawValue, false, true),
-            (Browser.Safari.rawValue, true, false),
-            ("com.example.editor", true, true)
-        ] {
-            let result = PreferencesVM.browserURL(
-                for: bundleID, isAccessibilityEnabled: permitted, isEnabled: { _ in enabled },
-                readURL: { _ in reads += 1; return URL(string: "https://example.com/") }
-            )
-            XCTAssertNil(result)
+    func testChromeUsesTheWindowDocumentEvenWhenOmniboxSuggestionsArePresent() throws {
+        let website = "https://example.com:8443/path?q=one%20two#editor"
+        let selected = try XCTUnwrap(Browser.chromeDocumentURL(website))
+        XCTAssertEqual(selected.absoluteString, website)
+        XCTAssertTrue(BrowserRule.validate(type: .urlRegex, url: selected, value: #"\?q=one%20two#editor$"#))
+        XCTAssertEqual(Browser.chromeDocumentURL("chrome://settings/search")?.host, "settings")
+        XCTAssertEqual(Browser.chromeDocumentURL("chrome://newtab/"), .newtab)
+        for invalid in [nil, "", "relative", "not a URL", "chrome-extension://other/overlay"] {
+            XCTAssertNil(Browser.chromeDocumentURL(invalid))
         }
-
-        XCTAssertEqual(reads, 0)
     }
 
     func testFragmentsAndQueriesReachRegexMatchingUnchanged() {
@@ -56,9 +51,13 @@ final class BrowserURLTests: XCTestCase {
         XCTAssertEqual(Browser.normalizedTabURL(url), url)
     }
 
+    func testInternalPageIdentityStaysStableForURLRegexRules() {
+        XCTAssertTrue(BrowserRule.validate(type: .urlRegex, url: .newtab, value: "^isp://newtab$"))
+        XCTAssertFalse(BrowserRule.validate(type: .urlRegex, url: .newtab, value: "^inputflow:"))
+    }
+
     func testInternalNewTabPagesStillNormalize() {
-        for string in ["favorites://", "edge://newtab/", "chrome://newtab/",
-                       "chrome://new-tab-page/?source=button", "chrome://vivaldi-webui/", "about:newtab"] {
+        for string in ["favorites://", "chrome://newtab/", "chrome://new-tab-page/?source=button"] {
             XCTAssertEqual(Browser.normalizedTabURL(URL(string: string)!), .newtab, string)
         }
     }

@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 struct PickerItem: Equatable, Identifiable {
-    static let mixed = PickerItem(id: "mixed", title: "Mixed", toolTip: nil)
+    static let mixed = PickerItem(id: "mixed", title: "Mixed".i18n(), toolTip: nil)
     static let empty = PickerItem(id: "", title: "", toolTip: nil)
 
     @MainActor
@@ -32,6 +32,7 @@ struct PickerItem: Equatable, Identifiable {
 }
 
 struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
+    @MainActor
     final class Coordinator: NSObject {
         private struct RenderedItem: Equatable {
             let item: Item

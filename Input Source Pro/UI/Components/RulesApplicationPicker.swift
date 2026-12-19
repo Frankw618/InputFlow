@@ -62,7 +62,8 @@ private struct ApplicationPickerRow: View {
 
             Spacer()
 
-            if PreferencesVM.needsEnhancedModePrompt(bundleIdentifier: app.bundleId, enabled: preferencesVM.preferences.isEnhancedModeEnabled, trusted: permissionsVM.isAccessibilityEnabled) {
+            if PermissionsVM.needsAccessibilityPrompt(bundleIdentifier: app.bundleId,
+                                                      trusted: permissionsVM.isAccessibilityEnabled) {
                 RuleSettingIcon(
                     systemName: "exclamationmark.triangle.fill",
                     color: Color(red: 1.0, green: 0.84, blue: 0.0)

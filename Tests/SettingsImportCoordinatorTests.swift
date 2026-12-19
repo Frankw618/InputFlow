@@ -44,6 +44,29 @@ final class SettingsImportCoordinatorTests: XCTestCase {
         XCTAssertEqual(try manager.destinationOfSymbolicLink(atPath: symlink.path), child.path)
     }
 
+    func testCurrentRecoveryRotationLeavesPriorFormatFilesAlone() throws {
+        let store = RecoveryBackupStore(directory: backupDirectory)
+        let backup = try SettingsExport(data: Self.recoveryData())
+        let previous = try store.save(backup, now: Date(timeIntervalSince1970: 1))
+        let currentKey = "com.frank.InputFlow.verified-recovery-v2"
+        let previousKey = "com.frank.InputFlow.verified-recovery-v1"
+        var data = Data(count: 32)
+        let count = data.withUnsafeMutableBytes {
+            getxattr(previous.path, currentKey, $0.baseAddress, $0.count, 0, 0)
+        }
+        XCTAssertEqual(count, data.count)
+        let written = data.withUnsafeBytes {
+            setxattr(previous.path, previousKey, $0.baseAddress, $0.count, 0, XATTR_CREATE)
+        }
+        XCTAssertEqual(written, 0)
+        XCTAssertEqual(removexattr(previous.path, currentKey, 0), 0)
+        for i in 1...12 {
+            _ = try store.save(backup, now: Date(timeIntervalSince1970: Double(i + 1)))
+        }
+        XCTAssertEqual(try Data(contentsOf: previous), backup.data)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: backupDirectory.path).count, 11)
+    }
+
     func testReadbackFailurePreservesAReplacementEntry() throws {
         let file = directory.appendingPathComponent("new.json")
         let export = try SettingsExport(data: Self.recoveryData())
@@ -91,10 +114,34 @@ final class SettingsImportCoordinatorTests: XCTestCase {
     }
 
     @MainActor
+    func testLossOfLoginStatusDuringPreparationRevokesThePendingImport() async {
+        var status = LoginItemModel.Status.notRegistered
+        let coordinator = SettingsImportCoordinator(
+            revision: {
+                var prefs = SettingsBackupPreferences()
+                prefs.isLaunchAtLogin = status.isRequested
+                return .init(rules: 0, preferences: prefs, loginStatus: status)
+            },
+            backupDirectory: backupDirectory,
+            readBackup: { _ in self.makeBackup(loginEnabled: true) },
+            exportCurrentSettings: {
+                status = .unavailable
+                return try SettingsExport(data: Self.recoveryData())
+            },
+            applyBackup: { _ in XCTFail("Lost login information must stop replacement") },
+            updateLoginSetting: { _ in XCTFail(); return false },
+            confirm: { _ in true }, present: { _, _, _ in }
+        )
+        await assertImportFails(coordinator) { error in
+            guard case RuleValidationError.pendingChanges = error else { return XCTFail("\(error)") }
+        }
+    }
+
+    @MainActor
     func testCompactImportThatWouldOverflowOnExportCannotCommit() async throws {
-        let prefix = #"{"schemaVersion":1,"preferences":{},"appRules":[],"browserRules":[{"typeValue":1,"value":"example.com","sample":""#
+        let prefix = #"{"schemaVersion":2,"app":{"shortVersion":"x","buildVersion":1},"exportedAt":"2026-01-01T00:00:00Z","preferences":{},"appRules":[],"browserRules":[{"disabled":false,"typeValue":1,"value":"example.com","sample":""#
         let suffix = #""}]}"#
-        let length = SettingsBackup.maximumFileSize - 100 - prefix.utf8.count - suffix.utf8.count
+        let length = SettingsBackup.maximumFileSize - 5 - prefix.utf8.count - suffix.utf8.count
         let incoming = Data((prefix + String(repeating: "x", count: length) + suffix).utf8)
         let decoded = try SettingsBackup.decode(from: incoming)
         let coordinator = SettingsImportCoordinator(
@@ -212,7 +259,7 @@ final class SettingsImportCoordinatorTests: XCTestCase {
     @MainActor
     func testInvalidRulesInRecoveryBackupStopBeforeReplacement() async throws {
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Self.recoveryData()) as? [String: Any])
-        json["browserRules"] = [["typeValue": 1, "value": "https://not-a-domain"]]
+        json["browserRules"] = [["typeValue": 1, "disabled": false, "value": "https://not-a-domain"]]
         let invalidData = try JSONSerialization.data(withJSONObject: json)
         var applies = 0
         let coordinator = makeCoordinator(export: { invalidData }, apply: { _ in applies += 1 })
@@ -460,7 +507,7 @@ final class SettingsImportCoordinatorTests: XCTestCase {
 
     private static func recoveryData(_ revision: String = "original") -> Data {
         Data("""
-        {"schemaVersion":1,"app":{"shortVersion":"\(revision)","buildVersion":1},
+        {"schemaVersion":2,"app":{"shortVersion":"\(revision)","buildVersion":1},
         "exportedAt":"2026-01-01T00:00:00Z","preferences":{},"appRules":[],"browserRules":[]}
         """.utf8)
     }
@@ -469,6 +516,6 @@ final class SettingsImportCoordinatorTests: XCTestCase {
     private func makeBackup(loginEnabled: Bool? = nil) -> SettingsBackup {
         var preferences = SettingsBackupPreferences()
         preferences.isLaunchAtLogin = loginEnabled
-        return SettingsBackup(app: .unknown, preferences: preferences, appRules: [], browserRules: [])
+        return SettingsBackup(app: .current, preferences: preferences, appRules: [], browserRules: [])
     }
 }

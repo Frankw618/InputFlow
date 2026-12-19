@@ -1,10 +1,6 @@
 import AppKit
 
 extension Bundle {
-    var displayVersion: String {
-        shortVersion
-    }
-
     var shortVersion: String {
         infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"
     }

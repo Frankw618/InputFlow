@@ -2,7 +2,7 @@ import Cocoa
 
 extension AppRule {
     var displayName: String {
-        NSApplication.isSpotlightApp(bundleId) ? "Spotlight" : bundleName ?? "(unknown)"
+        NSApplication.isSpotlightApp(bundleId) ? "Spotlight" : bundleName ?? "(unknown)".i18n()
     }
 
     static func matching(bundleId: String, in context: NSManagedObjectContext) throws -> AppRule? {

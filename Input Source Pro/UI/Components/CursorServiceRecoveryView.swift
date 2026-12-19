@@ -23,7 +23,7 @@ struct CursorServiceRecoveryView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .flexibleButtonSizing()
+            .buttonSizing(.flexible)
 
             if model.mode == .observe {
                 Text("Cursor Service Recovery Observation Description".i18n())

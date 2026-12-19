@@ -1,13 +1,11 @@
 import Carbon
 import Cocoa
-import CryptoKit
 
 @MainActor
-class InputSource {
+final class InputSource {
     private static let persistentIdentifierSeparator = "::"
 
     let tisInputSource: TISInputSource
-
 
     var id: String { tisInputSource.id }
     var name: String { tisInputSource.name }
@@ -20,29 +18,20 @@ class InputSource {
         return id
     }
 
-    // Unchanged reconciliation samples do not need icon decoding or copies.
-    private(set) lazy var icon: NSImage? = { () -> NSImage? in
-        if let imgName = Self.iconMap[String(self.tisInputSource.id.sha256().prefix(8))],
-           let image = NSImage(named: imgName)
-        {
-            return image.markTemplateIfGrayScaleOrPdf()
+    static func bundledIcon(for sourceID: String) -> NSImage? {
+        switch sourceID {
+        case "com.apple.keylayout.US": return NSImage(named: "F2E5DCED-0628-4491-A683-BAD29FBAE546")
+        case "com.apple.inputmethod.SCIM.ITABC": return NSImage(named: "2C36545F-B948-45CA-8814-6AA884AF4414")
+        default: return nil
         }
+    }
 
-        guard let imageURL = tisInputSource.iconImageURL else { return nil }
-
-        for url in [imageURL.retinaImageURL, imageURL.tiffImageURL, imageURL] {
-            if let image = NSImage(contentsOf: url) {
-                return image.markTemplateIfGrayScaleOrPdf(url: url)
-            }
-        }
-
-        if let baseURL = imageURL.baseURL,
-           baseURL.lastPathComponent.hasSuffix(".app")
-        {
-            return NSWorkspace.shared.icon(forFile: baseURL.relativePath)
-        }
-
-        return nil
+    // Keep the two personal source icons. Other enabled sources can supply
+    // their own local image through TIS without an extra compatibility table.
+    private(set) lazy var icon: NSImage? = {
+        if let image = Self.bundledIcon(for: id) { return image.markTemplateIfGrayScaleOrPdf() }
+        guard let url = tisInputSource.iconImageURL, url.isFileURL else { return nil }
+        return NSImage(contentsOf: url)?.markTemplateIfGrayScaleOrPdf(url: url)
     }()
 
     init(tisInputSource: TISInputSource) {
@@ -50,8 +39,7 @@ class InputSource {
     }
 
     private var normalizedInputModeID: String? {
-        guard let inputModeID, !inputModeID.isEmpty else { return nil }
-        return inputModeID
+        InputSourceSwitcher.normalizedMode(inputModeID)
     }
 }
 
@@ -90,20 +78,19 @@ extension InputSource {
         _ persistedIdentifier: String,
         in identifiers: [(sourceID: String, inputModeID: String?)]
     ) -> Int? {
-        let (sourceID, inputModeID) = splitPersistedIdentifier(persistedIdentifier)
-
-        if let inputModeID {
+        guard !persistedIdentifier.isEmpty else { return nil }
+        if let separator = persistedIdentifier.range(of: persistentIdentifierSeparator) {
+            let sourceID = String(persistedIdentifier[..<separator.lowerBound])
+            let inputModeID = String(persistedIdentifier[separator.upperBound...])
+            guard !sourceID.isEmpty, !inputModeID.isEmpty else { return nil }
             // A complete saved identity must not silently move to a different
             // provider if its original input method is unavailable.
             return identifiers.firstIndex { $0.sourceID == sourceID && $0.inputModeID == inputModeID }
         }
 
-        if let legacySourceIDMatch = identifiers.firstIndex(where: { $0.sourceID == sourceID }) {
-            return legacySourceIDMatch
-        }
-
-        // Old backups contained only a source ID or only a mode ID.
-        return identifiers.firstIndex { $0.inputModeID == persistedIdentifier }
+        // Current rules contain both bare source IDs and source/mode pairs.
+        // Never use the mode alone to guess a missing provider.
+        return identifiers.firstIndex { $0.sourceID == persistedIdentifier }
     }
 }
 
@@ -113,7 +100,10 @@ extension InputSource {
         guard let inputSourceList = inputSourceNSArray as? [TISInputSource] else { return [] }
 
         let selectableSources = inputSourceList
-            .filter { $0.category == TISInputSource.Category.keyboardInputSource && $0.isSelectable }
+            .filter {
+                $0.category == kTISCategoryKeyboardInputSource as String &&
+                    $0.isEnabled && $0.isSelectable && !$0.id.isEmpty
+            }
             .map { InputSource(tisInputSource: $0) }
 
         return deduplicatedByPersistentIdentifier(selectableSources)
@@ -126,37 +116,5 @@ extension InputSource {
     static func deduplicatedByPersistentIdentifier(_ sources: [InputSource]) -> [InputSource] {
         var seen = Set<String>()
         return sources.filter { seen.insert($0.persistentIdentifier).inserted }
-    }
-
-    private static func splitPersistedIdentifier(_ persistedIdentifier: String) -> (sourceID: String, inputModeID: String?) {
-        let components = persistedIdentifier.components(separatedBy: persistentIdentifierSeparator)
-
-        guard components.count >= 2 else {
-            return (persistedIdentifier, nil)
-        }
-
-        let sourceID = components[0]
-        let inputModeID = components.dropFirst().joined(separator: persistentIdentifierSeparator)
-        return (sourceID, inputModeID.isEmpty ? nil : inputModeID)
-    }
-}
-
-private extension URL {
-    var retinaImageURL: URL {
-        var components = pathComponents
-        let filename: String = components.removeLast()
-        let ext: String = pathExtension
-        let retinaFilename = filename.replacingOccurrences(of: "." + ext, with: "@2x." + ext)
-        return NSURL.fileURL(withPathComponents: components + [retinaFilename])!
-    }
-
-    var tiffImageURL: URL {
-        return deletingPathExtension().appendingPathExtension("tiff")
-    }
-}
-
-extension InputSource: @preconcurrency CustomStringConvertible {
-    var description: String {
-        persistentIdentifier
     }
 }

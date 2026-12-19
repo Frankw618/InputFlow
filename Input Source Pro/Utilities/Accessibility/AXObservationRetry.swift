@@ -10,8 +10,8 @@ struct AXObservationRegistration {
 
     var isRegistered: Bool { token != nil }
 
-    static let unavailable = Self(token: nil, needsRetry: false)
-    static let retry = Self(token: nil, needsRetry: true)
+    static var unavailable: Self { Self(token: nil, needsRetry: false) }
+    static var retry: Self { Self(token: nil, needsRetry: true) }
 
     static func connected(_ cancel: @escaping () -> Void = {}) -> Self {
         Self(token: AnyCancellable(cancel), needsRetry: false)

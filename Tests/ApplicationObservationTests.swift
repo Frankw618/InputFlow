@@ -480,7 +480,7 @@ final class ApplicationObservationTests: XCTestCase {
         guard case .confirmed("panel") = decision else { return XCTFail() }
     }
 
-    func testDisabledEnhancedModeDoesNotReadAccessibilityFocus() {
+    func testMissingPermissionDoesNotReadAccessibilityFocus() {
         let decision = FocusResolver.resolve(frontmost: "host", usesAccessibility: false,
             readApplication: { XCTFail(); return .missing }, readElement: { XCTFail(); return .missing },
             isPanel: { _ in false }, checkingPanel: false)
@@ -517,10 +517,10 @@ final class ApplicationObservationTests: XCTestCase {
         XCTAssertEqual(cancellations, 1)
     }
 
-    func testEudicQuickSearchIsObservedAlongsideLightPeekAndSpotlight() {
+    func testPersonalFloatingAppsAreObservedIndependentlyOfOrdinaryBrowsers() {
         let applications = CurrentValueSubject<[String], Never>([
             "com.eusoft.eudic", "com.eusoft.eudic.LightPeek", "com.apple.campo",
-            "com.apple.Spotlight", "com.apple.Safari",
+            "com.apple.Spotlight", "com.hezongyidev.Bob", "com.apple.Safari", "com.google.Chrome",
         ])
         var observed: [String] = []
         let token = ApplicationObservation.floatingWindowChanges(
@@ -533,7 +533,7 @@ final class ApplicationObservationTests: XCTestCase {
         defer { token.cancel() }
 
         XCTAssertEqual(observed, [
-            "com.eusoft.eudic", "com.eusoft.eudic.LightPeek", "com.apple.campo", "com.apple.Spotlight",
+            "com.eusoft.eudic", "com.eusoft.eudic.LightPeek", "com.apple.campo", "com.apple.Spotlight", "com.hezongyidev.Bob",
         ])
     }
 

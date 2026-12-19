@@ -35,8 +35,6 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © Runju Huang and Input Source Pro contributors. GPL-3.0.</string>
-	<key>UIDesignRequiresCompatibility</key>
-	<true/>
 	<key>CFBundleDisplayName</key>
 	<string>InputFlow</string>
 </dict>

@@ -8,7 +8,7 @@ struct LoginItemToggle: View {
             HStack {
                 Toggle("Launch at Login".i18n(), isOn: Binding(
                     get: { model.isRequested },
-                    set: model.setRequested
+                    set: { model.setRequested($0) }
                 ))
                 .labelsHidden()
                 .disabled(model.isBusy)

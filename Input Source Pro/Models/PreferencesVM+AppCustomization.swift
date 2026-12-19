@@ -5,12 +5,8 @@ import Foundation
 extension PreferencesVM {
     @discardableResult
     func addAppCustomization(_ app: NSRunningApplication) -> AppRule? {
-        guard let url = app.bundleURL ?? app.executableURL, let bundleId = app.bundleId() else { return nil }
-        return addAppCustomization(url, bundleId: bundleId)
-    }
-
-    func addAppCustomization(_ url: URL, bundleId: String) -> AppRule? {
-        addAppCustomizations([(url, bundleId)])?.first
+        guard let url = app.bundleURL ?? app.executableURL, let bundleId = app.bundleIdentifier else { return nil }
+        return addAppCustomizations([(url, bundleId)])?.first
     }
 
     func addAppCustomizations(_ applications: [(URL, String)]) -> [AppRule]? {
@@ -48,7 +44,7 @@ extension PreferencesVM {
 
     @discardableResult
     func setForceKeyboard(for app: NSRunningApplication, _ inputSourceId: String?) -> Bool {
-        guard let url = app.bundleURL ?? app.executableURL, let bundleId = app.bundleId() else { return false }
+        guard let url = app.bundleURL ?? app.executableURL, let bundleId = app.bundleIdentifier else { return false }
         return saveContext {
             let rule = try self.findOrInsertAppRule(url: url, bundleId: bundleId)
             rule.inputSourceId = inputSourceId
@@ -66,7 +62,7 @@ extension PreferencesVM {
     }
 
     func getAppCustomization(app: NSRunningApplication) -> AppRule? {
-        getAppCustomization(bundleId: app.bundleId())
+        getAppCustomization(bundleId: app.bundleIdentifier)
     }
 
     func getAppCustomization(bundleId: String?) -> AppRule? {

@@ -7,6 +7,81 @@ import XCTest
 final class AXObservationTests: XCTestCase {
     private enum Failure: Error { case unsupported, removal }
 
+    func testReplacingAVerifiedWindowOnlyInvalidatesOnceForRepeatedEvents() {
+        var window = 1
+        var replacements = 0
+        let session = AXObservationSession<Int>(windowReplaced: { replacements += 1 })
+        session.start(registerApplication: { .connected() }, currentWindow: { window },
+                      registerWindow: { _ in .connected() })
+        defer { session.cancel() }
+        session.refreshWindow()
+        XCTAssertEqual(replacements, 0)
+        window = 2
+        session.refreshWindow()
+        session.refreshWindow()
+        XCTAssertEqual(replacements, 1)
+    }
+
+    func testCreatedWindowCanBeObservedButOnlyVerifiedFocusReplacesTheSession() {
+        var focused: String? = "A"
+        var watched: String?
+        var replacements = 0
+        let session = AXObservationSession<String>(windowReplaced: { replacements += 1 })
+        session.start(registerApplication: { .connected() }, currentWindow: { focused }, registerWindow: { value in
+            watched = value
+            return .connected { watched = nil }
+        })
+        defer { session.cancel() }
+        focused = nil
+        session.refreshWindow(created: { "B" })
+        XCTAssertEqual(watched, "B")
+        XCTAssertEqual(replacements, 0)
+        focused = "A"
+        session.refreshWindow()
+        XCTAssertEqual(watched, "A")
+        XCTAssertEqual(replacements, 0)
+        focused = nil
+        session.refreshWindow(created: { "B" })
+        focused = "B"
+        session.refreshWindow()
+        XCTAssertEqual(watched, "B")
+        XCTAssertEqual(replacements, 1, "The fallback registration did not already verify B")
+    }
+
+    func testWindowIdentitySurvivesEmptyDiscoveryAndIsReleasedOnCancellation() {
+        var replacements = 0
+        var active = 0
+        var current: WindowLifetimeProbe? = WindowLifetimeProbe(id: 1)
+        weak let first = current
+        let session = AXObservationSession<WindowLifetimeProbe>(windowReplaced: { replacements += 1 })
+        session.start(registerApplication: { .connected() }, currentWindow: { current }, registerWindow: { _ in
+            active += 1
+            return .connected { active -= 1 }
+        })
+        current = nil
+        session.refreshWindow()
+        XCTAssertEqual(active, 0)
+        XCTAssertNotNil(first)
+        current = WindowLifetimeProbe(id: 1)
+        session.refreshWindow()
+        XCTAssertEqual(replacements, 0)
+        XCTAssertEqual(active, 1)
+        XCTAssertNil(first)
+        current = nil
+        session.refreshWindow()
+        current = WindowLifetimeProbe(id: 2)
+        weak let second = current
+        session.refreshWindow()
+        session.refreshWindow()
+        XCTAssertEqual(replacements, 1)
+        XCTAssertEqual(active, 1)
+        current = nil
+        session.refreshWindow()
+        session.cancel()
+        XCTAssertNil(second)
+        XCTAssertEqual(active, 0)
+    }
+
     func testWindowDiscoveryBackoffRecoversWithNoCallbackAndRetainsEstablishedWindow() {
         let clock = RetryClock()
         let session = AXObservationSession<String>(schedule: clock.schedule)

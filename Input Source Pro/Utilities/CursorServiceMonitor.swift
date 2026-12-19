@@ -93,7 +93,7 @@ final class CursorServiceMonitor: CursorServiceMonitoring, @unchecked Sendable {
         dependencies: Dependencies = .live(),
         operationTimeout: TimeInterval = 1,
         scheduleAfter: ((TimeInterval, DispatchWorkItem) -> Void)? = nil,
-        deliver: @escaping (@escaping () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) },
+        deliver: @escaping (@escaping @Sendable () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) },
         onUpdate: @escaping (CursorServiceMonitorSnapshot) -> Void
     ) {
         precondition(operationTimeout > 0)
@@ -382,12 +382,12 @@ final class CursorServiceMonitor: CursorServiceMonitoring, @unchecked Sendable {
     /// per poll. Normal healthy polling produces no UI updates at all.
     private final class LatestDelivery: @unchecked Sendable {
         private let lock = NSLock()
-        private let deliver: (@escaping () -> Void) -> Void
+        private let deliver: (@escaping @Sendable () -> Void) -> Void
         private let receive: (CursorServiceMonitorSnapshot) -> Void
         private var pending: CursorServiceMonitorSnapshot?
         private var scheduled = false
 
-        init(deliver: @escaping (@escaping () -> Void) -> Void,
+        init(deliver: @escaping (@escaping @Sendable () -> Void) -> Void,
              receive: @escaping (CursorServiceMonitorSnapshot) -> Void) {
             self.deliver = deliver
             self.receive = receive

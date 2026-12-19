@@ -19,15 +19,21 @@ enum AppKind {
         return !info.isFocusedOnAddressBar && (info.url == nil || !info.isRuleLookupComplete)
     }
 
+    /// Keep the app menu available while the previous website is unverified.
+    func ruleMenuURL(reading: Bool) -> URL? {
+        guard !reading, !isUnresolvedWebsite else { return nil }
+        return getBrowserInfo()?.url
+    }
+
     func getId() -> String? {
         switch self {
         case let .normal(app):
-            return app.bundleId()
+            return app.bundleIdentifier
         case let .browser(app, info):
             if !info.isFocusedOnAddressBar, info.isRuleLookupComplete,
                let url = info.url,
                url != .newtab,
-               let bundleId = app.bundleId(),
+               let bundleId = app.bundleIdentifier,
                let addressId = info.rule?.id() ?? url.host
             {
                 return "\(bundleId)_\(addressId)"

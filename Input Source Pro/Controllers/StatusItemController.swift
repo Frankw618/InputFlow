@@ -20,7 +20,8 @@ class StatusItemController {
     private var currentRuleMenu: NSMenuItem? {
         guard let context = applicationVM.appKind else { return nil }
         let app = context.getApp()
-        if let url = context.getBrowserInfo()?.url, let host = url.host {
+        guard app.bundleIdentifier != nil else { return nil }
+        if let url = context.ruleMenuURL(reading: applicationVM.awaitingBrowserPage), let host = url.host {
             return ruleMenu(for: app, name: host, sourceKey: \BrowserRule.inputSourceId,
                             lookup: { [preferencesVM] in preferencesVM.getBrowserRule(url: url) },
                             save: { [preferencesVM] in preferencesVM.setBrowserInputSource($0, for: url) })
@@ -162,7 +163,7 @@ class StatusItemController {
 
     @objc func openPreferences() {
         NSApp.setActivationPolicy(.regular)
-        NSApplication.shared.activate(ignoringOtherApps: true)
+        NSApplication.shared.activate()
         preferencesWindowController.showPreferences()
     }
 }

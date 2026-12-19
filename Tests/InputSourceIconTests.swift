@@ -3,6 +3,16 @@ import XCTest
 @testable import Input_Source_Pro
 
 final class InputSourceIconTests: XCTestCase {
+    @MainActor
+    func testPersonalSourceIconsAreBundledAndValid() throws {
+        for source in ["com.apple.keylayout.US", "com.apple.inputmethod.SCIM.ITABC"] {
+            let image = try XCTUnwrap(InputSource.bundledIcon(for: source))
+            XCTAssertTrue(image.isValid)
+            XCTAssertGreaterThan(image.size.width, 0)
+        }
+        XCTAssertNil(InputSource.bundledIcon(for: "com.example.other"))
+    }
+
     func testGrayscaleRGB24WithRowPaddingIsRecognized() throws {
         let image = try makeImage(bytes: [80, 80, 80, 200, 200, 200, 0, 255])
         XCTAssertTrue(image.isGrayScale())

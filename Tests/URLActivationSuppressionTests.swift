@@ -59,7 +59,7 @@ final class URLActivationSuppressionTests: XCTestCase {
 
     @MainActor
     func testNativeMenuUsesSettingsActionAndStandardEditingCommands() throws {
-        let menu = AppMenu(title: "")
+        let menu = AppMenu.make()
         let items = menu.items.flatMap { $0.submenu?.items ?? [] }
         let settings = try XCTUnwrap(items.first { $0.keyEquivalent == "," })
         XCTAssertEqual(settings.action, #selector(AppDelegate.openPreferences))

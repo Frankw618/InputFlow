@@ -1,8 +1,12 @@
 import Carbon
 import Foundation
 
+enum SelectionAuthorization: Equatable {
+    case allowed, pendingFocus, revoked
+}
+
 enum InputSelectionResult: Equatable {
-    case unchanged, unavailable, revoked, accepted
+    case unchanged, unavailable, revoked, pendingFocus, accepted
     case rejected(OSStatus)
 
     init(status: OSStatus) {
@@ -35,16 +39,21 @@ enum InputSourceSwitcher {
         )
     }
 
+    nonisolated static func normalizedMode(_ value: String?) -> String? {
+        value.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
     static func matchingSource<Source>(
         sourceID: String,
         inputModeID: String?,
         in sources: [Source],
         describe: (Source) -> Descriptor
     ) -> Source? {
-        sources.first { source in
+        guard !sourceID.isEmpty else { return nil }
+        let requestedMode = normalizedMode(inputModeID)
+        return sources.first { source in
             let candidate = describe(source)
-            let requestedMode = inputModeID.flatMap { $0.isEmpty ? nil : $0 }
-            let candidateMode = candidate.inputModeID.flatMap { $0.isEmpty ? nil : $0 }
+            let candidateMode = normalizedMode(candidate.inputModeID)
             // A mode ID describes a usage class and can be shared by different
             // input methods. Preserve the complete selected source identity.
             return candidate.isEnabled && candidate.isSelectable
@@ -55,7 +64,7 @@ enum InputSourceSwitcher {
     static func switchToInputSource(
         _ inputSource: InputSource,
         expected: InputSource,
-        authorizeSelection: (() -> Bool)? = nil,
+        authorizeSelection: (() -> SelectionAuthorization)? = nil,
         onSelectionAttempt: () -> Void = {}
     ) -> InputSelectionResult {
         selectResolvedInputSource(
@@ -73,7 +82,7 @@ enum InputSourceSwitcher {
                 // Guarded requests read the source after verifying focus and
                 // check the deadline last. No further AX/TIS query may follow.
                 if let authorizeSelection { return authorizeSelection() }
-                return InputSource.getCurrentInputSource() == expected
+                return InputSource.getCurrentInputSource() == expected ? .allowed : .revoked
             },
             onSelectionAttempt: onSelectionAttempt,
             select: { source in
@@ -88,12 +97,16 @@ enum InputSourceSwitcher {
     /// The next operation after recording the attempt is the native selection.
     static func selectResolvedInputSource<Source>(
         resolve: () -> Source?,
-        authorizeSelection: (() -> Bool)? = nil,
+        authorizeSelection: (() -> SelectionAuthorization)? = nil,
         onSelectionAttempt: () -> Void = {},
         select: (Source) -> InputSelectionResult
     ) -> InputSelectionResult {
         guard let target = resolve() else { return .unavailable }
-        guard authorizeSelection?() ?? true else { return .revoked }
+        switch authorizeSelection?() ?? .allowed {
+        case .allowed: break
+        case .pendingFocus: return .pendingFocus
+        case .revoked: return .revoked
+        }
         onSelectionAttempt()
         return select(target)
     }

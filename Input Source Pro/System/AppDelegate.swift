@@ -82,10 +82,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         preferencesVM = PreferencesVM(permissionsVM: permissionsVM)
         if let error = preferencesVM.startupError {
             NSApp.setActivationPolicy(.regular)
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
             presentResultAlert(
                 title: "Unable to Open Rules".i18n(),
-                message: "InputFlow could not open or migrate your rules. Existing Input Source Pro data has not been changed.".i18n() + "\n\n" + error.localizedDescription,
+                message: "InputFlow could not open your rules.".i18n() + "\n\n" + error.localizedDescription,
                 style: .critical
             )
             NSApp.terminate(nil)
@@ -193,7 +193,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     func openPreferencesAtFirstLaunch() {
         guard shouldRunApplication, preferencesVM != nil, statusItemController != nil else { return }
-        guard preferencesVM.preferences.prevInstalledBuildVersion != preferencesVM.preferences.buildVersion else { return }
+        guard preferencesVM.preferences.prevInstalledBuildVersion != Bundle.main.buildVersion else { return }
         // Launch Services may deliver an import URL just after didFinishLaunching.
         // Leave the confirmation in control instead of first raising Settings.
         let requestedRevision = preferencesOpenRevision
@@ -211,7 +211,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     func updateInstallVersionInfo() {
         guard shouldRunApplication, preferencesVM != nil else { return }
-        preferencesVM.preferences.prevInstalledBuildVersion = preferencesVM.preferences.buildVersion
+        preferencesVM.preferences.prevInstalledBuildVersion = Bundle.main.buildVersion
     }
 
     @MainActor
@@ -241,9 +241,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 message: "No valid file path was provided. Use an absolute path, e.g. inputflow://import?path=/path/to/settings.json".i18n(),
                 style: .critical
             )
-        case let .importSettings(fileURL, _):
-            // The legacy silent flag remains parseable, but never bypasses the
-            // confirmation, recovery backup, or result of an import.
+        case let .importSettings(fileURL):
             settingsImportCoordinator.requestImport(from: fileURL)
         }
     }

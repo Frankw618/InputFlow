@@ -80,6 +80,7 @@ final class LoginItemModel: ObservableObject {
 
         do {
             status = readStatus()
+            guard status != .unavailable else { throw Failure.statusNotConfirmed }
             if enabled != status.isRequested {
                 try changeRegistration(enabled)
             }

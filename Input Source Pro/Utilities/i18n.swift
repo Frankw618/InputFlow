@@ -1,10 +1,7 @@
 import Foundation
 
 extension String {
-    func i18n(
-        comment: String = "",
-        tableName: String = "Localizable"
-    ) -> String {
+    func i18n() -> String {
         #if DEBUG
             let fallback = "**\(self)**"
         #else
@@ -13,9 +10,9 @@ extension String {
 
         return NSLocalizedString(
             self,
-            tableName: tableName,
+            tableName: "Localizable",
             value: fallback,
-            comment: comment
+            comment: ""
         )
     }
 }

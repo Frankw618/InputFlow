@@ -4,7 +4,7 @@ import SwiftUI
 
 // The preference key used to advise parent views of a change in value.
 struct AlignedWidthPreferenceKey: PreferenceKey {
-    static var defaultValue: CGFloat = .zero
+    static let defaultValue: CGFloat = .zero
 
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())

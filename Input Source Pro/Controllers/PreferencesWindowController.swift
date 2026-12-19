@@ -9,7 +9,7 @@ class PreferencesWindowController: NSWindowController {
     }
 
     private let makeContent: @MainActor () -> NSViewController
-    private let schedule: (@escaping @MainActor () -> Void) -> Void
+    private let schedule: (@escaping @MainActor @Sendable () -> Void) -> Void
     private let present: @MainActor (NSWindow) -> Void
     private let didClose: @MainActor () -> Void
     private let hasModalInteraction: @MainActor () -> Bool
@@ -48,7 +48,7 @@ class PreferencesWindowController: NSWindowController {
     // Tests construct only a hidden window and injected content, without live models.
     init(
         makeContent: @escaping @MainActor () -> NSViewController,
-        schedule: @escaping (@escaping @MainActor () -> Void) -> Void = { action in DispatchQueue.main.async { action() } },
+        schedule: @escaping (@escaping @MainActor @Sendable () -> Void) -> Void = { action in DispatchQueue.main.async { action() } },
         present: @escaping @MainActor (NSWindow) -> Void = { $0.makeKeyAndOrderFront(nil) },
         didClose: @escaping @MainActor () -> Void = {},
         hasModalInteraction: @escaping @MainActor () -> Bool = { NSApp.modalWindow != nil },

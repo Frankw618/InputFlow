@@ -148,7 +148,7 @@ struct BrowserRuleEditView: View {
                 Button("Cancel".i18n(), action: cancel)
                     .keyboardShortcut(.cancelAction)
 
-                Button("\(rule == nil ? "Add" : "Save")".i18n(), action: save)
+                Button(rule == nil ? "Add".i18n() : "Save".i18n(), action: save)
                     .disabled(value.isEmpty)
                     .keyboardShortcut(.defaultAction)
             }

@@ -7,7 +7,7 @@ extension SourceReconciliationCore {
     /// Pending contexts replace one another; they never enter a FIFO.
     @MainActor
     final class AutomaticContextGate<Context> {
-        typealias Schedule = (TimeInterval, @escaping @MainActor () -> Void) -> AnyCancellable
+        typealias Schedule = (TimeInterval, @escaping @MainActor @Sendable () -> Void) -> AnyCancellable
 
         private let minimumInterval: TimeInterval
         private let now: () -> TimeInterval
@@ -19,7 +19,10 @@ extension SourceReconciliationCore {
         private var lastSelectionAttempt: TimeInterval?
         private var pending: Context?
         private var scheduledWork: AnyCancellable?
+        // Timer callbacks and logical edits have separate lifetimes. Rearming
+        // a timer must never refresh authority lost to an edit or a user choice.
         private var generation: UInt = 0
+        private(set) var revision: UInt = 0
         private var isCancelled = false
 
         var hasPendingContext: Bool { pending != nil }
@@ -43,6 +46,7 @@ extension SourceReconciliationCore {
 
         func submit(_ context: Context) {
             guard !isCancelled else { return }
+            invalidate()
             apply(context)
         }
 
@@ -52,7 +56,7 @@ extension SourceReconciliationCore {
         func deferSelectionIfNeeded(_ context: Context, externalChangeDuringEvaluation: Bool = false) -> Bool {
             guard !isCancelled else { return true }
             let time = now()
-            let remaining = lastSelectionAttempt.map { minimumInterval - (time - $0) } ?? 0
+            let remaining = lastSelectionAttempt.map { ($0 + minimumInterval) - time } ?? 0
             guard remaining > 0 || awaitingPage() else { return false }
             if externalChangeDuringEvaluation {
                 // A fresh source change takes precedence over automatic work
@@ -69,12 +73,14 @@ extension SourceReconciliationCore {
             return true
         }
 
-        /// A rejection shares the single pending slot with normal context work.
-        /// A fresh context or manual source observation always takes precedence.
-        func retryOnce(_ context: Context) {
-            guard !isCancelled, pending == nil else { return }
+        /// Focus checks and the single busy retry share the normal pending slot.
+        /// The reducer owns their budget and deadline. Never displace newer work.
+        @discardableResult
+        func scheduleIfIdle(_ context: Context, after delay: TimeInterval) -> Bool {
+            guard !isCancelled, pending == nil else { return false }
             pending = context
-            schedulePending(after: max(minimumInterval, 0.18))
+            schedulePending(after: delay)
+            return true
         }
 
         private func schedulePending(after remaining: TimeInterval) {
@@ -106,9 +112,14 @@ extension SourceReconciliationCore {
             scheduledWork = nil
         }
 
+        func invalidate() {
+            revision &+= 1
+            cancelPending()
+        }
+
         func cancel() {
             isCancelled = true
-            cancelPending()
+            invalidate()
         }
 
         private func applyPending(generation scheduledGeneration: UInt) {
@@ -122,11 +133,10 @@ extension SourceReconciliationCore {
             // change can cancel it even when its TIS notification arrives late.
             beforeApplyingPending()
             guard !isCancelled, generation == scheduledGeneration, let context = pending else { return }
-            pending = nil
-            scheduledWork = nil
+            cancelPending()
             apply(context)
         }
 
-        deinit { scheduledWork?.cancel() }
+        isolated deinit { scheduledWork?.cancel() }
     }
 }

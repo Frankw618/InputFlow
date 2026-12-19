@@ -346,7 +346,7 @@ private final class CursorServiceResponsiveness {
             dlclose(handle)
             return .failure(CursorServiceIssue(stage: .checkResponsiveness, reason: .detectorUnavailable))
         }
-        guard let connection = dlsym(handle, "CGSMainConnectionID") ?? dlsym(handle, "_CGSDefaultConnection"),
+        guard let connection = dlsym(handle, "CGSMainConnectionID"),
               let unresponsive = dlsym(handle, "CGSEventIsAppUnresponsive"),
               let processSerial = dlsym(processHandle, "GetProcessForPID") else {
             dlclose(handle)

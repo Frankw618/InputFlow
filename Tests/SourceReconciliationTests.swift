@@ -48,18 +48,391 @@ final class SourceReconciliationTests: XCTestCase {
         }
     }
 
+    func testPanelSwitchRecoversAfterOneMissingFocusReadWithoutAnotherContextPublication() {
+        for busy in [false, true] {
+            for failureAt in [1, 2] {
+                let harness = AutomaticHarness(rules: ["host": "Pinyin", "panel": "US"])
+                harness.actual = "EN"
+                let changes = PassthroughSubject<Void, Never>()
+                var session = FocusSession<String, Int>()
+                var owner = "host"
+                var reachable = true
+                var checks = 0
+                func decision() -> FocusResolver.Decision<String> {
+                    FocusResolver.resolve(frontmost: "host", usesAccessibility: true,
+                        readApplication: { reachable ? .focused(owner) : .unreachable },
+                        readElement: { reachable ? .focused(owner) : .unreachable },
+                        isPanel: { $0 == "panel" }, checkingPanel: true)
+                }
+                harness.focus = {
+                    checks += 1
+                    reachable = checks != failureAt
+                    defer { reachable = true }
+                    return session.authorization(for: "panel", decision: decision(), window: 1)
+                }
+                var contexts: [String] = []
+                let updates = ApplicationObservation.updates(
+                    configurations: Just(true).eraseToAnyPublisher(),
+                    events: { _ in changes.eraseToAnyPublisher() },
+                    currentApplication: { _, _ -> String? in
+                        guard case .confirmed(let app) = decision() else { return session.owner }
+                        _ = session.accept(app, window: app == "panel" ? 1 : nil)
+                        return app
+                    },
+                    refreshExisting: { _ in },
+                    observe: { app, _ in Just(app).eraseToAnyPublisher() }
+                )
+                let token = ApplicationObservation.contexts(
+                    observations: updates, forcedRefreshes: Empty<String?, Never>().eraseToAnyPublisher(),
+                    sameContext: ==
+                ).sink { app in
+                    guard let app else { return }
+                    contexts.append(app)
+                    harness.submit(app)
+                }
+                defer { token.cancel() }
+                harness.clock.advance(by: busy ? 0.2 : 0.05)
+                harness.selectionAccepted = !busy
+                harness.rejectionStatus = Int32(kEBUSYErr)
+                owner = "panel"
+                changes.send(())
+                harness.selectionAccepted = true
+                harness.clock.advance(by: busy ? 0.19 : 0.071)
+                XCTAssertTrue(harness.gate.hasPendingContext)
+                XCTAssertEqual(harness.actual, "Pinyin")
+                for _ in 0..<10 {
+                    changes.send(())
+                    harness.observeNotification()
+                    harness.clock.advance(by: 1)
+                }
+                XCTAssertEqual(contexts, ["host", "panel"])
+                XCTAssertEqual(harness.actual, "US")
+                XCTAssertEqual(harness.selected, busy ? ["Pinyin", "US", "US"] : ["Pinyin", "US"])
+                XCTAssertEqual(harness.clock.maximumScheduledCount, 1)
+                XCTAssertFalse(harness.gate.hasPendingContext)
+                for pair in zip(harness.attemptTimes, harness.attemptTimes.dropFirst()) {
+                    XCTAssertGreaterThanOrEqual(pair.1 - pair.0, 0.12 - 0.000_001)
+                }
+            }
+        }
+    }
+
+    func testMissingFocusPreservesCorrectionIdentityAndOriginalDeadline() {
+        for failureAt in [1, 2] {
+            let harness = pendingNoOpHarness()
+            harness.clock.advance(by: 0.25)
+            var checks = 0
+            harness.focus = { checks += 1; return checks == failureAt ? .pendingFocus : .allowed }
+            harness.actual = "ZH"
+            harness.observeNotification()
+            let request = harness.correctionRequests[0]
+            for _ in 0..<20 {
+                harness.actions.send(.resume(request))
+                harness.observeNotification()
+            }
+            XCTAssertEqual(harness.selected, ["ZH"])
+            harness.clock.advance(by: 0.09)
+            XCTAssertEqual(harness.selected, ["ZH", "EN"])
+            XCTAssertEqual(harness.state.pendingSelections.last?.expiresAt, 1)
+            XCTAssertEqual(harness.state.pendingSelections.last?.allowsLateCorrection, false)
+            harness.actions.send(.resume(request))
+            harness.clock.advance(by: 2)
+            XCTAssertEqual(harness.selected, ["ZH", "EN"])
+        }
+    }
+
+    func testFocusRecheckCannotRestartTheBusyBudgetOrExtendItsDeadline() {
+        let harness = AutomaticHarness(rules: ["panel": "US"])
+        harness.rejectionStatus = Int32(kEAGAINErr)
+        harness.selectionAccepted = false
+        var checks = 0
+        harness.focus = { checks += 1; return checks <= 2 ? .pendingFocus : .allowed }
+        harness.submit("panel")
+        harness.clock.advance(by: 10)
+        XCTAssertEqual(harness.selected, ["US", "US"])
+        XCTAssertFalse(harness.gate.hasPendingContext)
+        XCTAssertEqual(harness.clock.maximumScheduledCount, 1)
+
+        let expired = pendingNoOpHarness()
+        expired.clock.advance(by: 0.94)
+        expired.focus = { .pendingFocus }
+        expired.actual = "ZH"
+        expired.observeNotification()
+        XCTAssertFalse(expired.gate.hasPendingContext, "No useful recheck would fit inside this ticket")
+        expired.clock.advance(by: 0.5)
+        XCTAssertEqual(expired.selected, ["ZH"])
+    }
+
+    func testRepeatedIndeterminateFocusHasBoundedCostAndNoBlindWrite() {
+        let harness = AutomaticHarness(rules: ["A": "FR", "B": "DE"])
+        var checks = 0
+        harness.focus = { checks += 1; return .pendingFocus }
+        harness.submit("A")
+        harness.submit("B")
+        harness.clock.advance(by: 10)
+        XCTAssertEqual(checks, 5)
+        XCTAssertEqual(harness.clock.maximumScheduledCount, 1)
+        XCTAssertEqual(harness.clock.scheduledCount, 0)
+        XCTAssertFalse(harness.gate.hasPendingContext)
+        XCTAssertEqual(harness.selected, ["FR"])
+        XCTAssertNil(harness.history["B"])
+    }
+
+    func testFocusRecoveryHonorsManualChoiceReplacementRevisionAndConfirmedExit() {
+        for event in ["manual", "silent manual", "edit", "owner", "window", "trust", "replacement"] {
+            let harness = AutomaticHarness(rules: ["A": "FR", "panel": "US", "C": "IT"])
+            var session = FocusSession<String, Int>()
+            _ = session.accept("panel", window: 1)
+            var decision: FocusResolver.Decision<String> = .pending
+            var window = 1
+            harness.focus = { session.authorization(for: "panel", decision: decision, window: window) }
+            harness.submit("A")
+            harness.submit("panel")
+            harness.clock.advance(by: 0.13)
+            let staleTimer = harness.clock.lastCallback
+            decision = .confirmed("panel")
+            switch event {
+            case "manual": harness.actual = "ZH"; harness.observeNotification()
+            case "silent manual": harness.actual = "ZH"
+            case "edit": harness.gate.invalidate()
+            case "owner": decision = .confirmed("A")
+            case "window": window = 2
+            case "trust": decision = .permissionLost
+            case "replacement": harness.submit("C")
+            default: XCTFail()
+            }
+            harness.clock.advance(by: 1.5)
+            staleTimer?()
+            XCTAssertEqual(harness.selected, event == "replacement" ? ["FR", "IT"] : ["FR"], event)
+            XCTAssertFalse(harness.gate.hasPendingContext, event)
+            if event.contains("manual") { XCTAssertEqual(harness.history["panel"], "ZH") }
+        }
+    }
+
+    func testNativeResolutionCannotReviveAnInvalidatedOrExpiredFocusRequest() {
+        for event in ["revision", "manual", "deadline", "focus"] {
+            let harness = AutomaticHarness(rules: ["A": "FR", "B": "US"])
+            harness.submit("A")
+            harness.submit("B")
+            harness.duringResolution = { [weak harness] in
+                switch event {
+                case "revision": harness?.gate.invalidate()
+                case "manual": harness?.actual = "ZH"
+                case "deadline": harness?.clock.now = 1
+                case "focus": harness?.focus = { .revoked }
+                default: XCTFail()
+                }
+            }
+            harness.clock.advance(by: 2)
+            XCTAssertEqual(harness.selected, ["FR"], event)
+            XCTAssertFalse(harness.gate.hasPendingContext)
+            if event == "manual" { XCTAssertEqual(harness.history["B"], "ZH") }
+        }
+    }
+
+    func testPageHeldWhileRecheckingFocusCannotExtendASelection() {
+        for hold in [0.1, 2] {
+            let harness = AutomaticHarness(rules: ["A": "FR", "B": "US"])
+            harness.focus = { .pendingFocus }
+            harness.submit("A")
+            harness.submit("B")
+            harness.clock.advance(by: 0.13)
+            harness.awaitingPage = true
+            harness.clock.advance(by: hold)
+            harness.focus = { .allowed }
+            harness.awaitingPage = false
+            harness.gate.pageVerified()
+            harness.gate.pageVerified()
+            XCTAssertEqual(harness.selected, hold < 1 ? ["FR", "US"] : ["FR"])
+            XCTAssertFalse(harness.gate.hasPendingContext)
+        }
+    }
+
+    func testTimeoutDuringRuleLookupKeepsManualHistoryOnTheNewApp() {
+        let harness = AutomaticHarness(rules: ["B": "FR"])
+        harness.beforeRuleLookup = { [weak harness] name in
+            if name == "B" { harness?.clock.now += 1 }
+        }
+        harness.submit("B")
+        XCTAssertTrue(harness.selected.isEmpty)
+        XCTAssertEqual(harness.state.appKind, "B")
+        harness.actual = "IT"
+        harness.observeNotification()
+        XCTAssertEqual(harness.history, ["B": "IT"])
+    }
+
+    func testLateCompletionFoundJustBeforePageVerificationDoesNotSpendFocusDelay() {
+        let harness = pendingNoOpHarness()
+        harness.clock.advance(by: 0.94)
+        harness.awaitingPage = true
+        harness.focus = { .pendingFocus }
+        harness.selectionTakesEffect = true
+        harness.actual = "ZH"
+        harness.observeNotification()
+        XCTAssertTrue(harness.gate.hasPendingContext)
+        XCTAssertEqual(harness.clock.scheduledCount, 0)
+        harness.focus = { .allowed }
+        harness.awaitingPage = false
+        harness.gate.pageVerified()
+        XCTAssertEqual(harness.selected, ["ZH", "EN"])
+        XCTAssertEqual(harness.actual, "EN")
+    }
+
+    func testWorkspaceOnlyFocusAllowsOrdinaryWindowsOfPanelCapableApps() {
+        for bundle in ["com.hezongyidev.Bob", "com.eusoft.eudic", "com.example.editor"] {
+            XCTAssertEqual(FocusResolver.withoutAX(bundleIdentifier: bundle, isWebsite: false, isFrontmost: true), .allowed)
+            XCTAssertEqual(FocusResolver.withoutAX(bundleIdentifier: bundle, isWebsite: false, isFrontmost: false), .revoked)
+            XCTAssertEqual(FocusResolver.withoutAX(bundleIdentifier: bundle, isWebsite: true, isFrontmost: true), .revoked)
+        }
+        for bundle in NSApplication.spotlightBundleIdentifiers {
+            XCTAssertEqual(FocusResolver.withoutAX(bundleIdentifier: bundle, isWebsite: false, isFrontmost: true), .revoked)
+        }
+    }
+
+    func testPageVerificationWithRestoreManualChangesAndRuleRefreshUsesTheActualOwner() throws {
+        let clock = GateClock()
+        var actual = "US"
+        var reading = false
+        var focusRevision: UInt = 0
+        let actions = SourceReconciliationCore.SerializedActionRelay<Action>(onFault: { XCTFail("\($0)") })
+        let gate = SourceReconciliationCore.AutomaticContextGate<Action>(
+            now: { clock.now }, schedule: clock.schedule, awaitingPage: { reading },
+            beforeApplyingPending: { actions.send(.inputSourceChanged(actual)) },
+            apply: { actions.send($0) }
+        )
+        let contexts = ContextSelection(gate: gate, actions: actions)
+        let app = NSRunningApplication.current
+        let page = browserContext(path: "page")
+        let key = try XCTUnwrap(page.getId())
+        let address = AppKind.browser(app: app, info: AppKind.makeBrowserInfo(
+            url: page.getBrowserInfo()?.url, rule: nil, isFocusedOnAddressBar: true))
+        let unknown = AppKind.browser(app: app, info: AppKind.makeBrowserInfo(
+            url: nil, rule: nil, isFocusedOnAddressBar: false, isRuleLookupComplete: false))
+        let cache = AppKeyboardCache()
+        let policy = AppKeyboardCache.Context(bundleID: try XCTUnwrap(app.bundleIdentifier),
+                                               websiteURL: page.getBrowserInfo()?.url)
+        cache.save(key: key, context: policy, inputSourceID: "DE")
+        var defaults = "US"
+        var attempts: [String] = []
+        let token = SourceReconciliationCore.states(
+            actions: actions.publisher,
+            initial: Snapshot(appKind: nil, inputSource: actual, inputSourceChangeReason: .system),
+            dependencies: {
+                .init(
+                    readActual: { actual },
+                    rule: { context in
+                        guard !context.isUnresolvedWebsite else { return nil }
+                        let target = context.getId().flatMap { cache.sourceID(for: $0) } ?? defaults
+                        return (target, Reason.specified)
+                    },
+                    select: { target, _, _, authorize in
+                        InputSourceSwitcher.selectResolvedInputSource(
+                            resolve: { target }, authorizeSelection: authorize,
+                            onSelectionAttempt: gate.recordSelectionAttempt,
+                            select: { source in attempts.append(source); actual = source; return .accepted }
+                        )
+                    },
+                    cache: { context, source in
+                        guard !reading, let id = context.getId() else { return }
+                        InputSourceCoordinator.cacheObservedSource(
+                            context: context, source: source, isTerminated: { $0.getApp().isTerminated },
+                            write: { _, selection in cache.save(key: id, context: policy, inputSourceID: selection) }
+                        )
+                    },
+                    noChanges: .noChanges, system: .system, gate: gate,
+                    didObserveExternalChange: { source, owner in
+                        contexts.externalChange(source, in: owner, reading: reading, focusRevision: focusRevision)
+                    },
+                    now: { clock.now }, enqueueLateCorrection: { actions.send(.resume($0)) },
+                    selectionFocus: { _ in reading ? .pendingFocus : .allowed }
+                )
+            },
+            sameContext: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) }
+        ).sink { _ in }
+        defer { token.cancel(); gate.cancel() }
+
+        // The outgoing app's unreported manual change predates browser activation.
+        actual = "IT"
+        contexts.receive(unknown, focusRevision: focusRevision)
+        contexts.receive(address, focusRevision: focusRevision)
+        contexts.pageVerified()
+        XCTAssertEqual(actual, "US")
+        reading = true
+        actual = "Pinyin"
+        actions.send(.inputSourceChanged(actual))
+        focusRevision += 1
+        reading = false
+        contexts.receive(page, focusRevision: focusRevision)
+        contexts.pageVerified()
+        XCTAssertTrue(gate.hasPendingContext)
+        reading = true
+        clock.advance(by: 0.2)
+        XCTAssertEqual(cache.sourceID(for: key), "DE")
+        actions.send(.inputSourceChanged(actual))
+        reading = false
+        contexts.pageVerified()
+        XCTAssertEqual(actual, "DE")
+        XCTAssertEqual(cache.sourceID(for: key), "DE")
+
+        // A same-page interruption retains a deliberate choice exactly once.
+        reading = true
+        actual = "FR"
+        actions.send(.inputSourceChanged(actual))
+        XCTAssertEqual(cache.sourceID(for: key), "DE")
+        reading = false
+        contexts.pageVerified()
+        XCTAssertEqual(cache.sourceID(for: key), "FR")
+        contexts.pageVerified()
+
+        // A real edit survives an intermediate unreadable page and re-applies.
+        contexts.invalidate()
+        contexts.receive(unknown, focusRevision: focusRevision)
+        contexts.pageVerified()
+        cache.clear()
+        defaults = "US"
+        clock.advance(by: 0.2)
+        contexts.receive(page, focusRevision: focusRevision)
+        contexts.pageVerified()
+        XCTAssertEqual(attempts, ["US", "DE", "US"])
+        XCTAssertEqual(actual, "US")
+    }
+
+    func testSustainedFocusFaultsAndRecoveriesKeepOneTimerAndRespectUserInput() {
+        let harness = AutomaticHarness(rules: ["A": "Pinyin", "B": "US"])
+        for cycle in 0..<1_000 {
+            harness.focus = { .allowed }
+            harness.submit("A")
+            harness.submit("B")
+            harness.focus = { .pendingFocus }
+            harness.clock.advance(by: 0.15)
+            if cycle.isMultiple(of: 3) {
+                harness.actual = "FR"
+                harness.observeNotification()
+            }
+            harness.focus = { .allowed }
+            harness.clock.advance(by: 1.2)
+            XCTAssertEqual(harness.actual, cycle.isMultiple(of: 3) ? "FR" : "US")
+            XCTAssertFalse(harness.gate.hasPendingContext)
+        }
+        XCTAssertEqual(harness.clock.maximumScheduledCount, 1)
+        XCTAssertEqual(harness.clock.scheduledCount, 0)
+        for pair in zip(harness.attemptTimes, harness.attemptTimes.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(pair.1 - pair.0, 0.12 - 0.000_001)
+        }
+    }
+
     func testDelayedWritesRequireFreshFocusEvenBeforeAXDelivery() {
         let ordinary = AutomaticHarness(rules: ["A": "FR", "B": "DE"])
         ordinary.submit("A")
         ordinary.submit("B")
-        ordinary.hasCurrentFocus = false
+        ordinary.focus = { .revoked }
         ordinary.clock.advance(by: 1)
         XCTAssertEqual(ordinary.selected, ["FR"])
 
         let correction = pendingNoOpHarness()
         correction.actual = "ZH"
         correction.observeNotification()
-        correction.hasCurrentFocus = false
+        correction.focus = { .revoked }
         correction.clock.advance(by: 1)
         XCTAssertEqual(correction.selected, ["ZH"])
     }
@@ -137,7 +510,7 @@ final class SourceReconciliationTests: XCTestCase {
             switch reason {
             case "manual": harness.actual = "IT"
             case "success": harness.selectionAccepted = true
-            case "focus": harness.hasCurrentFocus = false
+            case "focus": harness.focus = { .revoked }
             case "rule": harness.rules["A"] = "DE"
             case "context": harness.submit("other")
             case "expired": harness.resolutionDuration = 2
@@ -490,11 +863,11 @@ final class SourceReconciliationTests: XCTestCase {
         harness.observeNotification()
         let request = harness.correctionRequests[0]
         harness.observeNotification()
-        harness.actions.send(.correctLateSelection(request))
+        harness.actions.send(.resume(request))
         XCTAssertTrue(harness.gate.hasPendingContext)
         harness.clock.advance(by: 0.12)
         harness.observeNotification()
-        harness.actions.send(.correctLateSelection(request))
+        harness.actions.send(.resume(request))
 
         XCTAssertEqual(harness.selected, ["ZH", "EN"])
         XCTAssertEqual(harness.correctionRequests.count, 1)
@@ -557,7 +930,7 @@ final class SourceReconciliationTests: XCTestCase {
         harness.observeNotification()
         harness.actual = "ZH"
         harness.observeNotification()
-        harness.actions.send(.correctLateSelection(request))
+        harness.actions.send(.resume(request))
         harness.clock.advance(by: 0.2)
 
         XCTAssertEqual(harness.selected, ["ZH"])
@@ -578,7 +951,7 @@ final class SourceReconciliationTests: XCTestCase {
         XCTAssertTrue(harness.state.pendingCorrection === request)
         harness.selectionAccepted = true
         harness.selectionTakesEffect = true
-        harness.actions.send(.correctLateSelection(request))
+        harness.actions.send(.resume(request))
 
         XCTAssertEqual(harness.selected, ["ZH", "EN"])
         XCTAssertEqual(harness.actual, "ZH")
@@ -592,7 +965,7 @@ final class SourceReconciliationTests: XCTestCase {
         let request = harness.correctionRequests[0]
         harness.rules["C"] = "FR"
         harness.submit("C")
-        harness.actions.send(.correctLateSelection(request))
+        harness.actions.send(.resume(request))
         XCTAssertTrue(harness.gate.hasPendingContext)
         harness.selectionTakesEffect = true
         harness.clock.advance(by: 0.12)
@@ -609,7 +982,7 @@ final class SourceReconciliationTests: XCTestCase {
         harness.observeNotification()
         let request = harness.correctionRequests[0]
         harness.actions.send(.contextObserved(nil))
-        harness.actions.send(.correctLateSelection(request))
+        harness.actions.send(.resume(request))
 
         XCTAssertEqual(harness.selected, ["ZH"])
         XCTAssertNil(harness.state.appKind)
@@ -624,7 +997,7 @@ final class SourceReconciliationTests: XCTestCase {
         // A deleted rule, unresolved website and unavailable source all resolve
         // to no automatic target at the coordinator's existing rule boundary.
         harness.rules["B"] = nil
-        harness.actions.send(.correctLateSelection(request))
+        harness.actions.send(.resume(request))
 
         XCTAssertEqual(harness.selected, ["ZH"])
         XCTAssertEqual(harness.history["B"], "EN")
@@ -638,7 +1011,7 @@ final class SourceReconciliationTests: XCTestCase {
         harness.observeNotification()
         let request = harness.correctionRequests[0]
         harness.actual = "DE"
-        harness.actions.send(.correctLateSelection(request))
+        harness.actions.send(.resume(request))
 
         XCTAssertEqual(harness.selected, ["ZH"])
         XCTAssertEqual(harness.actual, "DE")
@@ -652,7 +1025,7 @@ final class SourceReconciliationTests: XCTestCase {
         harness.observeNotification()
         harness.rules["B"] = "FR"
         harness.selectionTakesEffect = true
-        harness.actions.send(.correctLateSelection(harness.correctionRequests[0]))
+        harness.actions.send(.resume(harness.correctionRequests[0]))
         harness.clock.advance(by: 0.12)
 
         XCTAssertEqual(harness.selected, ["ZH", "FR"])
@@ -719,10 +1092,10 @@ final class SourceReconciliationTests: XCTestCase {
         let request = harness.correctionRequests[0]
         harness.onSelection = { [weak harness] source in
             guard source == "EN", let harness else { return }
-            harness.actions.send(.correctLateSelection(request))
-            harness.actions.send(.correctLateSelection(request))
+            harness.actions.send(.resume(request))
+            harness.actions.send(.resume(request))
         }
-        harness.actions.send(.correctLateSelection(request))
+        harness.actions.send(.resume(request))
 
         XCTAssertEqual(harness.selected, ["ZH", "EN"])
         XCTAssertEqual(harness.state.pendingSelections.last?.allowsLateCorrection, false)
@@ -1541,16 +1914,16 @@ final class SourceReconciliationTests: XCTestCase {
     private final class GateClock {
         private struct Work {
             let deadline: TimeInterval
-            let action: @MainActor () -> Void
+            let action: @MainActor @Sendable () -> Void
         }
         var now: TimeInterval = 0
         private var nextID = 0
         private var work: [Int: Work] = [:]
         private(set) var maximumScheduledCount = 0
-        private(set) var lastCallback: (@MainActor () -> Void)?
+        private(set) var lastCallback: (@MainActor @Sendable () -> Void)?
         var scheduledCount: Int { work.count }
 
-        func schedule(after delay: TimeInterval, action: @escaping @MainActor () -> Void) -> AnyCancellable {
+        func schedule(after delay: TimeInterval, action: @escaping @MainActor @Sendable () -> Void) -> AnyCancellable {
             nextID += 1
             let id = nextID
             work[id] = Work(deadline: now + delay, action: action)
@@ -1567,7 +1940,7 @@ final class SourceReconciliationTests: XCTestCase {
                 now = next.value.deadline
                 next.value.action()
             }
-            now = target
+            now = max(now, target)
         }
     }
 
@@ -1587,7 +1960,8 @@ final class SourceReconciliationTests: XCTestCase {
         var resolutionDuration: TimeInterval = 0
         var attemptTimes: [TimeInterval] = []
         var rejectionStatus: OSStatus = -50
-        var hasCurrentFocus = true
+        var focus: () -> SelectionAuthorization = { .allowed }
+        var duringResolution: () -> Void = {}
         var awaitingPage = false
         var history: [String: String] = [:]
         var selected: [String] = []
@@ -1595,12 +1969,12 @@ final class SourceReconciliationTests: XCTestCase {
         var beforeRuleLookup: (String) -> Void = { _ in }
         var onSelection: (String) -> Void = { _ in }
         var automaticallyEnqueuesCorrections = true
-        var correctionRequests: [SourceReconciliationCore.LateCompletionCorrection<String, String>] = []
+        var correctionRequests: [SourceReconciliationCore.AutomaticRequest<String, String>] = []
         @Published private(set) var state = SourceReconciliationCore.Snapshot(
             appKind: "A", inputSource: "EN", inputSourceChangeReason: Reason.noChanges
         )
         lazy var gate = SourceReconciliationCore.AutomaticContextGate<SourceReconciliationCore.Action<String, String>>(
-            now: { [weak self] in self?.clock.now ?? 0 }, schedule: clock.schedule,
+            now: { [weak self] in self?.clock.now ?? 0 }, schedule: { [clock] delay, action in clock.schedule(after: delay, action: action) },
             awaitingPage: { [weak self] in self?.awaitingPage == true },
             beforeApplyingPending: { [weak self] in self?.observeNotification() },
             apply: { [weak self] in _ = self?.actions.send($0) }
@@ -1620,17 +1994,17 @@ final class SourceReconciliationTests: XCTestCase {
                             let source = self.usesHistoryForRules ? self.history[context] ?? self.rules[context] : self.rules[context]
                             return source.map { ($0, Reason.specified) }
                         },
-                        select: { source, expected, _, correction in
+                        select: { source, _, _, authorize in
                             InputSourceVM.selectIfNeeded(
                                 source, readActual: { self.actual },
                                 performSelection: { source in
                                     InputSourceSwitcher.selectResolvedInputSource(
-                                        resolve: { self.clock.now += self.resolutionDuration; return source },
-                                        authorizeSelection: {
-                                            expected == self.actual && (correction?.allowsSelection(
-                                                actual: self.actual, at: self.clock.now
-                                            ) ?? true)
+                                        resolve: {
+                                            self.clock.now += self.resolutionDuration
+                                            self.duringResolution()
+                                            return source
                                         },
+                                        authorizeSelection: authorize,
                                         onSelectionAttempt: { self.gate.recordSelectionAttempt() },
                                         select: { source in
                                             self.selected.append(source)
@@ -1650,22 +2024,15 @@ final class SourceReconciliationTests: XCTestCase {
                         },
                         cache: { self.history[$0] = $1 },
                         noChanges: Reason.noChanges, system: Reason.system,
-                        shouldDeferSelection: { context, changed in
-                            self.gate.deferSelectionIfNeeded(.deferredContext(context), externalChangeDuringEvaluation: changed)
-                        },
-                        didFinishContext: { self.gate.cancelPending() },
-                        didObserveExternalChange: { self.gate.cancelPending() },
+                        gate: self.gate,
                         now: { self.clock.now },
                         enqueueLateCorrection: { request in
                             self.correctionRequests.append(request)
                             if self.automaticallyEnqueuesCorrections {
-                                self.actions.send(.correctLateSelection(request))
+                                self.actions.send(.resume(request))
                             }
                         },
-                        enqueueRetry: { self.gate.retryOnce(.retryRejected($0)) },
-                        hasCurrentFocus: { _ in self.hasCurrentFocus },
-                        hasPendingAutomaticSelection: { self.gate.hasPendingContext },
-                        shouldDeferLateCorrection: { self.gate.deferSelectionIfNeeded(.correctLateSelection($0)) }
+                        selectionFocus: { _ in self.focus() }
                     )
                 }, sameContext: ==
             ).assign(to: &$state)

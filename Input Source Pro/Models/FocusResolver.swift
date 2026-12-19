@@ -4,6 +4,14 @@ import AXSwift
 /// Treat an unanswered AX request as uncertainty, never as confirmation that a
 /// nonactivating panel closed. Only system-wide focus can establish ownership.
 enum FocusResolver {
+    @MainActor
+    private static let systemElement: UIElement = {
+        let element = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(element, 0.1)
+        return UIElement(element)
+    }()
+
+
     enum Reading<Owner> {
         case focused(Owner)
         case missing
@@ -15,6 +23,14 @@ enum FocusResolver {
         case confirmed(Owner?)
         case pending
         case permissionLost
+    }
+
+    @MainActor
+    static func withoutAX(bundleIdentifier: String?, isWebsite: Bool, isFrontmost: Bool) -> SelectionAuthorization {
+        // Some apps in the floating list (e.g. Eudic) also own ordinary
+        // frontmost windows. Only Spotlight requires special focus evidence.
+        guard isFrontmost, !isWebsite, !NSApplication.isSpotlightApp(bundleIdentifier) else { return .revoked }
+        return .allowed
     }
 
     static func resolve<Owner: Equatable>(
@@ -63,7 +79,7 @@ enum FocusResolver {
         var window: UIElement?
         func read(_ attribute: Attribute) -> Reading<NSRunningApplication> {
             do {
-                guard let element: UIElement = try systemWideElement.attribute(attribute),
+                guard let element: UIElement = try systemElement.attribute(attribute),
                       let app = NSRunningApplication(processIdentifier: try element.pid()),
                       !app.isTerminated else { return .missing }
                 if attribute == .focusedUIElement, NSApplication.isSpotlightApp(app.bundleIdentifier) {
@@ -118,6 +134,21 @@ enum FocusResolver {
 struct FocusSession<Owner: Equatable, Window: Equatable> {
     private(set) var owner: Owner?
     private var window: Window?
+
+    /// Validate a previous decision without mutating the observed session.
+    /// A missing answer may recover. A confirmed departure revokes the request.
+    func authorization(
+        for app: Owner, decision: FocusResolver.Decision<Owner>, window: Window?
+    ) -> SelectionAuthorization {
+        guard owner == app else { return .revoked }
+        switch decision {
+        case .permissionLost: return .revoked
+        case .pending: return .pendingFocus
+        case .confirmed(let current):
+            var check = self
+            return check.accept(current, window: window) ? .revoked : .allowed
+        }
+    }
 
     mutating func accept(_ newOwner: Owner?, window newWindow: Window?) -> Bool {
         if owner != newOwner {

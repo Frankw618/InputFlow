@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct GeneralSettingsView: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
+    @EnvironmentObject var permissionsVM: PermissionsVM
     @EnvironmentObject var settingsImportCoordinator: SettingsImportCoordinator
 
     var body: some View {
@@ -52,14 +53,22 @@ struct GeneralSettingsView: View {
                             }
                         }
                         .pickerStyle(.segmented)
-                        .flexibleButtonSizing()
+                        .buttonSizing(.flexible)
                     }
                     .padding()
                 }
 
                 SettingsSection(title: "System") {
-                    EnhancedModeToggle()
+                    if !permissionsVM.isAccessibilityEnabled {
+                        HStack {
+                            Text("Accessibility Permission Description".i18n())
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer()
+                            AccessibilityPermissionBadge()
+                        }
+                        .padding()
                         .border(width: 1, edges: [.bottom], color: NSColor.border2.color)
+                    }
 
                     LoginItemToggle()
                         .border(width: 1, edges: [.bottom], color: NSColor.border2.color)

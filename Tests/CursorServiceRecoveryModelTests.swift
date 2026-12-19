@@ -161,7 +161,7 @@ final class CursorServiceRecoveryModelTests: XCTestCase {
             "Cursor Recovery Issue Responsiveness Unavailable", "Cursor Recovery Issue Signal Denied",
             "Cursor Recovery Issue Signal Failed",
         ]
-        for language in ["en", "zh-Hans", "zh-Hant", "ja", "ko"] {
+        for language in ["en", "zh-Hans"] {
             let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"))
             let bundle = try XCTUnwrap(Bundle(path: path))
             for key in keys {

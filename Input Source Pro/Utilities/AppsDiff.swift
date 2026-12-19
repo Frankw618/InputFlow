@@ -41,7 +41,7 @@ extension AppsDiff {
 
 extension AppsDiff where Application == NSRunningApplication {
     static func publisher() -> AnyPublisher<AppsDiff, Never> {
-        // UI visibility and Enhanced Mode do not determine process lifetime.
+        // UI visibility and Accessibility grants do not determine process lifetime.
         // Track the unfiltered application list from the first snapshot.
         publisher(
             snapshots: NSWorkspace.shared.publisher(for: \.runningApplications).eraseToAnyPublisher()

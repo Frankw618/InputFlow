@@ -5,7 +5,7 @@ import Foundation
 /// Never infer ownership from a filename. An automatic recovery file has an
 /// inode-bound marker, installed only after exclusive creation and readback.
 struct RecoveryBackupStore {
-    private static let marker = "com.frank.InputFlow.verified-recovery-v1"
+    private static let marker = "com.frank.InputFlow.verified-recovery-v2"
     private static let prefix = "settings-backup-"
     let directory: URL
 

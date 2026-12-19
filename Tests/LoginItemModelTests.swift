@@ -19,6 +19,16 @@ final class LoginItemModelTests: XCTestCase {
         XCTAssertEqual(changes, 0)
     }
 
+    func testUnavailableRegistrationNeverGuessesAnAction() {
+        let model = LoginItemModel(readStatus: { .unavailable }, changeRegistration: { _ in
+            XCTFail("An unconfirmed registration cannot authorize a change")
+        }, observeLifecycle: false)
+        XCTAssertThrowsError(try model.setEnabled(true))
+        XCTAssertThrowsError(try model.setEnabled(false))
+        XCTAssertEqual(model.status, .unavailable)
+        XCTAssertFalse(model.isBusy)
+    }
+
     func testRegistrationFailureKeepsActualSystemState() {
         let model = LoginItemModel(readStatus: { .notRegistered }, changeRegistration: { _ in throw TestError.registrationFailed }, observeLifecycle: false)
         XCTAssertThrowsError(try model.setEnabled(true))

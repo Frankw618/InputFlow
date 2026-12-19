@@ -1,25 +1,35 @@
 import AppKit
 import AXSwift
 import Combine
-import CombineExt
 
 @MainActor
 final class ApplicationVM: ObservableObject {
     @Published private(set) var appKind: AppKind? = nil
     @Published private(set) var appsDiff: AppsDiff<NSRunningApplication> = .empty
 
-    private let cancelBag = CancelBag()
+    private var subscriptions = Set<AnyCancellable>()
     let preferencesVM: PreferencesVM
 
     struct SwitchingPreferences: Equatable {
         let defaultKeyboardID: String
         let addressKeyboardID: String
         let restoresPreviousKeyboard: Bool
+        let browsers: Set<Browser>
 
         init(_ preferences: Preferences) {
             defaultKeyboardID = preferences.systemWideDefaultKeyboardId
             addressKeyboardID = preferences.browserAddressDefaultKeyboardId
             restoresPreviousKeyboard = preferences.isRestorePreviouslyUsedInputSource
+            browsers = Set(Browser.allCases.filter { preferences[$0] })
+        }
+
+        func affectsFocus(comparedWith previous: Self, browser: Browser?, addressBar: Bool) -> Bool {
+            if defaultKeyboardID != previous.defaultKeyboardID ||
+                restoresPreviousKeyboard != previous.restoresPreviousKeyboard { return true }
+            guard let browser else { return false }
+            let enabled = browsers.contains(browser)
+            if enabled != previous.browsers.contains(browser) { return true }
+            return enabled && addressBar && addressKeyboardID != previous.addressKeyboardID
         }
     }
 
@@ -43,6 +53,8 @@ final class ApplicationVM: ObservableObject {
     private let verifiedPage = PassthroughSubject<Void, Never>()
     var pageVerifications: AnyPublisher<Void, Never> { verifiedPage.eraseToAnyPublisher() }
     var awaitingBrowserPage: Bool { browser.isReading }
+    var browserFocusRevision: UInt { browser.focusRevision }
+    var pageWillVerify: AnyPublisher<Void, Never> { browser.willVerify }
     private let invalidation = PassthroughSubject<Void, Never>()
     var pendingSelectionInvalidations: AnyPublisher<Void, Never> { invalidation.eraseToAnyPublisher() }
     private let ordinary = PassthroughSubject<AppKind?, Never>()
@@ -84,7 +96,7 @@ final class ApplicationVM: ObservableObject {
                     if suspended { self.suspensions.insert(reason) } else { self.suspensions.remove(reason) }
                     self.lifecycle.send(self.lifecycle.value &+ 1)
                 }
-                .store(in: cancelBag)
+                .store(in: &subscriptions)
         }
     }
 
@@ -103,18 +115,16 @@ final class ApplicationVM: ObservableObject {
             }
             self?.appKind = context
         }
-        .store(in: cancelBag)
+        .store(in: &subscriptions)
 
-        let configurations = Publishers.CombineLatest3(
-            preferencesVM.$preferences.map(\.isEnhancedModeEnabled).removeDuplicates(),
-            preferencesVM.permissionsVM.$isAccessibilityEnabled,
-            lifecycle
-        )
-        .receive(on: DispatchQueue.main)
-        .map { [weak self] enabled, trusted, revision in
-            Configuration(active: self?.suspensions.isEmpty == true, usesAX: enabled && trusted, generation: revision)
-        }
-        .eraseToAnyPublisher()
+        let configurations = preferencesVM.permissionsVM.$isAccessibilityEnabled
+            .combineLatest(lifecycle)
+            .handleEvents(receiveOutput: { [weak self] _ in self?.invalidation.send(()) })
+            .receive(on: DispatchQueue.main)
+            .map { [weak self] trusted, revision in
+                Configuration(active: self?.suspensions.isEmpty == true, usesAX: trusted, generation: revision)
+            }
+            .eraseToAnyPublisher()
 
         ApplicationObservation.updates(
             configurations: configurations,
@@ -134,11 +144,18 @@ final class ApplicationVM: ObservableObject {
             observe: { [weak self] target, _ -> AnyPublisher<AppKind, Never> in
                 guard let self else { return Empty().eraseToAnyPublisher() }
                 guard let browser = target.browser else { return Just(.normal(app: target.app)).eraseToAnyPublisher() }
-                return self.browser.observe(target.app, browser: browser, preferences: self.preferencesVM)
+                return self.browser.observe(
+                    target.app, browser: browser, preferences: self.preferencesVM,
+                    verifyOwner: { [weak self] in self?.ownerAuthorization(target.app) ?? .revoked },
+                    windowReplaced: { [weak self] in
+                        self?.invalidation.send(())
+                        self?.forcePublication = true
+                    }
+                )
             }
         )
         .sink { [weak self] in self?.publish($0) }
-        .store(in: cancelBag)
+        .store(in: &subscriptions)
     }
 
     private func publish(_ context: AppKind?) {
@@ -158,17 +175,24 @@ final class ApplicationVM: ObservableObject {
         let activation = workspace.publisher(for: NSWorkspace.didActivateApplicationNotification)
             .merge(with: workspace.publisher(for: NSWorkspace.activeSpaceDidChangeNotification))
             .receive(on: DispatchQueue.main).map { _ in Trigger.workspace }
+        var previous: SwitchingPreferences?
         let preferences = preferencesVM.$preferences
-            .map { value in
-                SwitchConfiguration(preferences: SwitchingPreferences(value),
-                                    browsers: Set(Browser.allCases.filter { value[$0] }))
+            .map(SwitchingPreferences.init)
+            .removeDuplicates()
+            .filter { [weak self] next in
+                defer { previous = next }
+                guard let self, let previous else { return false }
+                let activeBrowser = config.usesAX ? self.session.owner?.bundleIdentifier.flatMap(Browser.init) : nil
+                return next.affectsFocus(comparedWith: previous, browser: activeBrowser,
+                                         addressBar: self.appKind?.getBrowserInfo()?.isFocusedOnAddressBar == true ||
+                                            self.awaitingBrowserPage)
             }
-            .removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
+            .handleEvents(receiveOutput: { [weak self] _ in self?.invalidation.send(()) })
+            .receive(on: DispatchQueue.main)
             .map { _ in Trigger.rules }
         let rules = preferencesVM.runtimeRuleChanges.map { Trigger.rules }
         let common = activation.merge(with: rules, preferences, retries).eraseToAnyPublisher()
         guard config.usesAX else { return common }
-        AXUIElementSetMessagingTimeout(systemWideElement.element, 0.1)
         let panels = $appsDiff.map { diff in
             diff.all.filter { NSApplication.isFloatingApp($0.bundleIdentifier) }
         }.removeDuplicates()
@@ -190,11 +214,6 @@ final class ApplicationVM: ObservableObject {
             triggers: triggers, enabled: panels.map { !$0.isEmpty }.eraseToAnyPublisher()
         ).map(Trigger.independent)
         return common.merge(with: changes.map(Trigger.panel), independent).eraseToAnyPublisher()
-    }
-
-    private struct SwitchConfiguration: Equatable {
-        let preferences: SwitchingPreferences
-        let browsers: Set<Browser>
     }
 
     private func resolve(_ config: Configuration, event: Trigger?) -> Target? {
@@ -229,8 +248,7 @@ final class ApplicationVM: ObservableObject {
             checkingPanel = true
         case .retry: break
         }
-        let usesAX = config.usesAX && preferencesVM.permissionsVM.isAccessibilityEnabled &&
-            preferencesVM.preferences.isEnhancedModeEnabled
+        let usesAX = config.usesAX && preferencesVM.permissionsVM.isAccessibilityEnabled
         let (decision, window) = usesAX
             ? FocusResolver.system(checkingPanel: checkingPanel, previous: previous)
             : (.confirmed(NSWorkspace.shared.frontmostApplication), nil)
@@ -288,24 +306,31 @@ final class ApplicationVM: ObservableObject {
     }
 
     /// Delayed retries must still belong to the same page, owner and panel.
-    func stillFocused(_ context: AppKind) -> Bool {
+    func selectionFocus(_ context: AppKind) -> SelectionAuthorization {
         let app = context.getApp()
         guard suspensions.isEmpty, !app.isTerminated,
-              context.isSameAppOrWebsite(with: appKind, detectAddressBar: true) else { return false }
-        guard preferencesVM.preferences.isEnhancedModeEnabled,
-              preferencesVM.permissionsVM.isAccessibilityEnabled else {
-            return context.getBrowserInfo() == nil && !NSApplication.isSpotlightApp(app.bundleIdentifier)
-                && app == NSWorkspace.shared.frontmostApplication
+              context.isSameAppOrWebsite(with: appKind, detectAddressBar: true) else { return .revoked }
+        guard preferencesVM.permissionsVM.isAccessibilityEnabled else {
+            return FocusResolver.withoutAX(bundleIdentifier: app.bundleIdentifier,
+                                           isWebsite: context.getBrowserInfo() != nil,
+                                           isFrontmost: app == NSWorkspace.shared.frontmostApplication)
         }
+        if context.getBrowserInfo() != nil && awaitingBrowserPage { return .pendingFocus }
+        return ownerAuthorization(app)
+    }
+
+    private func ownerAuthorization(_ app: NSRunningApplication) -> SelectionAuthorization {
+        guard suspensions.isEmpty, session.owner == app, !app.isTerminated else { return .revoked }
         let (decision, window) = FocusResolver.system(checkingPanel: true, previous: session.owner)
-        guard case let .confirmed(owner) = decision, owner == app else { return false }
-        var check = session
-        return !check.accept(owner, window: window)
+        if case .permissionLost = decision { preferencesVM.permissionsVM.refresh() }
+        return session.authorization(for: app, decision: decision, window: window)
     }
 
     private func target(_ app: NSRunningApplication, usesAX: Bool) -> Target {
-        let candidate = app.bundleIdentifier.flatMap(Browser.init(rawValue:))
-        let browser = candidate.flatMap { usesAX && preferencesVM.preferences[$0] ? $0 : nil }
+        let browser = PreferencesVM.observedBrowser(
+            for: app.bundleIdentifier, trusted: usesAX && preferencesVM.permissionsVM.isAccessibilityEnabled,
+            preferences: preferencesVM.preferences
+        )
         return Target(app: app, browser: browser)
     }
 }

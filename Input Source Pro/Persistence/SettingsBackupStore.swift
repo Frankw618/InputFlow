@@ -9,7 +9,6 @@ extension SettingsBackupAppRule {
         doNotRestoreKeyboard = rule.doNotRestoreKeyboard
         doRestoreKeyboard = rule.doRestoreKeyboard
         inputSourceId = rule.inputSourceId
-        removed = rule.removed
         url = rule.url
     }
 
@@ -22,9 +21,8 @@ extension SettingsBackupAppRule {
         rule.bundleName = bundleName
         rule.createdAt = createdAt
         rule.inputSourceId = inputSourceId
-        rule.doNotRestoreKeyboard = doNotRestoreKeyboard ?? false
-        rule.doRestoreKeyboard = doRestoreKeyboard ?? false
-        rule.removed = removed ?? false
+        rule.doNotRestoreKeyboard = doNotRestoreKeyboard
+        rule.doRestoreKeyboard = doRestoreKeyboard
         rule.url = url
     }
 }
@@ -46,7 +44,7 @@ extension SettingsBackupBrowserRule {
             into: context
         ) as! BrowserRule
         rule.createdAt = createdAt
-        rule.disabled = disabled ?? false
+        rule.disabled = disabled
         rule.inputSourceId = inputSourceId
         rule.keyboardRestoreStrategyRaw = keyboardRestoreStrategyRaw
         rule.sample = sample
@@ -63,7 +61,7 @@ extension PreferencesVM {
         notifyRuntimeRulesChanged()
     }
 
-    func makeSettingsBackup() throws -> SettingsBackup {
+    func makeSettingsBackup(loginStatus: LoginItemModel.Status) throws -> SettingsBackup {
         guard !container.viewContext.hasChanges else { throw RuleValidationError.pendingChanges }
         let appRequest = AppRule.fetchRequest()
         appRequest.sortDescriptors = [
@@ -73,8 +71,10 @@ extension PreferencesVM {
         let browserRequest = BrowserRule.fetchRequest()
         browserRequest.sortDescriptors = BrowserRule.sortDescriptors
 
-        var exportedPreferences = SettingsBackupPreferences(preferences)
-        exportedPreferences.isLaunchAtLogin = LoginItemModel.systemStatus().isRequested
+        // A recovery file cannot promise to preserve registration when
+        // Service Management cannot identify the installed app.
+        guard loginStatus != .unavailable else { throw LoginItemModel.Failure.statusNotConfirmed }
+        let exportedPreferences = SettingsBackupPreferences(preferences, launchAtLogin: loginStatus.isRequested)
 
         return SettingsBackup(
             app: .current,
@@ -86,7 +86,7 @@ extension PreferencesVM {
 }
 
 extension PreparedSettingsImport {
-    /// Only a snapshot proven to round-trip through the version-1 exporter
+    /// Only a snapshot proven to round-trip through the exporter
     /// can reach the save boundary. No file or JSON work runs in this block.
     @MainActor
     func replaceRules(in context: NSManagedObjectContext) throws {

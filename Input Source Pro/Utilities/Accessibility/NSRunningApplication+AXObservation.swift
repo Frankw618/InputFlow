@@ -36,7 +36,8 @@ extension NSRunningApplication {
     func watchAX(
         _ notifications: [AXNotification],
         _ validRoles: [Role],
-        earlySnapshot: Bool = false
+        earlySnapshot: Bool = false,
+        windowReplaced: @escaping () -> Void = {}
     ) -> AnyPublisher<WatchAXOutput, Never> {
         guard processIdentifier != ProcessInfo.processInfo.processIdentifier else {
             return Empty().eraseToAnyPublisher()
@@ -47,14 +48,13 @@ extension NSRunningApplication {
                 observer.send((self, nil, true))
             }
             let connection = AXObservationRetry { [weak self] in
-                self?.activateAccessibilities()
-
                 guard let runningApplication = self, !runningApplication.isTerminated else { return .unavailable }
+                runningApplication.enableChromeAccessibilityIfNeeded()
                 guard let app = Application(runningApplication) else { return .retry }
 
                 AXUIElementSetMessagingTimeout(app.element, 0.1)
                 initialRefresh.start()
-                let session = AXObservationSession<UIElement>()
+                let session = AXObservationSession<UIElement>(windowReplaced: windowReplaced)
                 let tracksFocusedWindow = validRoles.contains(.window)
                 func currentWindow() throws -> UIElement? {
                     guard tracksFocusedWindow else { return nil }

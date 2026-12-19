@@ -36,7 +36,7 @@ final class CursorServiceRecoveryModel: ObservableObject {
         monitor?.setMode(mode)
     }
 
-    deinit {
+    isolated deinit {
         monitor?.stop()
         for observer in sessionObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
     }
