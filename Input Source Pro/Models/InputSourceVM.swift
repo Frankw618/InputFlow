@@ -34,23 +34,42 @@ class InputSourceVM: ObservableObject {
     }
 
     @discardableResult
-    func select(inputSource: InputSource, app: NSRunningApplication? = nil) -> Bool {
+    func select(
+        inputSource: InputSource,
+        app: NSRunningApplication? = nil,
+        authorizeSelection: (() -> Bool)? = nil,
+        onSelectionAttempt: () -> Void = {}
+    ) -> Bool {
         InputSourceDiagnostics.record("inputSource.select source=\(inputSource.persistentIdentifier) pid=\(app?.processIdentifier ?? 0)")
+        if let authorizeSelection {
+            // A late-completion correction must still be authorized after the
+            // native target is resolved. A rejected correction is not an attempt.
+            return Self.selectIfNeeded(
+                inputSource,
+                readActual: { InputSource.getCurrentInputSource() },
+                performSelection: {
+                    $0.select(authorizeSelection: authorizeSelection, onSelectionAttempt: onSelectionAttempt)
+                }
+            )
+        }
         return Self.selectIfNeeded(
             inputSource,
             readActual: { InputSource.getCurrentInputSource() },
-            performSelection: { $0.select() }
+            performSelection: { $0.select() },
+            onSelectionAttempt: onSelectionAttempt
         )
     }
 
     static func selectIfNeeded<Source: Equatable>(
         _ source: Source,
         readActual: () -> Source,
-        performSelection: (Source) -> Bool
+        performSelection: (Source) -> Bool,
+        onSelectionAttempt: () -> Void = {}
     ) -> Bool {
         // Always inspect the system, not the coordinator's optimistic state:
         // the user may have manually changed sources since the last event.
         guard source != readActual() else { return true }
+        onSelectionAttempt()
         return performSelection(source)
     }
 

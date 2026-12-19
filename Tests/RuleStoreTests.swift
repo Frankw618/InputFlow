@@ -6,6 +6,155 @@ import XCTest
 
 @MainActor
 final class RuleStoreTests: XCTestCase {
+    func testNoOpWritesDoNotCreateANewRuleRevision() throws {
+        let context = try makeContext()
+        var rule: BrowserRule!
+        XCTAssertTrue(try RuleStore.performChanges(in: context) {
+            rule = self.makeRule(in: context, type: .domain, value: "example.com")
+            rule.inputSourceId = "original"
+        })
+        XCTAssertFalse(try RuleStore.performChanges(in: context) {})
+        XCTAssertFalse(try RuleStore.performChanges(in: context) { rule.inputSourceId = "original" })
+        XCTAssertFalse(context.hasChanges)
+        XCTAssertTrue(try RuleStore.performChanges(in: context) { rule.inputSourceId = "changed" })
+        XCTAssertEqual(rule.inputSourceId, "changed")
+        XCTAssertTrue(try RuleStore.performChanges(in: context) { context.delete(rule) })
+        XCTAssertFalse(context.hasChanges)
+    }
+
+    func testCommittedLookupCacheReusesSnapshotAndRejectsUnsavedChanges() throws {
+        let context = try makeContext()
+        let rule = makeRule(in: context, type: .domainSuffix, value: "example.com")
+        try context.save()
+        context.processPendingChanges()
+        let cache = BrowserRuleLookupCache(context: context)
+        let url = URL(string: "https://example.com/")!
+        XCTAssertTrue(cache.lookup(matching: url).rule === rule)
+        XCTAssertTrue(cache.lookup(matching: URL(string: "https://mail.example.com/")!).rule === rule)
+        XCTAssertEqual(cache.snapshotBuildCount, 1)
+
+        rule.value = "unsaved.example"
+        XCTAssertFalse(cache.lookup(matching: url).isComplete)
+        context.rollback()
+        context.processPendingChanges()
+        XCTAssertTrue(cache.lookup(matching: url).rule === rule)
+        XCTAssertEqual(cache.snapshotBuildCount, 2)
+
+        try RuleStore.performChanges(in: context) { rule.value = "saved.example" }
+        context.processPendingChanges()
+        XCTAssertNil(cache.lookup(matching: url).rule)
+        XCTAssertTrue(cache.lookup(matching: URL(string: "https://saved.example/")!).rule === rule)
+        XCTAssertEqual(cache.snapshotBuildCount, 3)
+    }
+
+    func testLookupCacheDoesNotReturnOldEntitiesAcrossReplacementAndReset() throws {
+        let context = try makeContext()
+        let oldRule = makeRule(in: context, type: .domain, value: "old.example")
+        try context.save()
+        let oldID = oldRule.objectID
+        let cache = BrowserRuleLookupCache(context: context)
+        XCTAssertEqual(cache.lookup(matching: URL(string: "https://old.example/")!).rule?.objectID, oldID)
+
+        let source = try makeContext()
+        let replacement = makeRule(in: source, type: .domain, value: "new.example")
+        let backup = SettingsBackup(app: .unknown, preferences: SettingsBackupPreferences(), appRules: [],
+                                    browserRules: [SettingsBackupBrowserRule(replacement)])
+        try backup.replaceRules(in: context)
+        context.reset()
+        XCTAssertNil(oldRule.managedObjectContext)
+        XCTAssertNil(cache.lookup(matching: URL(string: "https://old.example/")!).rule)
+        let current = try XCTUnwrap(cache.lookup(matching: URL(string: "https://new.example/")!).rule)
+        XCTAssertNotEqual(current.objectID, oldID)
+        XCTAssertTrue(current.managedObjectContext === context)
+    }
+
+    func testLookupCachePreservesPriorityAndIncompleteRegexResult() throws {
+        let context = try makeContext()
+        let first = makeRule(in: context, type: .urlRegex, value: String(repeating: "a", count: 16_385))
+        first.createdAt = Date(timeIntervalSince1970: 1)
+        let later = makeRule(in: context, type: .domain, value: "example.com")
+        later.createdAt = Date(timeIntervalSince1970: 2)
+        try context.save()
+        let cache = BrowserRuleLookupCache(context: context)
+        let url = URL(string: "https://example.com/")!
+        XCTAssertFalse(cache.lookup(matching: url).isComplete)
+        try RuleStore.performChanges(in: context) { first.value = String(repeating: " ", count: 16_385) }
+        XCTAssertFalse(cache.lookup(matching: url).isComplete)
+        try RuleStore.performChanges(in: context) { first.disabled = true }
+        XCTAssertTrue(cache.lookup(matching: url).rule === later)
+        try RuleStore.performChanges(in: context) {
+            first.type = .domainSuffix
+            first.value = "example.com"
+            first.disabled = false
+        }
+        XCTAssertTrue(cache.lookup(matching: url).rule === first)
+        var clockReads = 0
+        XCTAssertFalse(cache.lookup(matching: url, now: {
+            // The existing common deadline still gates even a prepared match.
+            clockReads += 1
+            return clockReads == 1 ? 0 : 0.06
+        }).isComplete)
+    }
+
+    func testMenuSelectionSharesLookupAndRebindsAfterCommittedReplacement() throws {
+        let context = try makeContext()
+        let original = makeRule(in: context, type: .domain, value: "example.com")
+        original.inputSourceId = "before"
+        try context.save()
+        var currentRule: BrowserRule? = original
+        var lookupCount = 0
+        let changes = PassthroughSubject<Void, Never>()
+        let selection = RuleMenuSelection(
+            changes: changes.eraseToAnyPublisher(), inputSourceKeyPath: \BrowserRule.inputSourceId,
+            lookup: { lookupCount += 1; return currentRule }, resolveSourceID: { $0 }
+        )
+        var received = [String?](repeating: nil, count: 7)
+        let tokens = (0..<7).map { index in
+            selection.$selectedInputSourceID.sink { received[index] = $0 }
+        }
+        defer { tokens.forEach { $0.cancel() } }
+        XCTAssertEqual(lookupCount, 1)
+        XCTAssertEqual(received.compactMap { $0 }, Array(repeating: "before", count: 7))
+
+        original.inputSourceId = "unsaved"
+        XCTAssertEqual(lookupCount, 1)
+        XCTAssertEqual(selection.selectedInputSourceID, "unsaved")
+        context.rollback()
+        XCTAssertEqual(selection.selectedInputSourceID, "before")
+
+        try RuleStore.performChanges(in: context) {
+            context.delete(original)
+            let replacement = self.makeRule(in: context, type: .domain, value: "example.com")
+            replacement.inputSourceId = "after"
+            currentRule = replacement
+        }
+        changes.send(())
+        XCTAssertEqual(lookupCount, 2)
+        XCTAssertEqual(received.compactMap { $0 }, Array(repeating: "after", count: 7))
+        currentRule = nil
+        changes.send(())
+        XCTAssertEqual(lookupCount, 3)
+        XCTAssertTrue(received.allSatisfy { $0 == nil })
+    }
+
+    func testMenuCreatesCanonicalIPv6RuleAndReusesEquivalentSpelling() throws {
+        let context = try makeContext()
+        let url = URL(string: "http://[::1]:8080/")!
+        try RuleStore.performChanges(in: context) {
+            try RuleStore.updateBrowserInputSource("first", for: url, in: context)
+        }
+        let rule = try XCTUnwrap(context.fetch(BrowserRule.fetchRequest()).first)
+        XCTAssertEqual(rule.value, "::1")
+        XCTAssertThrowsError(try RuleStore.validateUniqueBrowserRule(
+            type: .domain, value: "[0:0:0:0:0:0:0:1]", in: context
+        ))
+        try RuleStore.performChanges(in: context) {
+            try RuleStore.updateBrowserInputSource("second", for: URL(string: "http://[0:0:0:0:0:0:0:1]/")!, in: context)
+        }
+        XCTAssertEqual(try context.count(for: BrowserRule.fetchRequest()), 1)
+        XCTAssertEqual(rule.inputSourceId, "second")
+    }
+
     func testBrowserSelectionClearsAfterCommittedImportNotification() throws {
         let context = try makeContext()
         let oldRule = makeRule(in: context, type: .domain, value: "old.example")

@@ -135,6 +135,82 @@ enum AXNotificationRegistrations {
     }
 }
 
+struct AXObservationRegistrationStatus {
+    enum Scope { case application, window }
+
+    let scope: Scope
+    let isRegistered: Bool
+    let needsRetry: Bool
+}
+
+/// Sends one snapshot before registration work, then closes that observation gap
+/// when the application first has usable notifications. Each usable retry also
+/// repairs events missed while its previous registrations were replaced. The
+/// owner activates Accessibility before start().
+final class AXObservationInitialRefresh {
+    private enum RegistrationState { case unobserved, unavailable, partial, complete }
+
+    private let isEnabled: Bool
+    private let emit: () -> Void
+    private var hasStarted = false
+    private var hasRegistered = false
+    private var applicationRegistrationState = RegistrationState.unobserved
+    private var windowRegistrationState = RegistrationState.unobserved
+    private var isCancelled = false
+
+    init(
+        isEnabled: Bool,
+        emit: @escaping () -> Void
+    ) {
+        self.isEnabled = isEnabled
+        self.emit = emit
+    }
+
+    func start() {
+        guard isEnabled, !hasStarted, !isCancelled else { return }
+        hasStarted = true
+        emit()
+    }
+
+    func didFinishRegistration(_ succeeded: Bool) {
+        didFinishRegistration(AXObservationRegistrationStatus(
+            scope: .application, isRegistered: succeeded, needsRetry: !succeeded
+        ))
+    }
+
+    func didFinishRegistration(_ status: AXObservationRegistrationStatus) {
+        guard isEnabled, hasStarted, !isCancelled else { return }
+        let state: RegistrationState = !status.isRegistered ? .unavailable
+            : status.needsRetry ? .partial : .complete
+        let previous = status.scope == .window ? windowRegistrationState : applicationRegistrationState
+        // A partial retry can recover one notification while another fails.
+        // It also replaces its old tokens, so any usable retry needs a fresh
+        // snapshot even when the aggregate registration remains partial.
+        let recovered = status.isRegistered && (previous == .unavailable || previous == .partial)
+        if status.scope == .window {
+            windowRegistrationState = state
+            // A fallback window may be the only usable subscription. Close its
+            // initial gap here when no application registration can do so.
+            let firstFallback = previous == .unobserved && status.isRegistered
+                && applicationRegistrationState == .unavailable
+            if recovered || firstFallback { emit() }
+            return
+        }
+
+        applicationRegistrationState = state
+        if status.isRegistered {
+            // Even a resolved early snapshot can change before subscription.
+            // The first usable application registration closes that gap after
+            // its initial window registration has also been attempted.
+            let shouldRefresh = recovered || !hasRegistered
+            hasRegistered = true
+            if shouldRefresh { emit() }
+        }
+    }
+
+    func cancel() { isCancelled = true }
+}
+
 /// Keeps one application registration and one current-window registration.
 /// A transient missing window cancels stale callbacks without ending the session.
 final class AXObservationSession<Window: Equatable> {
@@ -155,14 +231,37 @@ final class AXObservationSession<Window: Equatable> {
         currentWindow: @escaping () -> Window?,
         registerWindow: @escaping (Window) throws -> AXObservationRegistration,
         emitInitial: Bool,
-        emit: @escaping () -> Void
+        emit: @escaping () -> Void,
+        registrationDidFinish: @escaping (AXObservationRegistrationStatus) -> Void = { _ in }
     ) {
         cancel()
-        self.registerWindow = registerWindow
+        self.registerWindow = { window in
+            let result: AXObservationRegistration
+            do { result = try registerWindow(window) }
+            catch {
+                registrationDidFinish(AXObservationRegistrationStatus(
+                    scope: .window, isRegistered: false,
+                    needsRetry: AXObservationRegistration.isTransient(error)
+                ))
+                throw error
+            }
+            registrationDidFinish(AXObservationRegistrationStatus(
+                scope: .window, isRegistered: result.isRegistered, needsRetry: result.needsRetry
+            ))
+            return result
+        }
         var didEmitInitial = false
         let connection = AXObservationRetry(schedule: schedule) { [weak self] in
             guard let self else { return .unavailable }
-            let result = try registerApplication()
+            let result: AXObservationRegistration
+            do { result = try registerApplication() }
+            catch {
+                registrationDidFinish(AXObservationRegistrationStatus(
+                    scope: .application, isRegistered: false,
+                    needsRetry: AXObservationRegistration.isTransient(error)
+                ))
+                throw error
+            }
             if result.isRegistered {
                 self.updateWindow(currentWindow())
                 if emitInitial && !didEmitInitial {
@@ -170,6 +269,9 @@ final class AXObservationSession<Window: Equatable> {
                     emit()
                 }
             }
+            registrationDidFinish(AXObservationRegistrationStatus(
+                scope: .application, isRegistered: result.isRegistered, needsRetry: result.needsRetry
+            ))
             return result
         }
         applicationConnection = connection
@@ -227,7 +329,9 @@ private func notify(
 }
 
 extension NSRunningApplication {
-    typealias WatchAXOutput = (runningApp: NSRunningApplication, notification: AXNotification)
+    typealias WatchAXOutput = (
+        runningApp: NSRunningApplication, notification: AXNotification, isInitial: Bool
+    )
 
     func watchAX(
         elm: UIElement? = nil,
@@ -238,68 +342,82 @@ extension NSRunningApplication {
         guard processIdentifier != ProcessInfo.processInfo.processIdentifier else {
             return Empty().eraseToAnyPublisher()
         }
-        return Just(())
-            .receive(on: DispatchQueue.main)
-            .flatMapLatest { [weak self] _ -> AnyPublisher<WatchAXOutput, Never> in
-                AnyPublisher.create { [weak self] observer in
-                    let connection = AXObservationRetry { [weak self] in
-                        self?.activateAccessibilities()
+        return AnyPublisher.create { [weak self] observer in
+            let initialRefresh = AXObservationInitialRefresh(isEnabled: emitInitial) { [weak self] in
+                guard let self else { return }
+                observer.send((self, .focusedUIElementChanged, true))
+            }
+            let connection = AXObservationRetry { [weak self] in
+                self?.activateAccessibilities()
 
-                        guard
-                            let runningApplication = self,
-                            let app = Application(runningApplication)
-                        else { return .unavailable }
+                guard
+                    let runningApplication = self,
+                    let app = Application(runningApplication)
+                else { return .unavailable }
 
-                        AXUIElementSetMessagingTimeout(app.element, 0.1)
-                        let session = AXObservationSession<UIElement>()
-                        let tracksFocusedWindow = elm == nil && validRoles.contains(.window)
-                        func currentWindow() -> UIElement? {
-                            guard tracksFocusedWindow else { return nil }
-                            return try? app.attribute(.focusedWindow)
+                AXUIElementSetMessagingTimeout(app.element, 0.1)
+                initialRefresh.start()
+                let session = AXObservationSession<UIElement>()
+                let tracksFocusedWindow = elm == nil && validRoles.contains(.window)
+                func currentWindow() -> UIElement? {
+                    guard tracksFocusedWindow else { return nil }
+                    return try? app.attribute(.focusedWindow)
+                }
+
+                // AXSwift's Application.createObserver traps on some AX
+                // failures. Permission and process races must remain recoverable.
+                let callback: Observer.Callback = { [weak session] _, element, event in
+                    session?.retryFailedRegistrations()
+                    let windowChanged = event == .focusedWindowChanged || event == .mainWindowChanged
+                        || event == .windowCreated || event == .uiElementDestroyed
+                    let canRecoverWindow = session?.hasWindow == false && event == .focusedUIElementChanged
+                    if tracksFocusedWindow && (windowChanged || canRecoverWindow) {
+                        var window = currentWindow()
+                        // Floating panels may announce their creation before
+                        // exposing AXFocusedWindow. Keep their destruction observable.
+                        if window == nil && event == .windowCreated {
+                            AXUIElementSetMessagingTimeout(element.element, 0.1)
+                            if (try? element.role()) == .window { window = element }
                         }
-
-                        // AXSwift's Application.createObserver traps on some AX
-                        // failures. Permission and process races must remain recoverable.
-                        let callback: Observer.Callback = { [weak session] _, element, event in
-                            session?.retryFailedRegistrations()
-                            let windowChanged = event == .focusedWindowChanged || event == .mainWindowChanged
-                                || event == .windowCreated || event == .uiElementDestroyed
-                            let canRecoverWindow = session?.hasWindow == false && event == .focusedUIElementChanged
-                            if tracksFocusedWindow && (windowChanged || canRecoverWindow) {
-                                var window = currentWindow()
-                                // Floating panels may announce their creation before
-                                // exposing AXFocusedWindow. Keep their destruction observable.
-                                if window == nil && event == .windowCreated {
-                                    AXUIElementSetMessagingTimeout(element.element, 0.1)
-                                    if (try? element.role()) == .window { window = element }
-                                }
-                                session?.updateWindow(window)
-                            }
-
-                            observer.send((runningApplication, event))
-                        }
-                        let appObserver = try Observer(
-                            processID: runningApplication.processIdentifier, callback: callback
-                        )
-
-                        session.start(
-                            registerApplication: { try notify(appObserver, validRoles, elm ?? app, notifications) },
-                            currentWindow: currentWindow,
-                            registerWindow: { try notify(appObserver, validRoles, $0, notifications) },
-                            emitInitial: emitInitial,
-                            emit: { observer.send((runningApplication, .focusedUIElementChanged)) }
-                        )
-
-                        return .connected {
-                            session.cancel()
-                            appObserver.stop()
-                        }
+                        session?.updateWindow(window)
                     }
-                    connection.start()
-                    return AnyCancellable { connection.cancel() }
+
+                    observer.send((runningApplication, event, false))
+                }
+                let appObserver: Observer
+                do {
+                    appObserver = try Observer(
+                        processID: runningApplication.processIdentifier, callback: callback
+                    )
+                } catch {
+                    initialRefresh.didFinishRegistration(false)
+                    throw error
+                }
+
+                session.start(
+                    registerApplication: { try notify(appObserver, validRoles, elm ?? app, notifications) },
+                    currentWindow: currentWindow,
+                    registerWindow: { try notify(appObserver, validRoles, $0, notifications) },
+                    emitInitial: false,
+                    emit: {},
+                    registrationDidFinish: initialRefresh.didFinishRegistration
+                )
+
+                return .connected {
+                    session.cancel()
+                    appObserver.stop()
                 }
             }
-            .eraseToAnyPublisher()
+            // Create's factory runs before downstream receives its subscription.
+            // Start on the next main-queue turn so the early initial event can
+            // reach its subscriber before synchronous registration begins.
+            let startup = AXObservationRetry.scheduleOnMain(after: 0) { connection.start() }
+            return AnyCancellable {
+                startup.cancel()
+                initialRefresh.cancel()
+                connection.cancel()
+            }
+        }
     }
 }
 

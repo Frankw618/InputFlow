@@ -2,6 +2,27 @@ import XCTest
 @testable import Input_Source_Pro
 
 final class BrowserRuleValidationTests: XCTestCase {
+    func testIPv6LiteralsNormalizeBracketsCaseAndCompression() throws {
+        for value in ["[2001:0DB8:0000:0000:0000:0000:0000:0001]", "2001:db8::1", "  [2001:db8::1]  "] {
+            XCTAssertEqual(try BrowserRule.validatedValue(type: .domain, value: value), "2001:db8::1")
+            XCTAssertTrue(BrowserRule.validate(type: .domain,
+                                              url: URL(string: "https://[2001:db8::1]:8443/path")!, value: value))
+            XCTAssertFalse(BrowserRule.validate(type: .domain,
+                                               url: URL(string: "https://[2001:db8::2]/")!, value: value))
+        }
+        for value in ["[::1", "::1]", "[not-an-ip]", "[127.0.0.1]"] {
+            XCTAssertThrowsError(try BrowserRule.validatedValue(type: .domain, value: value))
+        }
+    }
+
+    func testIPAddressSuffixRulesMatchOnlyTheExactAddress() {
+        XCTAssertTrue(BrowserRule.validate(type: .domainSuffix, url: URL(string: "http://[::1]/")!, value: "[0:0:0:0:0:0:0:1]"))
+        XCTAssertTrue(BrowserRule.validate(type: .domainSuffix, url: URL(string: "http://127.0.0.1/")!, value: "127.0.0.1"))
+        XCTAssertFalse(BrowserRule.validate(type: .domainSuffix, url: URL(string: "http://sub.127.0.0.1/")!, value: "127.0.0.1"))
+        XCTAssertFalse(BrowserRule.validate(type: .domainSuffix, url: URL(string: "http://127.0.0.1/")!, value: "0.0.1"))
+        XCTAssertTrue(BrowserRule.validate(type: .domain, url: URL(string: "http://localhost:8080/")!, value: "localhost"))
+    }
+
     func testOversizedRegexIsRejectedBeforeCompilation() {
         for pattern in [String(repeating: "a", count: 16_385), String(repeating: "中", count: 6_000)] {
             XCTAssertThrowsError(try BrowserRule.validatedValue(type: .urlRegex, value: pattern)) { error in

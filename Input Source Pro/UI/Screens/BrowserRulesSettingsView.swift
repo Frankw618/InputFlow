@@ -6,7 +6,7 @@ struct BrowserRulesSettingsView: View {
 
     @State var permissionRequest: Browser? = nil
 
-    @State var selectedRules = Set<BrowserRule>()
+    @EnvironmentObject var ruleSelection: PreferencesRuleSelection
 
     @FetchRequest(sortDescriptors: BrowserRule.sortDescriptors)
     var browserRules: FetchedResults<BrowserRule>
@@ -15,18 +15,16 @@ struct BrowserRulesSettingsView: View {
 
     @EnvironmentObject var permissionsVM: PermissionsVM
 
-    var inputSourceItems: [PickerItem] {
-        let available = [PickerItem.empty]
-            + InputSource.sources.map {
+    var body: some View {
+        let sources = InputSource.sources
+        let rawSelection = preferencesVM.preferences.browserAddressDefaultKeyboardId
+        let selectedID = InputSource.resolvePersistedIdentifier(rawSelection, in: sources)?.persistentIdentifier ?? rawSelection
+        let inputSourceItems = PickerItem.includingInputSourceSelection(
+            selectedID,
+            in: [PickerItem.empty] + sources.map {
                 PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
             }
-        return PickerItem.includingInputSourceSelection(
-            preferencesVM.browserAddressDefaultKeyboard?.persistentIdentifier ?? preferencesVM.preferences.browserAddressDefaultKeyboardId,
-            in: available
         )
-    }
-
-    var body: some View {
         let isShowPermissionRequest = Binding(
             get: { permissionRequest != nil },
             set: {
@@ -44,9 +42,7 @@ struct BrowserRulesSettingsView: View {
                     PopUpButtonPicker<PickerItem>(
                         items: inputSourceItems,
                         width: 150,
-                        isItemSelected: {
-                            $0.id == (preferencesVM.browserAddressDefaultKeyboard?.persistentIdentifier ?? preferencesVM.preferences.browserAddressDefaultKeyboardId)
-                        },
+                        isItemSelected: { $0.id == selectedID },
                         getTitle: { $0.title },
                         getToolTip: { $0.toolTip },
                         onSelect: handleBrowserAddressDefaultKeyboardSelect
@@ -61,8 +57,8 @@ struct BrowserRulesSettingsView: View {
             .padding()
             .border(width: 1, edges: [.bottom], color: NSColor.border.color)
 
-            List(browserRules, id: \.self, selection: $selectedRules) { rule in
-                BrowserRuleRow(isSelected: selectedRules.contains(rule), rule: rule)
+            List(browserRules, id: \.self, selection: $ruleSelection.browsers) { rule in
+                BrowserRuleRow(isSelected: ruleSelection.browsers.contains(rule), rule: rule)
             }
 
             HStack(spacing: 0) {
@@ -76,7 +72,7 @@ struct BrowserRulesSettingsView: View {
                         SwiftUI.Image(systemName: "minus")
                             .frame(width: 14, height: 14)
                     }
-                    .disabled(selectedRules.isEmpty)
+                    .disabled(ruleSelection.browsers.isEmpty)
                 }
 
                 Divider()
@@ -119,7 +115,7 @@ struct BrowserRulesSettingsView: View {
     }
 
     private func refreshSelection() {
-        selectedRules = Self.selectionAfterCommittedChanges(selectedRules, in: preferencesVM.container.viewContext)
+        ruleSelection.browsers = Self.selectionAfterCommittedChanges(ruleSelection.browsers, in: preferencesVM.container.viewContext)
     }
 
     @MainActor
@@ -138,7 +134,7 @@ struct BrowserRulesSettingsView: View {
     }
 
     func removeRules() {
-        if preferencesVM.deleteBrowserRules(selectedRules) { selectedRules.removeAll() }
+        if preferencesVM.deleteBrowserRules(ruleSelection.browsers) { ruleSelection.browsers.removeAll() }
     }
 
     func isEnableFor(_ browser: Browser) -> Binding<Bool> {

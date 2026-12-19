@@ -7,32 +7,33 @@ class BrowserRuleMenuItem: NSMenuItem {
     let preferencesVM: PreferencesVM
     let inputSourceVM: InputSourceVM
     let inputSource: InputSource?
+    let selection: RuleMenuSelection<BrowserRule>
 
     var cancelBag = CancelBag()
-
-    var browserRule: BrowserRule? {
-        preferencesVM.getBrowserRule(url: url)
-    }
 
     init(
         app: NSRunningApplication,
         url: URL,
         preferencesVM: PreferencesVM,
         inputSourceVM: InputSourceVM,
-        inputSource: InputSource?
+        inputSource: InputSource?,
+        selection: RuleMenuSelection<BrowserRule>
     ) {
         self.app = app
         self.url = url
         self.preferencesVM = preferencesVM
         self.inputSourceVM = inputSourceVM
         self.inputSource = inputSource
+        self.selection = selection
 
         super.init(title: inputSource?.name ?? "", action: #selector(forceKeyboard(_:)), keyEquivalent: "")
 
         target = self
 
-        updateState()
-        watchChanges()
+        selection.$selectedInputSourceID.sink { [weak self] selectedID in
+            guard let self else { return }
+            self.state = selectedID == self.inputSource?.persistentIdentifier ? .on : .off
+        }.store(in: cancelBag)
     }
 
     @available(*, unavailable)
@@ -47,19 +48,5 @@ class BrowserRuleMenuItem: NSMenuItem {
         if let inputSource {
             inputSourceVM.select(inputSource: inputSource, app: app)
         }
-
-        watchChanges()
-    }
-
-    func watchChanges() {
-        cancelBag.cancel()
-
-        browserRule?.publisher(for: \.inputSourceId)
-            .sink { [weak self] _ in self?.updateState() }
-            .store(in: cancelBag)
-    }
-
-    func updateState() {
-        state = browserRule?.forcedKeyboard?.persistentIdentifier == inputSource?.persistentIdentifier ? .on : .off
     }
 }

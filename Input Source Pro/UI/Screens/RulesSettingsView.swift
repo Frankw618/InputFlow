@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct RulesSettingsView: View {
-    @State var selectedApp = Set<AppRule>()
+    @EnvironmentObject var ruleSelection: PreferencesRuleSelection
 
     @EnvironmentObject var preferencesVM: PreferencesVM
 
@@ -14,7 +14,7 @@ struct RulesSettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 0) {
-                    ApplicationPicker(selectedApp: $selectedApp)
+                    ApplicationPicker(selectedApp: $ruleSelection.applications)
                         .border(width: 1, edges: [.bottom], color: Color(NSColor.gridColor))
 
                     HStack(spacing: 5) {
@@ -27,7 +27,7 @@ struct RulesSettingsView: View {
                             SwiftUI.Image(systemName: "minus")
                                 .frame(width: 14, height: 14)
                         }
-                        .disabled(selectedApp.isEmpty)
+                        .disabled(ruleSelection.applications.isEmpty)
 
                         RunningApplicationsPicker(onSelect: selectRunningApp)
                     }
@@ -36,7 +36,7 @@ struct RulesSettingsView: View {
                 .frame(width: 245)
                 .border(width: 1, edges: [.trailing], color: Color(NSColor.gridColor))
 
-                ApplicationDetail(selectedApp: $selectedApp)
+                ApplicationDetail(selectedApp: $ruleSelection.applications)
                     .padding()
 
                 Spacer(minLength: 0)
@@ -61,18 +61,18 @@ struct RulesSettingsView: View {
 
         if panel.runModal() == .OK {
             if let rules = preferencesVM.addAppCustomizations(panel.urls.map { ($0, $0.bundleId()) }) {
-                selectedApp = Set(rules)
+                ruleSelection.applications = Set(rules)
             }
         }
     }
 
     func removeApp() {
-        if preferencesVM.removeAppCustomizations(selectedApp) { selectedApp.removeAll() }
+        if preferencesVM.removeAppCustomizations(ruleSelection.applications) { ruleSelection.applications.removeAll() }
     }
 
     func selectRunningApp(_ app: NSRunningApplication) {
         if let appRule = preferencesVM.addAppCustomization(app) {
-            selectedApp = Set([appRule])
+            ruleSelection.applications = Set([appRule])
         }
     }
 }

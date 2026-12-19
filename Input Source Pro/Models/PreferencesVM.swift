@@ -14,7 +14,8 @@ final class RuntimeRuleChangeNotifier: ObservableObject {
             .eraseToAnyPublisher()
     }
 
-    func notify() {
+    func notify(beforePublishing prepare: () -> Void = {}) {
+        prepare()
         version += 1
     }
 }
@@ -37,6 +38,7 @@ final class PreferencesVM: ObservableObject {
     }
 
     let container: NSPersistentContainer
+    lazy var browserRuleLookupCache = BrowserRuleLookupCache(context: container.viewContext)
     private(set) var startupError: Error?
     private(set) var legacyRuleMigrationResult: LegacyRuleMigration.Result?
 
@@ -66,7 +68,12 @@ final class PreferencesVM: ObservableObject {
     }
 
     func notifyRuntimeRulesChanged() {
-        runtimeRuleChangeNotifier.notify()
+        runtimeRuleChangeNotifier.notify {
+            // Complete revision cleanup before any subscriber can revalidate
+            // old history against the new rules. Import also uses this boundary.
+            browserRuleLookupCache.invalidate()
+            pruneKeyboardCache()
+        }
     }
 
     var presentRuleWriteError: (Error) -> Void = { error in
@@ -76,10 +83,12 @@ final class PreferencesVM: ObservableObject {
     @discardableResult
     func saveContext(_ change: () throws -> Void = {}) -> Bool {
         do {
-            try RuleStore.performChanges(in: container.viewContext, change)
-            notifyRuntimeRulesChanged()
+            if try RuleStore.performChanges(in: container.viewContext, change) {
+                notifyRuntimeRulesChanged()
+            }
             return true
         } catch {
+            browserRuleLookupCache.invalidate()
             presentRuleWriteError(error)
             return false
         }

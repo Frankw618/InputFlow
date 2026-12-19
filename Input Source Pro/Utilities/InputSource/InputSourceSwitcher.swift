@@ -74,15 +74,39 @@ enum InputSourceSwitcher {
     }
 
     @discardableResult
-    static func switchToInputSource(_ inputSource: InputSource) -> Bool {
-        guard let target = matchingSource(
-            sourceID: inputSource.id, inputModeID: inputSource.inputModeID,
-            in: inputSourceList(), describe: descriptor
-        ) else {
-            InputSourceDiagnostics.record("switch.unavailable source=\(inputSource.id) mode=\(inputSource.inputModeID ?? "nil")")
-            return false
-        }
-        return selectInputSource(target)
+    static func switchToInputSource(
+        _ inputSource: InputSource,
+        authorizeSelection: (() -> Bool)? = nil,
+        onSelectionAttempt: () -> Void = {}
+    ) -> Bool {
+        selectResolvedInputSource(
+            resolve: {
+                let target = matchingSource(
+                    sourceID: inputSource.id, inputModeID: inputSource.inputModeID,
+                    in: inputSourceList(), describe: descriptor
+                )
+                if target == nil {
+                    InputSourceDiagnostics.record("switch.unavailable source=\(inputSource.id) mode=\(inputSource.inputModeID ?? "nil")")
+                }
+                return target
+            },
+            authorizeSelection: authorizeSelection,
+            onSelectionAttempt: onSelectionAttempt,
+            select: selectInputSource
+        )
+    }
+
+    /// Resolve the live native target before checking time-sensitive authority.
+    /// The native adapter and isolated fixtures share this final write boundary.
+    static func selectResolvedInputSource<Source>(
+        resolve: () -> Source?,
+        authorizeSelection: (() -> Bool)? = nil,
+        onSelectionAttempt: () -> Void = {},
+        select: (Source) -> Bool
+    ) -> Bool {
+        guard let target = resolve(), authorizeSelection?() ?? true else { return false }
+        onSelectionAttempt()
+        return select(target)
     }
 
     private static func selectInputSource(_ source: TISInputSource) -> Bool {

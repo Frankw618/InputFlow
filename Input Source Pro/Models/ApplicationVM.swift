@@ -37,6 +37,64 @@ enum ApplicationObservation {
             .eraseToAnyPublisher()
     }
 
+    static func contexts<Context>(
+        observations: AnyPublisher<Context?, Never>,
+        forcedRefreshes: AnyPublisher<Context?, Never>,
+        sameContext: @escaping (Context, Context) -> Bool
+    ) -> AnyPublisher<Context?, Never> {
+        Publishers.Merge(
+            observations.map { ContextSample(value: $0, isForced: false) },
+            forcedRefreshes.map { ContextSample(value: $0, isForced: true) }
+        )
+            .removeDuplicates(by: { previous, current in
+                // Rule changes must reapply even an unchanged URL, and must
+                // update the baseline used by subsequent Accessibility samples.
+                guard !current.isForced else { return false }
+                switch (previous.value, current.value) {
+                case (nil, nil): return true
+                case let (previous?, current?): return sameContext(previous, current)
+                default: return false
+                }
+            })
+            .map(\.value)
+            .eraseToAnyPublisher()
+    }
+
+    static func browserChanges<Application>(
+        _ observations: AnyPublisher<(application: Application, isInitial: Bool), Never>,
+        retaining owner: AnyObject? = nil
+    ) -> AnyPublisher<Application, Never> {
+        AnyPublisher.create { observer in
+            // One upstream subscription makes cancellation reach the AX session.
+            // Initial/recovery snapshots stay immediate; only real event bursts
+            // are coalesced. Do not split the upstream through multicast.
+            let changes = PassthroughSubject<Application, Never>()
+            let coalesced = coalescedChanges(changes.eraseToAnyPublisher())
+                .sink { observer.send($0) }
+            let connection = observations.sink { sample in
+                if sample.isInitial {
+                    observer.send(sample.application)
+                } else {
+                    changes.send(sample.application)
+                }
+            }
+            return AnyCancellable {
+                // AX startup is deferred and uses weak application references.
+                // Keep the temporary NSRunningApplication alive before the
+                // first snapshot, throughout retries, and until cancellation.
+                withExtendedLifetime(owner) {
+                    connection.cancel()
+                    coalesced.cancel()
+                }
+            }
+        }
+    }
+
+    private struct ContextSample<Context> {
+        let value: Context?
+        let isForced: Bool
+    }
+
     /// Keep the last event in a burst without delaying forever while a browser
     /// continuously updates its title. Cancellation discards pending old tabs.
     static func coalescedChanges<Event>(
@@ -50,7 +108,7 @@ enum ApplicationObservation {
 @MainActor
 final class ApplicationVM: ObservableObject {
     @Published private(set) var appKind: AppKind? = nil
-    @Published private(set) var appsDiff: AppsDiff = .empty
+    @Published private(set) var appsDiff: AppsDiff<NSRunningApplication> = .empty
 
     private let cancelBag = CancelBag()
     let preferencesVM: PreferencesVM
@@ -74,12 +132,30 @@ final class ApplicationVM: ObservableObject {
 
     init(preferencesVM: PreferencesVM) {
         self.preferencesVM = preferencesVM
-        watchApplicationChange()
-        watchRuntimeRuleChange()
-        AppsDiff.publisher(preferencesVM: preferencesVM).assign(to: &$appsDiff)
+        watchContextChanges()
+        AppsDiff<NSRunningApplication>.publisher().assign(to: &$appsDiff)
     }
 
-    private func watchApplicationChange() {
+    private func watchContextChanges() {
+        ApplicationObservation.contexts(
+            observations: applicationChanges(),
+            forcedRefreshes: runtimeRuleChanges(),
+            sameContext: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) }
+        )
+        .sink { [weak self] context in
+            if let context {
+                InputSourceDiagnostics.record(
+                    "application.observed bundle=\(context.getApp().bundleIdentifier ?? "unknown") pid=\(context.getApp().processIdentifier) addressBar=\(context.getBrowserInfo()?.isFocusedOnAddressBar == true) unresolvedWebsite=\(context.isUnresolvedWebsite)"
+                )
+            } else {
+                InputSourceDiagnostics.record("application.observed none")
+            }
+            self?.appKind = context
+        }
+        .store(in: cancelBag)
+    }
+
+    private func applicationChanges() -> AnyPublisher<AppKind?, Never> {
         let workspace = NSWorkspace.shared.notificationCenter
         let activationEvents = Publishers.MergeMany([
             NSWorkspace.didActivateApplicationNotification,
@@ -104,7 +180,7 @@ final class ApplicationVM: ObservableObject {
         .receive(on: DispatchQueue.main)
         .eraseToAnyPublisher()
 
-        ApplicationObservation.updates(
+        return ApplicationObservation.updates(
             configurations: configurations,
             events: { configuration in
                 Publishers.Merge(
@@ -124,39 +200,21 @@ final class ApplicationVM: ObservableObject {
                       configuration.enabledBrowserIDs.contains(bundleID)
                 else { return Just(AppKind.from(app, preferencesVM: preferencesVM)).eraseToAnyPublisher() }
 
-                return ApplicationObservation.coalescedChanges(
+                return ApplicationObservation.browserChanges(
                     app.watchAX([
                         .focusedUIElementChanged, .focusedWindowChanged,
                         .mainWindowChanged, .titleChanged, .windowCreated,
                         .uiElementDestroyed,
                     ], [.application, .window], emitInitial: true)
-                    .map { $0.runningApp }
-                    .eraseToAnyPublisher()
+                    .map { (application: $0.runningApp, isInitial: $0.isInitial) }
+                    .eraseToAnyPublisher(),
+                    retaining: app
                 )
-                    .prepend(app)
-                    .map { AppKind.from($0, preferencesVM: preferencesVM) }
-                    .eraseToAnyPublisher()
+                .map { AppKind.from($0, preferencesVM: preferencesVM) }
+                .eraseToAnyPublisher()
             }
         )
-        .removeDuplicates(by: { previous, current in
-            switch (previous, current) {
-            case (nil, nil): return true
-            case let (previous?, current?):
-                return previous.isSameAppOrWebsite(with: current, detectAddressBar: true)
-            default: return false
-            }
-        })
-        .sink { [weak self] context in
-            if let context {
-                InputSourceDiagnostics.record(
-                    "application.observed bundle=\(context.getApp().bundleIdentifier ?? "unknown") pid=\(context.getApp().processIdentifier) addressBar=\(context.getBrowserInfo()?.isFocusedOnAddressBar == true) unresolvedWebsite=\(context.isUnresolvedWebsite)"
-                )
-            } else {
-                InputSourceDiagnostics.record("application.observed none")
-            }
-            self?.appKind = context
-        }
-        .store(in: cancelBag)
+        .eraseToAnyPublisher()
     }
 
     private static func currentApplication(configuration: ObservationConfiguration) -> NSRunningApplication? {
@@ -172,7 +230,7 @@ final class ApplicationVM: ObservableObject {
         )
     }
 
-    private func watchRuntimeRuleChange() {
+    private func runtimeRuleChanges() -> AnyPublisher<AppKind?, Never> {
         let preferenceChanges = preferencesVM.$preferences
             .map(SwitchingPreferences.init)
             .removeDuplicates()
@@ -181,13 +239,13 @@ final class ApplicationVM: ObservableObject {
             // restore-policy cache cleanup have been installed.
             .receive(on: DispatchQueue.main)
             .map { _ in () }
-        Publishers.Merge(preferencesVM.runtimeRuleChanges, preferenceChanges)
+        return Publishers.Merge(preferencesVM.runtimeRuleChanges, preferenceChanges)
             .compactMap { [weak self] _ -> AppKind? in
                 guard let self else { return nil }
                 return AppKind.from(self.appKind?.getApp() ?? NSWorkspace.shared.frontmostApplication,
                                     preferencesVM: self.preferencesVM)
             }
-            .sink { [weak self] in self?.appKind = $0 }
-            .store(in: cancelBag)
+            .map(Optional.some)
+            .eraseToAnyPublisher()
     }
 }

@@ -176,6 +176,331 @@ final class AXObservationTests: XCTestCase {
         XCTAssertTrue(activeWindows.isEmpty)
     }
 
+    func testPartialApplicationRegistrationRefreshesPageWhenMissingNotificationRecovers() {
+        let clock = RetryClock()
+        let session = AXObservationSession<String>(schedule: clock.schedule)
+        var attempts = 0
+        var page = "page-a"
+        var snapshots: [String] = []
+        let initial = AXObservationInitialRefresh(isEnabled: true) { snapshots.append(page) }
+        defer { initial.cancel(); session.cancel() }
+        initial.start()
+        session.start(
+            registerApplication: {
+                attempts += 1
+                return AXNotificationRegistrations.register(["focus", "title"], add: {
+                    if $0 == "title", attempts == 1 { throw AXError.cannotComplete }
+                }, remove: { _ in })
+            },
+            currentWindow: { nil }, registerWindow: { _ in .connected() },
+            emitInitial: false, emit: {}, registrationDidFinish: initial.didFinishRegistration
+        )
+        XCTAssertEqual(snapshots, ["page-a", "page-a"])
+
+        // Navigation happened while its notification was missing, so no real
+        // event is available to repair the resolved but now stale snapshot.
+        page = "page-b"
+        clock.advance(by: 0.1)
+        XCTAssertEqual(snapshots, ["page-a", "page-a", "page-b"])
+        clock.advance(by: 10)
+        XCTAssertEqual(attempts, 2)
+        XCTAssertEqual(snapshots.count, 3)
+    }
+
+    func testPartialRetryRefreshesWhenRecoveredNotificationSetChanges() {
+        for observesWindow in [false, true] {
+            let clock = RetryClock()
+            let session = AXObservationSession<String>(schedule: clock.schedule)
+            var attempts = 0
+            var page = "page-a"
+            var snapshots: [String] = []
+            let initial = AXObservationInitialRefresh(isEnabled: true) { snapshots.append(page) }
+            defer { initial.cancel(); session.cancel() }
+            func registerPartial() -> AXObservationRegistration {
+                attempts += 1
+                return AXNotificationRegistrations.register(["focus", "title"], add: { notification in
+                    // The recovered title notification can have missed a page
+                    // change even though a different notification still fails.
+                    if notification == (attempts == 1 ? "title" : "focus") {
+                        throw AXError.cannotComplete
+                    }
+                }, remove: { _ in })
+            }
+
+            initial.start()
+            session.start(
+                registerApplication: { observesWindow ? .connected() : registerPartial() },
+                currentWindow: { observesWindow ? "window" : nil },
+                registerWindow: { _ in registerPartial() },
+                emitInitial: false, emit: {}, registrationDidFinish: initial.didFinishRegistration
+            )
+            snapshots.removeAll()
+
+            page = "page-b"
+            clock.advance(by: 0.1)
+
+            XCTAssertEqual(attempts, 2)
+            XCTAssertEqual(snapshots, ["page-b"],
+                           "A usable retry must repair missed events even when the result remains partial")
+        }
+    }
+
+    func testFirstUsableFallbackWindowRefreshesWhenApplicationRegistrationIsUnavailable() {
+        for isPartial in [false, true] {
+            let clock = RetryClock()
+            let session = AXObservationSession<String>(schedule: clock.schedule)
+            var page = "page-a"
+            var snapshots: [String] = []
+            let initial = AXObservationInitialRefresh(isEnabled: true) { snapshots.append(page) }
+            defer { initial.cancel(); session.cancel() }
+
+            initial.start()
+            session.start(
+                registerApplication: {
+                    page = "page-b"
+                    return .unavailable
+                },
+                currentWindow: { "window" },
+                registerWindow: { _ in
+                    AXObservationRegistration(token: AnyCancellable {}, needsRetry: isPartial)
+                },
+                emitInitial: false, emit: {}, registrationDidFinish: initial.didFinishRegistration
+            )
+
+            XCTAssertTrue(session.hasWindow)
+            XCTAssertEqual(snapshots, ["page-a", "page-b"],
+                           "The first usable fallback window must close the gap when the application cannot")
+        }
+    }
+
+    func testUnavailableApplicationRegistrationRefreshesAsSoonAsPartialObservationRecovers() {
+        let clock = RetryClock()
+        let session = AXObservationSession<String>(schedule: clock.schedule)
+        var attempts = 0
+        var page = "page-a"
+        var snapshots: [String] = []
+        let initial = AXObservationInitialRefresh(isEnabled: true) { snapshots.append(page) }
+        defer { initial.cancel(); session.cancel() }
+        initial.start()
+        session.start(
+            registerApplication: {
+                attempts += 1
+                if attempts == 1 { return .retry }
+                return AXObservationRegistration(token: AnyCancellable {}, needsRetry: attempts < 4)
+            },
+            currentWindow: { nil }, registerWindow: { _ in .connected() },
+            emitInitial: false, emit: {}, registrationDidFinish: initial.didFinishRegistration
+        )
+        page = "page-b"
+        clock.advance(by: 0.1)
+        XCTAssertEqual(snapshots, ["page-a", "page-b"], "Some usable observations must restore the immediate recovery read")
+
+        page = "page-c"
+        clock.advance(by: 0.3)
+        XCTAssertEqual(snapshots, ["page-a", "page-b", "page-c"],
+                       "Every usable retry repairs the gap created by replacing its previous registrations")
+
+        page = "page-d"
+        clock.advance(by: 0.8)
+        XCTAssertEqual(snapshots, ["page-a", "page-b", "page-c", "page-d"])
+        XCTAssertEqual(attempts, 4)
+    }
+
+    func testUnavailableWindowRegistrationRefreshesAsSoonAsPartialObservationRecovers() {
+        let clock = RetryClock()
+        let session = AXObservationSession<String>(schedule: clock.schedule)
+        var attempts = 0
+        var page = "page-a"
+        var snapshots: [String] = []
+        let initial = AXObservationInitialRefresh(isEnabled: true) { snapshots.append(page) }
+        defer { initial.cancel(); session.cancel() }
+        initial.start()
+        session.start(
+            registerApplication: { .connected() }, currentWindow: { "window" },
+            registerWindow: { _ in
+                attempts += 1
+                if attempts == 1 { throw AXError.cannotComplete }
+                return AXObservationRegistration(token: AnyCancellable {}, needsRetry: attempts < 4)
+            },
+            emitInitial: false, emit: {}, registrationDidFinish: initial.didFinishRegistration
+        )
+        page = "page-b"
+        clock.advance(by: 0.1)
+        XCTAssertEqual(snapshots, ["page-a", "page-a", "page-b"])
+
+        page = "page-c"
+        clock.advance(by: 0.3)
+        XCTAssertEqual(snapshots, ["page-a", "page-a", "page-b", "page-c"])
+
+        page = "page-d"
+        clock.advance(by: 0.8)
+        XCTAssertEqual(snapshots, ["page-a", "page-a", "page-b", "page-c", "page-d"])
+        XCTAssertEqual(attempts, 4)
+    }
+
+    func testWindowRegistrationRecoveryRefreshesPageAfterPartialOrThrownFailure() {
+        for throwsFailure in [false, true] {
+            let clock = RetryClock()
+            let session = AXObservationSession<String>(schedule: clock.schedule)
+            var attempts = 0
+            var page = "page-a"
+            var snapshots: [String] = []
+            let initial = AXObservationInitialRefresh(isEnabled: true) { snapshots.append(page) }
+            defer { initial.cancel(); session.cancel() }
+            initial.start()
+            session.start(
+                registerApplication: { .connected() }, currentWindow: { "window" },
+                registerWindow: { _ in
+                    attempts += 1
+                    if throwsFailure, attempts == 1 { throw AXError.cannotComplete }
+                    return AXNotificationRegistrations.register(["focus", "title"], add: {
+                        if $0 == "title", attempts == 1 { throw AXError.cannotComplete }
+                    }, remove: { _ in })
+                },
+                emitInitial: false, emit: {}, registrationDidFinish: initial.didFinishRegistration
+            )
+            XCTAssertEqual(snapshots, ["page-a", "page-a"])
+
+            page = "page-b"
+            clock.advance(by: 0.1)
+            XCTAssertEqual(snapshots, ["page-a", "page-a", "page-b"])
+            clock.advance(by: 10)
+            XCTAssertEqual(attempts, 2)
+            XCTAssertEqual(snapshots.count, 3)
+        }
+    }
+
+    func testApplicationRecoveryDoesNotDiscardIndependentWindowRecovery() {
+        let clock = RetryClock()
+        let session = AXObservationSession<String>(schedule: clock.schedule)
+        var appAttempts = 0
+        var windowAttempts = 0
+        var page = "page-a"
+        var snapshots: [String] = []
+        let initial = AXObservationInitialRefresh(isEnabled: true) { snapshots.append(page) }
+        defer { initial.cancel(); session.cancel() }
+        initial.start()
+        session.start(
+            registerApplication: {
+                appAttempts += 1
+                return AXObservationRegistration(token: AnyCancellable {}, needsRetry: appAttempts == 1)
+            },
+            currentWindow: { "window" },
+            registerWindow: { _ in
+                windowAttempts += 1
+                return AXObservationRegistration(token: AnyCancellable {}, needsRetry: windowAttempts < 3)
+            },
+            emitInitial: false, emit: {}, registrationDidFinish: initial.didFinishRegistration
+        )
+        page = "page-b"
+        clock.advance(by: 0.1)
+        XCTAssertEqual(snapshots, ["page-a", "page-a", "page-b", "page-b"])
+
+        page = "page-c"
+        clock.advance(by: 0.3)
+        XCTAssertEqual(snapshots, ["page-a", "page-a", "page-b", "page-b", "page-c"])
+        XCTAssertEqual(appAttempts, 2)
+        XCTAssertEqual(windowAttempts, 3)
+    }
+
+    func testCompleteInitialApplicationAndWindowRegistrationShareOneFollowupSnapshot() {
+        let session = AXObservationSession<String>()
+        var snapshots = 0
+        let initial = AXObservationInitialRefresh(isEnabled: true) { snapshots += 1 }
+        defer { initial.cancel(); session.cancel() }
+        initial.start()
+        session.start(
+            registerApplication: { .connected() }, currentWindow: { "window" },
+            registerWindow: { _ in .connected() }, emitInitial: false, emit: {},
+            registrationDidFinish: initial.didFinishRegistration
+        )
+        session.updateWindow("replacement")
+        XCTAssertEqual(snapshots, 2)
+    }
+
+    func testPartialRegistrationStillRefreshesUnresolvedInitialPageImmediately() {
+        let clock = RetryClock()
+        let session = AXObservationSession<String>(schedule: clock.schedule)
+        var attempts = 0
+        var page: String?
+        var snapshots: [String?] = []
+        let initial = AXObservationInitialRefresh(isEnabled: true) {
+            snapshots.append(page)
+        }
+        defer { initial.cancel(); session.cancel() }
+        initial.start()
+        session.start(
+            registerApplication: {
+                attempts += 1
+                page = "page-a"
+                return AXObservationRegistration(token: AnyCancellable {}, needsRetry: attempts == 1)
+            },
+            currentWindow: { nil }, registerWindow: { _ in .connected() },
+            emitInitial: false, emit: {}, registrationDidFinish: initial.didFinishRegistration
+        )
+
+        XCTAssertEqual(snapshots, [nil, "page-a"], "Do not wait for retry to repair the unresolved initial page")
+        XCTAssertEqual(attempts, 1)
+        clock.advance(by: 0.1)
+        XCTAssertEqual(snapshots, [nil, "page-a", "page-a"])
+        XCTAssertEqual(attempts, 2)
+    }
+
+    func testCancelledWindowRecoveryCannotPublishAStaleSnapshot() {
+        let clock = RetryClock()
+        let session = AXObservationSession<String>(schedule: clock.schedule)
+        var snapshots = 0
+        var attempts = 0
+        let initial = AXObservationInitialRefresh(isEnabled: true) { snapshots += 1 }
+        initial.start()
+        session.start(
+            registerApplication: { .connected() }, currentWindow: { "window" },
+            registerWindow: { _ in
+                attempts += 1
+                return attempts == 1 ? .retry : .connected()
+            },
+            emitInitial: false, emit: {}, registrationDidFinish: initial.didFinishRegistration
+        )
+        let pendingRecovery = clock.lastCallback
+        initial.cancel()
+        session.cancel()
+        pendingRecovery?()
+        clock.advance(by: 10)
+        initial.didFinishRegistration(true)
+
+        XCTAssertEqual(attempts, 1)
+        XCTAssertEqual(snapshots, 2)
+    }
+
+    func testFloatingObservationDoesNotPublishSyntheticSnapshotsAfterPartialRecovery() {
+        let clock = RetryClock()
+        let session = AXObservationSession<String>(schedule: clock.schedule)
+        var appAttempts = 0
+        var windowAttempts = 0
+        let initial = AXObservationInitialRefresh(isEnabled: false) {
+            XCTFail("Floating observations must be driven by real focus events")
+        }
+        defer { initial.cancel(); session.cancel() }
+        initial.start()
+        session.start(
+            registerApplication: {
+                appAttempts += 1
+                return AXObservationRegistration(token: AnyCancellable {}, needsRetry: appAttempts == 1)
+            },
+            currentWindow: { "window" },
+            registerWindow: { _ in
+                windowAttempts += 1
+                return AXObservationRegistration(token: AnyCancellable {}, needsRetry: windowAttempts == 1)
+            },
+            emitInitial: false, emit: { XCTFail("No synthetic session event") },
+            registrationDidFinish: initial.didFinishRegistration
+        )
+        clock.advance(by: 10)
+
+        XCTAssertEqual(appAttempts, 2)
+        XCTAssertEqual(windowAttempts, 2)
+    }
+
     func testFloatingRegistrationRecoveryDoesNotSynthesizeFocusEvents() {
         let clock = RetryClock()
         let session = AXObservationSession<String>(schedule: clock.schedule)

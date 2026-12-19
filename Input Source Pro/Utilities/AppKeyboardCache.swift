@@ -5,12 +5,14 @@ final class AppKeyboardCache {
     struct Context: Equatable {
         let bundleID: String
         let websiteURL: URL?
+        var websiteRestoreStrategy: KeyboardRestoreStrategy? = nil
     }
 
     private struct Entry {
-        let context: Context
+        var context: Context
         let inputSourceID: String
         var lastAccess: UInt64
+        var requiresPolicyValidation = false
     }
 
     private static let maximumCapacity = 512
@@ -32,7 +34,8 @@ final class AppKeyboardCache {
     func save(_ kind: AppKind, keyboard: InputSource?) {
         guard let key = kind.getId(), let bundleID = kind.getApp().bundleId(),
               let keyboard else { return }
-        save(key: key, context: Context(bundleID: bundleID, websiteURL: kind.getBrowserInfo()?.url),
+        save(key: key, context: Context(bundleID: bundleID, websiteURL: kind.getBrowserInfo()?.url,
+                                       websiteRestoreStrategy: kind.getBrowserInfo()?.rule?.keyboardRestoreStrategy),
              inputSourceID: keyboard.persistentIdentifier)
     }
 
@@ -57,16 +60,38 @@ final class AppKeyboardCache {
         }
     }
 
-    func retrieve(_ kind: AppKind) -> InputSource? {
+    /// Call only after the current, resolved context's Restore policy is known
+    /// to allow history. This can validate a deferred entry in the same policy
+    /// generation without rerunning an expensive URL lookup.
+    func retrieveValidated(_ kind: AppKind) -> InputSource? {
         guard let key = kind.getId() else { return nil }
-        return InputSource.resolvePersistedIdentifier(sourceID(for: key))
+        refreshWebsitePolicy(for: key, strategy: kind.getBrowserInfo()?.rule?.keyboardRestoreStrategy)
+        return InputSource.resolvePersistedIdentifier(sourceID(for: key, validatedForCurrentPolicy: true))
     }
 
-    func sourceID(for key: String) -> String? {
+    func sourceID(for key: String, validatedForCurrentPolicy: Bool = false) -> String? {
         guard var entry = entries[key] else { return nil }
+        guard !entry.requiresPolicyValidation || validatedForCurrentPolicy else { return nil }
+        entry.requiresPolicyValidation = false
         entry.lastAccess = takeAccessSequence()
         entries[key] = entry
         return entry.inputSourceID
+    }
+
+    func refreshWebsitePolicy(for key: String, strategy: KeyboardRestoreStrategy?) {
+        guard var entry = entries[key] else { return }
+        entry.context.websiteRestoreStrategy = strategy
+        entries[key] = entry
+    }
+
+    /// A global Restore toggle does not change URL matching. Reuse the last
+    /// validated website override and finish this cheap pass for every entry,
+    /// even when a regex would exhaust the normal pruning budget. An entry
+    /// unresolved by an earlier rule/policy revision cannot be reapproved here.
+    func pruneGlobalPolicy(keeping predicate: (String, Context) -> Bool) {
+        entries = entries.filter { key, entry in
+            !entry.requiresPolicyValidation && predicate(key, entry.context)
+        }
     }
 
     private func takeAccessSequence() -> UInt64 {
@@ -105,8 +130,10 @@ final class AppKeyboardCache {
         )
     }
 
-    /// Incomplete lookups and a best-effort pass deadline defer remaining
-    /// decisions, preserving history without multiplying slow rule evaluations.
+    /// Incomplete lookups keep data but suspend its eligibility. A fresh resolved
+    /// context can validate it during this revision. A subsequent policy/rule
+    /// revision discards still-unvalidated data instead of resurrecting it under
+    /// a different policy. No background retry loop or policy queue is retained.
     func prune(
         maximumDuration: TimeInterval = 0.05,
         now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
@@ -115,18 +142,25 @@ final class AppKeyboardCache {
     ) {
         let deadline = now() + max(0, maximumDuration)
         var canContinue = true
-        entries = entries.filter { key, entry in
-            guard shouldEvaluate(entry.context) else { return true }
+        var retained: [String: Entry] = [:]
+        for (key, var entry) in entries {
+            guard !entry.requiresPolicyValidation else { continue }
+            guard shouldEvaluate(entry.context) else { retained[key] = entry; continue }
             guard canContinue, now() < deadline else {
                 canContinue = false
-                return true
+                entry.requiresPolicyValidation = true
+                retained[key] = entry
+                continue
             }
             guard let keep = predicate(key, entry.context) else {
                 canContinue = false
-                return true
+                entry.requiresPolicyValidation = true
+                retained[key] = entry
+                continue
             }
-            return keep
+            if keep { retained[key] = entry }
         }
+        entries = retained
     }
 
     func clear() {

@@ -5,18 +5,16 @@ struct GeneralSettingsView: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
     @EnvironmentObject var settingsImportCoordinator: SettingsImportCoordinator
 
-    var items: [PickerItem] {
-        let available = [PickerItem.empty]
-            + InputSource.sources.map {
+    var body: some View {
+        let sources = InputSource.sources
+        let rawSelection = preferencesVM.preferences.systemWideDefaultKeyboardId
+        let selectedID = InputSource.resolvePersistedIdentifier(rawSelection, in: sources)?.persistentIdentifier ?? rawSelection
+        let items = PickerItem.includingInputSourceSelection(
+            selectedID,
+            in: [PickerItem.empty] + sources.map {
                 PickerItem(id: $0.persistentIdentifier, title: $0.name, toolTip: $0.persistentIdentifier)
             }
-        return PickerItem.includingInputSourceSelection(
-            preferencesVM.systemWideDefaultKeyboard?.persistentIdentifier ?? preferencesVM.preferences.systemWideDefaultKeyboardId,
-            in: available
         )
-    }
-
-    var body: some View {
         let keyboardRestoreStrategyBinding = Binding(
             get: { preferencesVM.preferences.isRestorePreviouslyUsedInputSource ?
                 KeyboardRestoreStrategy.RestorePreviouslyUsedOne :
@@ -37,9 +35,7 @@ struct GeneralSettingsView: View {
 
                         PopUpButtonPicker<PickerItem>(
                             items: items,
-                            isItemSelected: {
-                                $0.id == (preferencesVM.systemWideDefaultKeyboard?.persistentIdentifier ?? preferencesVM.preferences.systemWideDefaultKeyboardId)
-                            },
+                            isItemSelected: { $0.id == selectedID },
                             getTitle: { $0.title },
                             getToolTip: { $0.toolTip },
                             onSelect: handleSystemWideDefaultKeyboardSelect

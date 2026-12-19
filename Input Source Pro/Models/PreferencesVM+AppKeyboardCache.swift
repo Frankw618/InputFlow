@@ -23,13 +23,32 @@ extension PreferencesVM {
 
     func pruneKeyboardCache(globalRestore: Bool? = nil) {
         let restore = globalRestore ?? preferences.isRestorePreviouslyUsedInputSource
+        var applicationPolicies: [String: (restores: Bool, usesDefault: Bool)] = [:]
+        func applicationPolicy(_ bundleID: String) -> (restores: Bool, usesDefault: Bool) {
+            if let cached = applicationPolicies[bundleID] { return cached }
+            let rule = getAppCustomization(bundleId: bundleID)
+            let policy = (restores: rule?.doRestoreKeyboard == true, usesDefault: rule?.doNotRestoreKeyboard == true)
+            applicationPolicies[bundleID] = policy
+            return policy
+        }
+        if globalRestore != nil {
+            appKeyboardCache.pruneGlobalPolicy { key, context in
+                let app = applicationPolicy(context.bundleID)
+                return (context.websiteURL != nil || key == context.bundleID) && Self.shouldRestoreKeyboard(
+                    global: restore, appRestores: app.restores, appUsesDefault: app.usesDefault,
+                    websiteStrategy: context.websiteRestoreStrategy
+                )
+            }
+            return
+        }
+        var validatedWebsites: [(key: String, strategy: KeyboardRestoreStrategy?)] = []
         appKeyboardCache.prune(
             keepingApplications: { key, context in
-                let appRule = getAppCustomization(bundleId: context.bundleID)
+                let app = applicationPolicy(context.bundleID)
                 return key == context.bundleID && Self.shouldRestoreKeyboard(
                     global: restore,
-                    appRestores: appRule?.doRestoreKeyboard == true,
-                    appUsesDefault: appRule?.doNotRestoreKeyboard == true,
+                    appRestores: app.restores,
+                    appUsesDefault: app.usesDefault,
                     websiteStrategy: nil
                 )
             },
@@ -37,26 +56,34 @@ extension PreferencesVM {
                 guard let url = context.websiteURL else { return true }
                 let websiteLookup = getBrowserRuleResult(url: url)
                 guard websiteLookup.isComplete else { return nil }
-                let appRule = getAppCustomization(bundleId: context.bundleID)
+                let app = applicationPolicy(context.bundleID)
                 let websiteRule = websiteLookup.rule
+                validatedWebsites.append((key, websiteRule?.keyboardRestoreStrategy))
                 let expectedKey = (websiteRule?.id() ?? url.host).map { context.bundleID + "_" + $0 }
                     ?? context.bundleID
                 return key == expectedKey && Self.shouldRestoreKeyboard(
                     global: restore,
-                    appRestores: appRule?.doRestoreKeyboard == true,
-                    appUsesDefault: appRule?.doNotRestoreKeyboard == true,
+                    appRestores: app.restores,
+                    appUsesDefault: app.usesDefault,
                     websiteStrategy: websiteRule?.keyboardRestoreStrategy
                 )
             }
         )
+        for value in validatedWebsites {
+            appKeyboardCache.refreshWebsitePolicy(for: value.key, strategy: value.strategy)
+        }
     }
 
     func cacheKeyboardFor(_ appKind: AppKind, keyboard: InputSource) {
+        // A context that does not restore history has no use for a default
+        // source lookup (including a fresh enumeration of enabled input sources).
+        guard appNeedCacheKeyboard(appKind) else {
+            appKeyboardCache.remove(appKind)
+            return
+        }
         let defaultKeyboard = getAppDefaultKeyboard(appKind)
 
-        if appNeedCacheKeyboard(appKind),
-           defaultKeyboard?.persistentIdentifier != keyboard.persistentIdentifier
-        {
+        if defaultKeyboard?.persistentIdentifier != keyboard.persistentIdentifier {
             appKeyboardCache.save(appKind, keyboard: keyboard)
         } else {
             appKeyboardCache.remove(appKind)
@@ -101,8 +128,8 @@ extension PreferencesVM {
     }
 
     func getAppCachedKeyboard(_ appKind: AppKind) -> InputSource? {
-        guard appNeedCacheKeyboard(appKind) else { return nil }
-        return appKeyboardCache.retrieve(appKind)
+        guard !appKind.isUnresolvedWebsite, appNeedCacheKeyboard(appKind) else { return nil }
+        return appKeyboardCache.retrieveValidated(appKind)
     }
 
     func getAppDefaultKeyboard(_ appKind: AppKind) -> InputSource? {

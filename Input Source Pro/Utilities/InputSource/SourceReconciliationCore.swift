@@ -10,6 +10,59 @@ enum SourceReconciliationCore {
         let appKind: Context?
         let inputSource: Source
         let inputSourceChangeReason: Reason
+        /// The last actual sample is independent of an accepted request shown
+        /// optimistically in inputSource. Repeated samples are not user choices.
+        let actualSource: Source
+        let pendingSelection: SelectionIntent<Context, Source>?
+        let pendingCorrection: LateCompletionCorrection<Context, Source>?
+
+        init(
+            appKind: Context?, inputSource: Source, inputSourceChangeReason: Reason,
+            actualSource: Source? = nil, pendingSelection: SelectionIntent<Context, Source>? = nil,
+            pendingCorrection: LateCompletionCorrection<Context, Source>? = nil
+        ) {
+            self.appKind = appKind
+            self.inputSource = inputSource
+            self.inputSourceChangeReason = inputSourceChangeReason
+            self.actualSource = actualSource ?? inputSource
+            self.pendingSelection = pendingSelection
+            self.pendingCorrection = pendingCorrection
+        }
+    }
+
+    struct SelectionIntent<Context, Source> {
+        let context: Context
+        let requestedSource: Source
+        let baselineSource: Source
+        let expiresAt: TimeInterval
+        let allowsLateCorrection: Bool
+
+        init(context: Context, requestedSource: Source, baselineSource: Source,
+             expiresAt: TimeInterval, allowsLateCorrection: Bool = true) {
+            self.context = context
+            self.requestedSource = requestedSource
+            self.baselineSource = baselineSource
+            self.expiresAt = expiresAt
+            self.allowsLateCorrection = allowsLateCorrection
+        }
+    }
+
+    /// Immutable identity is the revocable authorization for one corrective
+    /// attempt. Keep it in the scan accumulator, not the deduplicated UI state.
+    final class LateCompletionCorrection<Context, Source> {
+        let context: Context
+        let expectedActualSource: Source
+        let expiresAt: TimeInterval
+
+        init(context: Context, expectedActualSource: Source, expiresAt: TimeInterval) {
+            self.context = context
+            self.expectedActualSource = expectedActualSource
+            self.expiresAt = expiresAt
+        }
+
+        func allowsSelection(actual: Source, at time: TimeInterval) -> Bool where Source: Equatable {
+            time < expiresAt && actual == expectedActualSource
+        }
     }
 
     enum Action<Context, Source> {
@@ -17,26 +70,12 @@ enum SourceReconciliationCore {
         case appChanged(Context)
         case contextObserved(Context?)
         case inputSourceChanged(Source)
+        case correctLateSelection(LateCompletionCorrection<Context, Source>)
     }
 
-    /// Tracks real system samples independently of optimistic selection state.
-    @MainActor
-    final class ActualSourceTracker<Source: Equatable> {
-        private var previous: Source
-
-        init(initial: Source) { previous = initial }
-
-        func observe(_ source: Source, onChange: () -> Void) -> Source {
-            if source != previous {
-                previous = source
-                onChange()
-            }
-            return source
-        }
-    }
-
-    /// Limits automatic rule application while keeping the observed context
-    /// current. Pending contexts replace one another; they never enter a FIFO.
+    /// Every context is evaluated immediately. Only an actual selection attempt
+    /// starts the interval; a decision needing selection can defer its context.
+    /// Pending contexts replace one another; they never enter a FIFO.
     @MainActor
     final class AutomaticContextGate<Context> {
         typealias Schedule = (TimeInterval, @escaping @MainActor () -> Void) -> AnyCancellable
@@ -44,10 +83,9 @@ enum SourceReconciliationCore {
         private let minimumInterval: TimeInterval
         private let now: () -> TimeInterval
         private let schedule: Schedule
-        private let observeDeferred: (Context) -> Void
         private let beforeApplyingPending: () -> Void
         private let apply: (Context) -> Void
-        private var lastApplication: TimeInterval?
+        private var lastSelectionAttempt: TimeInterval?
         private var pending: Context?
         private var scheduledWork: AnyCancellable?
         private var generation: UInt = 0
@@ -59,7 +97,6 @@ enum SourceReconciliationCore {
             minimumInterval: TimeInterval = 0.12,
             now: @escaping () -> TimeInterval,
             schedule: @escaping Schedule,
-            observeDeferred: @escaping (Context) -> Void,
             beforeApplyingPending: @escaping () -> Void = {},
             apply: @escaping (Context) -> Void
         ) {
@@ -67,32 +104,45 @@ enum SourceReconciliationCore {
             self.minimumInterval = minimumInterval
             self.now = now
             self.schedule = schedule
-            self.observeDeferred = observeDeferred
             self.beforeApplyingPending = beforeApplyingPending
             self.apply = apply
         }
 
         func submit(_ context: Context) {
             guard !isCancelled else { return }
+            apply(context)
+        }
+
+        /// Call only after resolving a target different from the actual source.
+        /// Returning true means the caller must publish the observed context
+        /// without selecting or remembering its outgoing source as a choice.
+        func deferSelectionIfNeeded(_ context: Context, externalChangeDuringEvaluation: Bool = false) -> Bool {
+            guard !isCancelled else { return true }
             let time = now()
-            let remaining = lastApplication.map { minimumInterval - (time - $0) } ?? 0
-            if remaining <= 0 {
+            let remaining = lastSelectionAttempt.map { minimumInterval - (time - $0) } ?? 0
+            guard remaining > 0 else { return false }
+            if externalChangeDuringEvaluation {
+                // A fresh source change takes precedence over automatic work
+                // in the current burst, even before its notification arrives.
                 cancelPending()
-                lastApplication = time
-                apply(context)
-                return
+                return true
             }
 
             pending = context
-            // Observations during the delay belong to the newest app/page,
-            // even though its automatic selection has not run yet.
-            observeDeferred(context)
-            guard !isCancelled, pending != nil, scheduledWork == nil else { return }
+            guard scheduledWork == nil else { return true }
             generation &+= 1
             let scheduledGeneration = generation
             scheduledWork = schedule(remaining) { [weak self] in
                 self?.applyPending(generation: scheduledGeneration)
             }
+            return true
+        }
+
+        /// Called at the system-selection boundary, after its fresh no-op check.
+        func recordSelectionAttempt() {
+            guard !isCancelled else { return }
+            cancelPending()
+            lastSelectionAttempt = now()
         }
 
         func cancelPending() {
@@ -115,7 +165,6 @@ enum SourceReconciliationCore {
             guard !isCancelled, generation == scheduledGeneration, let context = pending else { return }
             pending = nil
             scheduledWork = nil
-            lastApplication = now()
             apply(context)
         }
 
@@ -232,10 +281,50 @@ enum SourceReconciliationCore {
         let rule: (Context) -> (inputSource: Source, reason: Reason)?
         /// True means the system accepted the request, not that an asynchronous
         /// input method has already finished switching.
-        let select: (Source, Context?) -> Bool
+        let select: (Source, Context?, LateCompletionCorrection<Context, Source>?) -> Bool
         let cache: (Context, Source) -> Void
         let noChanges: Reason
         let system: Reason
+        let shouldDeferSelection: (Context, Bool) -> Bool
+        let didFinishContext: () -> Void
+        let didObserveExternalChange: () -> Void
+        let now: () -> TimeInterval
+        let selectionIntentLifetime: TimeInterval
+        let enqueueLateCorrection: (LateCompletionCorrection<Context, Source>) -> Void
+        let hasPendingAutomaticSelection: () -> Bool
+        let shouldDeferLateCorrection: (LateCompletionCorrection<Context, Source>) -> Bool
+
+        init(
+            readActual: @escaping () -> Source,
+            rule: @escaping (Context) -> (inputSource: Source, reason: Reason)?,
+            select: @escaping (Source, Context?, LateCompletionCorrection<Context, Source>?) -> Bool,
+            cache: @escaping (Context, Source) -> Void,
+            noChanges: Reason,
+            system: Reason,
+            shouldDeferSelection: @escaping (Context, Bool) -> Bool = { _, _ in false },
+            didFinishContext: @escaping () -> Void = {},
+            didObserveExternalChange: @escaping () -> Void = {},
+            now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+            selectionIntentLifetime: TimeInterval = 1,
+            enqueueLateCorrection: @escaping (LateCompletionCorrection<Context, Source>) -> Void = { _ in },
+            hasPendingAutomaticSelection: @escaping () -> Bool = { false },
+            shouldDeferLateCorrection: @escaping (LateCompletionCorrection<Context, Source>) -> Bool = { _ in false }
+        ) {
+            self.readActual = readActual
+            self.rule = rule
+            self.select = select
+            self.cache = cache
+            self.noChanges = noChanges
+            self.system = system
+            self.shouldDeferSelection = shouldDeferSelection
+            self.didFinishContext = didFinishContext
+            self.didObserveExternalChange = didObserveExternalChange
+            self.now = now
+            self.selectionIntentLifetime = max(0, selectionIntentLifetime)
+            self.enqueueLateCorrection = enqueueLateCorrection
+            self.hasPendingAutomaticSelection = hasPendingAutomaticSelection
+            self.shouldDeferLateCorrection = shouldDeferLateCorrection
+        }
     }
 
     /// Source identity always matters, even when there is no application context.
@@ -253,48 +342,194 @@ enum SourceReconciliationCore {
     }
 
     /// The single reducer shared by runtime switching and its tests.
-    /// Effects run in order: optional selection, cache update, then state output.
+    /// Actual changes are reconciled before resolving the new context's rule.
+    /// An accepted request is not evidence of a new manual history choice.
     static func reduce<Context, Source: Equatable, Reason>(
         _ state: Snapshot<Context, Source, Reason>,
         _ action: Action<Context, Source>,
-        deps: Dependencies<Context, Source, Reason>
+        deps: Dependencies<Context, Source, Reason>,
+        sameContext: (Context, Context) -> Bool = { _, _ in false }
     ) -> Snapshot<Context, Source, Reason> {
-        func update(_ context: Context?, _ source: Source, _ reason: Reason) -> Snapshot<Context, Source, Reason> {
+        let liveIntent = state.pendingSelection.flatMap { $0.expiresAt > deps.now() ? $0 : nil }
+
+        func completesRequest(_ actual: Source) -> Bool {
+            liveIntent.map { $0.requestedSource == actual && $0.baselineSource != actual } ?? false
+        }
+
+        func update(
+            _ context: Context?, _ source: Source, _ reason: Reason,
+            pendingSelection: SelectionIntent<Context, Source>? = nil
+        ) -> Snapshot<Context, Source, Reason> {
             if let context = context { deps.cache(context, source) }
-            return Snapshot(appKind: context, inputSource: source, inputSourceChangeReason: reason)
+            return Snapshot(appKind: context, inputSource: source, inputSourceChangeReason: reason,
+                            actualSource: source, pendingSelection: pendingSelection)
+        }
+
+        func observe(_ actual: Source, cacheChangesFor context: Context?) -> Snapshot<Context, Source, Reason> {
+            let changed = actual != state.actualSource
+            let completedRequest = completesRequest(actual)
+            if changed, !completedRequest {
+                deps.didObserveExternalChange()
+                // This is a newly observed source, not the unchanged baseline
+                // of an accepted request. A context-edge read can recover a
+                // notification that arrived late, but TIS cannot distinguish
+                // manual input from macOS's own focus-related source changes.
+                if let context { deps.cache(context, actual) }
+            } else if changed, completedRequest, let context, let liveIntent,
+                      sameContext(context, liveIntent.context),
+                      deps.rule(context)?.inputSource == actual {
+                // A confirmed selection in its original context has the usual
+                // default/history cleanup. A late completion elsewhere must
+                // not become that other context's remembered manual choice,
+                // nor override a rule edited since the request was accepted.
+                deps.cache(context, actual)
+            }
+            let reason = actual == state.inputSource ? deps.noChanges : deps.system
+            let correction = state.pendingCorrection.flatMap { $0.expiresAt > deps.now() ? $0 : nil }
+            return Snapshot(appKind: state.appKind, inputSource: actual, inputSourceChangeReason: reason,
+                            actualSource: actual, pendingSelection: changed ? nil : liveIntent,
+                            pendingCorrection: changed ? nil : correction)
+        }
+
+        func retiringCorrection(_ snapshot: Snapshot<Context, Source, Reason>) -> Snapshot<Context, Source, Reason> {
+            Snapshot(appKind: snapshot.appKind, inputSource: snapshot.inputSource,
+                     inputSourceChangeReason: snapshot.inputSourceChangeReason,
+                     actualSource: snapshot.actualSource, pendingSelection: snapshot.pendingSelection)
+        }
+
+        func evaluate(
+            _ app: Context, observed: Snapshot<Context, Source, Reason>,
+            correction: LateCompletionCorrection<Context, Source>? = nil
+        ) -> Snapshot<Context, Source, Reason> {
+            let actual = observed.actualSource
+            if let rule = deps.rule(app) {
+                // Rule lookup can take time. The deadline applies to dispatch,
+                // not just admission; native selection cannot be interrupted.
+                if let correction, correction.expiresAt <= deps.now() {
+                    return retiringCorrection(observed)
+                }
+                if actual == rule.inputSource {
+                    deps.didFinishContext()
+                    return update(app, actual, deps.noChanges, pendingSelection: observed.pendingSelection)
+                }
+                let externalChange = actual != state.actualSource && !completesRequest(actual)
+                let deferred = correction.map(deps.shouldDeferLateCorrection)
+                    ?? deps.shouldDeferSelection(app, externalChange)
+                if deferred {
+                    return Snapshot(appKind: app, inputSource: actual,
+                                    inputSourceChangeReason: observed.inputSourceChangeReason,
+                                    actualSource: actual, pendingSelection: observed.pendingSelection,
+                                    pendingCorrection: correction)
+                }
+                if let correction, correction.expiresAt <= deps.now() {
+                    return retiringCorrection(observed)
+                }
+                let accepted = deps.select(rule.inputSource, app, correction)
+                let readback = deps.readActual()
+                deps.didFinishContext()
+                let completedPriorIntent = observed.pendingSelection.flatMap { intent -> SelectionIntent<Context, Source>? in
+                    guard intent.expiresAt > deps.now(),
+                          intent.requestedSource == readback,
+                          intent.baselineSource != readback else { return nil }
+                    return intent
+                }
+                guard accepted else {
+                    // Rejection alone must preserve the restore target. A
+                    // different actual readback is still a new observation:
+                    // remember it before advancing the baseline, or a later
+                    // identical notification can no longer account for it.
+                    if readback != actual {
+                        if let intent = completedPriorIntent {
+                            // Use the intent remaining AFTER the context-edge
+                            // sample. An old automatic completion belongs only
+                            // to its original context and still-current target.
+                            if sameContext(app, intent.context), rule.inputSource == readback {
+                                deps.cache(app, readback)
+                            }
+                        } else {
+                            deps.didObserveExternalChange()
+                            deps.cache(app, readback)
+                        }
+                    }
+                    let reason = readback == state.inputSource ? deps.noChanges : deps.system
+                    return Snapshot(appKind: app, inputSource: readback, inputSourceChangeReason: reason,
+                                    actualSource: readback,
+                                    pendingSelection: readback == actual ? observed.pendingSelection : nil)
+                }
+                if readback == rule.inputSource {
+                    return update(app, readback, rule.reason)
+                }
+                if readback != actual, completedPriorIntent == nil {
+                    // A different actual choice won during the request. Do not
+                    // replace it with an optimistic target or retry the request.
+                    deps.didObserveExternalChange()
+                    return update(app, readback, deps.system)
+                }
+                // Keep only one short-lived provenance record. Expiration
+                // retires attribution, not the saved restore target. An old,
+                // unchanged sample can repair display state without rewriting
+                // history; a confirmed target followed by a manual switch back
+                // is a real change and is remembered normally.
+                // A prior request's completion is not a manual choice here.
+                // Retain the newly accepted target against the fresh baseline
+                // so its later completion keeps its own context attribution.
+                let intent = SelectionIntent(context: app, requestedSource: rule.inputSource, baselineSource: readback,
+                                             expiresAt: correction?.expiresAt ?? deps.now() + deps.selectionIntentLifetime,
+                                             allowsLateCorrection: correction == nil)
+                return Snapshot(appKind: app, inputSource: readback == actual ? rule.inputSource : readback,
+                                inputSourceChangeReason: readback == actual ? rule.reason : deps.system,
+                                actualSource: readback, pendingSelection: intent)
+            }
+            // An old automatic completion is not a manual choice to remember
+            // merely because its current rule disappeared or became unavailable.
+            if correction != nil { return retiringCorrection(observed) }
+            deps.didFinishContext()
+            return update(app, actual, observed.inputSourceChangeReason, pendingSelection: observed.pendingSelection)
         }
 
         switch action {
         case .start:
             return state
         case let .contextObserved(app):
-            // Moving focus is not itself a new remembered keyboard choice.
-            // In particular, do not cache a deferred target before selection.
-            let actual = deps.readActual()
-            let reason = actual == state.inputSource ? deps.noChanges : deps.system
-            return Snapshot(appKind: app, inputSource: actual, inputSourceChangeReason: reason)
+            let observed = observe(deps.readActual(), cacheChangesFor: app == nil ? nil : state.appKind)
+            return Snapshot(appKind: app, inputSource: observed.inputSource,
+                            inputSourceChangeReason: observed.inputSourceChangeReason,
+                            actualSource: observed.actualSource,
+                            pendingSelection: app == nil ? nil : observed.pendingSelection)
         case let .appChanged(app):
-            if let rule = deps.rule(app) {
-                let actual = deps.readActual()
-                if actual == rule.inputSource {
-                    return update(app, actual, deps.noChanges)
-                }
-                guard deps.select(rule.inputSource, app) else {
-                    // Preserve this context's restore target after rejection.
-                    // The actual source may still belong to the outgoing app;
-                    // neither it nor the requested source is a new user choice.
-                    let actual = deps.readActual()
-                    let reason = actual == state.inputSource ? deps.noChanges : deps.system
-                    return Snapshot(appKind: app, inputSource: actual, inputSourceChangeReason: reason)
-                }
-                return update(app, rule.inputSource, rule.reason)
-            }
-            let actual = deps.readActual()
-            let reason = actual == state.inputSource ? deps.noChanges : deps.system
-            return update(app, actual, reason)
+            // A fresh context/rule event supersedes any queued correction, even
+            // if final publication is deduplicated because its value is equal.
+            let observed = observe(deps.readActual(), cacheChangesFor: state.appKind)
+            return evaluate(app, observed: retiringCorrection(observed))
         case let .inputSourceChanged(source):
-            guard source != state.inputSource else { return state }
-            return update(state.appKind, source, deps.system)
+            let observed = observe(source, cacheChangesFor: state.appKind)
+            guard source != state.actualSource, completesRequest(source),
+                  let liveIntent, liveIntent.allowsLateCorrection,
+                  let context = state.appKind,
+                  !deps.hasPendingAutomaticSelection(),
+                  let rule = deps.rule(context), rule.inputSource != source,
+                  liveIntent.expiresAt > deps.now()
+            else { return observed }
+            let correction = LateCompletionCorrection(
+                context: context, expectedActualSource: source, expiresAt: liveIntent.expiresAt
+            )
+            // The relay admits this now but executes it only after this scan
+            // and its publication finish. Repeated samples cannot spend it again.
+            deps.enqueueLateCorrection(correction)
+            return Snapshot(appKind: observed.appKind, inputSource: observed.inputSource,
+                            inputSourceChangeReason: observed.inputSourceChangeReason,
+                            actualSource: observed.actualSource, pendingCorrection: correction)
+        case let .correctLateSelection(correction):
+            guard state.pendingCorrection === correction else { return state }
+            guard !deps.hasPendingAutomaticSelection(), liveIntent == nil else { return state }
+            guard correction.expiresAt > deps.now(),
+                  let context = state.appKind, sameContext(context, correction.context)
+            else { return retiringCorrection(state) }
+            let actual = deps.readActual()
+            let observed = observe(actual, cacheChangesFor: state.appKind)
+            guard actual == correction.expectedActualSource,
+                  observed.pendingCorrection === correction else { return observed }
+            return evaluate(context, observed: observed, correction: correction)
         }
     }
 
@@ -313,7 +548,7 @@ enum SourceReconciliationCore {
         actions
             .scan(initial) { current, action in
                 guard let deps = dependencies() else { return current }
-                return reduce(current, action, deps: deps)
+                return reduce(current, action, deps: deps, sameContext: sameContext)
             }
             .removeDuplicates(by: { same($0, $1, sameContext: sameContext) })
             .eraseToAnyPublisher()

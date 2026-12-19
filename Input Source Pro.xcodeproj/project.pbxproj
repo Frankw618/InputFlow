@@ -7,6 +7,17 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		9C259638173F41A1B2772E3A /* PreferencesWindowLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72239CD641814B3DBE66EDB3 /* PreferencesWindowLifecycleTests.swift */; };
+		3117669A2B7C417FB7E2AEBE /* PopUpButtonPickerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4108866DDFAA4DC8A42CB585 /* PopUpButtonPickerTests.swift */; };
+		A2FCFDEDD8F141F783AEED67 /* CursorServiceRecoveryModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F104EC4B1F44ACFB1E9A099 /* CursorServiceRecoveryModelTests.swift */; };
+		833542E87E1C4A3888DD6709 /* CursorServiceMonitorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F23FA55065D426881F6F3DA /* CursorServiceMonitorTests.swift */; };
+		4BBDADAF0C1945328BA87BC1 /* CursorServiceSystemTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9A3755C95EE4B05B50AB8F8 /* CursorServiceSystemTests.swift */; };
+		E845FB8949D84C5EAD016C64 /* CursorServiceRecoveryPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65140E2A536D47F0BA730E64 /* CursorServiceRecoveryPolicyTests.swift */; };
+		EA1D308B4E674C018C01B833 /* CursorServiceRecoveryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B258546224564FE2BFC40EF2 /* CursorServiceRecoveryView.swift */; };
+		52477E8854B245E3AB92E23C /* CursorServiceRecoveryModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F8F2D5440554ED2ABEBF271 /* CursorServiceRecoveryModel.swift */; };
+		6AADA20F219E4CE0B21999FE /* CursorServiceMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01A1A708D6AC4C588E97C027 /* CursorServiceMonitor.swift */; };
+		E9CE3196D4C244FBA8481AC0 /* CursorServiceSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 076A09DCA21F43F990233FDA /* CursorServiceSystem.swift */; };
+		AB7CD6C28B694FD49BB25DCE /* CursorServiceRecoveryPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEC53E31C8BE498E8E847BC2 /* CursorServiceRecoveryPolicy.swift */; };
 		4A093071285DACAA00232089 /* NSToggleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A093070285DACAA00232089 /* NSToggleView.swift */; };
 		4A093073285E166E00232089 /* PreferencesVM+AppKeyboardCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A093072285E166E00232089 /* PreferencesVM+AppKeyboardCache.swift */; };
 		4A093075285EE55A00232089 /* RulesApplicationPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A093074285EE55A00232089 /* RulesApplicationPicker.swift */; };
@@ -115,6 +126,7 @@
 		64E6586F2E1647019ACE6EE1 /* LoginItemToggle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AFE1379FA3041C885E0BCB8 /* LoginItemToggle.swift */; };
 		83B175F98ADD4436B6C59B2C /* AXObservationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03E996F45C86449B8C8431CD /* AXObservationTests.swift */; };
 		5346574E7FAF44F68FD19F16 /* AppKeyboardCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C164D6D983A04B06A4358641 /* AppKeyboardCacheTests.swift */; };
+		57139C745BA341688DF3F8E3 /* AppsDiffTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DF139A6C6FE49F89062AD08 /* AppsDiffTests.swift */; };
 		CE6C9539C3A84541BAA10C3B /* ApplicationObservationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70A3A9FD4ABC490CA7519013 /* ApplicationObservationTests.swift */; };
 		CF14AD19AA85404995000ADA /* BrowserURLTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10B5565407AA46BAA793D4A0 /* BrowserURLTests.swift */; };
 		A263508C72344E80A7AAD689 /* InputSourceIconTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 261F9452F3784EE3872E9E83 /* InputSourceIconTests.swift */; };
@@ -140,6 +152,17 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		72239CD641814B3DBE66EDB3 /* PreferencesWindowLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesWindowLifecycleTests.swift; sourceTree = "<group>"; };
+		4108866DDFAA4DC8A42CB585 /* PopUpButtonPickerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopUpButtonPickerTests.swift; sourceTree = "<group>"; };
+		2F104EC4B1F44ACFB1E9A099 /* CursorServiceRecoveryModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorServiceRecoveryModelTests.swift; sourceTree = "<group>"; };
+		0F23FA55065D426881F6F3DA /* CursorServiceMonitorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorServiceMonitorTests.swift; sourceTree = "<group>"; };
+		F9A3755C95EE4B05B50AB8F8 /* CursorServiceSystemTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorServiceSystemTests.swift; sourceTree = "<group>"; };
+		65140E2A536D47F0BA730E64 /* CursorServiceRecoveryPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorServiceRecoveryPolicyTests.swift; sourceTree = "<group>"; };
+		B258546224564FE2BFC40EF2 /* CursorServiceRecoveryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorServiceRecoveryView.swift; sourceTree = "<group>"; };
+		3F8F2D5440554ED2ABEBF271 /* CursorServiceRecoveryModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorServiceRecoveryModel.swift; sourceTree = "<group>"; };
+		01A1A708D6AC4C588E97C027 /* CursorServiceMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorServiceMonitor.swift; sourceTree = "<group>"; };
+		076A09DCA21F43F990233FDA /* CursorServiceSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorServiceSystem.swift; sourceTree = "<group>"; };
+		FEC53E31C8BE498E8E847BC2 /* CursorServiceRecoveryPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CursorServiceRecoveryPolicy.swift; sourceTree = "<group>"; };
 		4A093070285DACAA00232089 /* NSToggleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NSToggleView.swift; sourceTree = "<group>"; };
 		4A093072285E166E00232089 /* PreferencesVM+AppKeyboardCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PreferencesVM+AppKeyboardCache.swift"; sourceTree = "<group>"; };
 		4A093074285EE55A00232089 /* RulesApplicationPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RulesApplicationPicker.swift; sourceTree = "<group>"; };
@@ -253,6 +276,7 @@
 		5AFE1379FA3041C885E0BCB8 /* LoginItemToggle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginItemToggle.swift; sourceTree = "<group>"; };
 		03E996F45C86449B8C8431CD /* AXObservationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AXObservationTests.swift; sourceTree = "<group>"; };
 		C164D6D983A04B06A4358641 /* AppKeyboardCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppKeyboardCacheTests.swift; sourceTree = "<group>"; };
+		4DF139A6C6FE49F89062AD08 /* AppsDiffTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppsDiffTests.swift; sourceTree = "<group>"; };
 		70A3A9FD4ABC490CA7519013 /* ApplicationObservationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationObservationTests.swift; sourceTree = "<group>"; };
 		10B5565407AA46BAA793D4A0 /* BrowserURLTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserURLTests.swift; sourceTree = "<group>"; };
 		261F9452F3784EE3872E9E83 /* InputSourceIconTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputSourceIconTests.swift; sourceTree = "<group>"; };
@@ -358,6 +382,9 @@
 				D598C7E628B75BA3004747D1 /* Combine */,
 				D598C7E728B79E22004747D1 /* Log */,
 				4AC5738428411B33000BF10B /* AppKeyboardCache.swift */,
+				01A1A708D6AC4C588E97C027 /* CursorServiceMonitor.swift */,
+				076A09DCA21F43F990233FDA /* CursorServiceSystem.swift */,
+				FEC53E31C8BE498E8E847BC2 /* CursorServiceRecoveryPolicy.swift */,
 				D57925912A1ACA0B003B83EA /* AppKind.swift */,
 				4A0930882867E91100232089 /* AppsDiff.swift */,
 				4A2A1761280BA7FA00E13249 /* UserDefault.swift */,
@@ -387,6 +414,7 @@
 				314B6C8D9CBF4B819A6EC983 /* SettingsImportCoordinator.swift */,
 				1347606E0C0B4756A80245D7 /* LoginItemModel.swift */,
 				FA1000000000000000000006 /* CursorLagFixModel.swift */,
+				3F8F2D5440554ED2ABEBF271 /* CursorServiceRecoveryModel.swift */,
 				FA1000000000000000000001 /* InputSourceCoordinator.swift */,
 				4A2A1774280BA7FA00E13249 /* PreferencesVM.swift */,
 				4A2A1771280BA7FA00E13249 /* PreferencesVM+AppCustomization.swift */,
@@ -429,6 +457,7 @@
 			children = (
 				5AFE1379FA3041C885E0BCB8 /* LoginItemToggle.swift */,
 				FA1000000000000000000007 /* CursorLagFixView.swift */,
+				B258546224564FE2BFC40EF2 /* CursorServiceRecoveryView.swift */,
 				D5115A152A32FD3900D94E51 /* SettingsSection.swift */,
 				4A5EAA6D280C0DE800A9E332 /* PopUpButtonPicker.swift */,
 				4A41672B2813ADF200CCC28C /* BrowserRuleRow.swift */,
@@ -541,6 +570,8 @@
 		D60000042F20000000000004 /* Tests */ = {
 			isa = PBXGroup;
 			children = (
+				72239CD641814B3DBE66EDB3 /* PreferencesWindowLifecycleTests.swift */,
+				4108866DDFAA4DC8A42CB585 /* PopUpButtonPickerTests.swift */,
 				BD90ECBE5E6D435E99D3C748 /* WebAreaTraversalTests.swift */,
 				A4042C43BF124FD4AA8D92BF /* UserDefaultTests.swift */,
 				907D0363AF4E450B8309D2CB /* SettingsImportCoordinatorTests.swift */,
@@ -551,8 +582,13 @@
 				10B5565407AA46BAA793D4A0 /* BrowserURLTests.swift */,
 				70A3A9FD4ABC490CA7519013 /* ApplicationObservationTests.swift */,
 				C164D6D983A04B06A4358641 /* AppKeyboardCacheTests.swift */,
+				4DF139A6C6FE49F89062AD08 /* AppsDiffTests.swift */,
 				03E996F45C86449B8C8431CD /* AXObservationTests.swift */,
 				FA1000000000000000000008 /* CursorLagFixTests.swift */,
+				2F104EC4B1F44ACFB1E9A099 /* CursorServiceRecoveryModelTests.swift */,
+				0F23FA55065D426881F6F3DA /* CursorServiceMonitorTests.swift */,
+				F9A3755C95EE4B05B50AB8F8 /* CursorServiceSystemTests.swift */,
+				65140E2A536D47F0BA730E64 /* CursorServiceRecoveryPolicyTests.swift */,
 				FA1000000000000000000004 /* LegacyRuleMigrationTests.swift */,
 				FA1000000000000000000002 /* SettingsBackupTests.swift */,
 				D60001012F20000000000101 /* AppKindComparisonTests.swift */,
@@ -694,6 +730,11 @@
 				38118C59B9914CD39EC491B5 /* LoginItemModel.swift in Sources */,
 				FA2000000000000000000007 /* CursorLagFixView.swift in Sources */,
 				FA2000000000000000000006 /* CursorLagFixModel.swift in Sources */,
+				EA1D308B4E674C018C01B833 /* CursorServiceRecoveryView.swift in Sources */,
+				52477E8854B245E3AB92E23C /* CursorServiceRecoveryModel.swift in Sources */,
+				6AADA20F219E4CE0B21999FE /* CursorServiceMonitor.swift in Sources */,
+				E9CE3196D4C244FBA8481AC0 /* CursorServiceSystem.swift in Sources */,
+				AB7CD6C28B694FD49BB25DCE /* CursorServiceRecoveryPolicy.swift in Sources */,
 				FA2000000000000000000003 /* LegacyRuleMigration.swift in Sources */,
 				FA2000000000000000000001 /* InputSourceCoordinator.swift in Sources */,
 				D57925902A1AB1DA003B83EA /* NSRunningApplication+FloatingApp.swift in Sources */,
@@ -781,6 +822,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				9C259638173F41A1B2772E3A /* PreferencesWindowLifecycleTests.swift in Sources */,
+				3117669A2B7C417FB7E2AEBE /* PopUpButtonPickerTests.swift in Sources */,
 				E7C6FE5AAFEC48BA9FF9A5CB /* WebAreaTraversalTests.swift in Sources */,
 				FF9ACB88526D46B4992CC624 /* UserDefaultTests.swift in Sources */,
 				F420F591860C495AB3E84FEC /* SettingsImportCoordinatorTests.swift in Sources */,
@@ -791,8 +834,13 @@
 				CF14AD19AA85404995000ADA /* BrowserURLTests.swift in Sources */,
 				CE6C9539C3A84541BAA10C3B /* ApplicationObservationTests.swift in Sources */,
 				5346574E7FAF44F68FD19F16 /* AppKeyboardCacheTests.swift in Sources */,
+				57139C745BA341688DF3F8E3 /* AppsDiffTests.swift in Sources */,
 				83B175F98ADD4436B6C59B2C /* AXObservationTests.swift in Sources */,
 				FA2000000000000000000008 /* CursorLagFixTests.swift in Sources */,
+				A2FCFDEDD8F141F783AEED67 /* CursorServiceRecoveryModelTests.swift in Sources */,
+				833542E87E1C4A3888DD6709 /* CursorServiceMonitorTests.swift in Sources */,
+				4BBDADAF0C1945328BA87BC1 /* CursorServiceSystemTests.swift in Sources */,
+				E845FB8949D84C5EAD016C64 /* CursorServiceRecoveryPolicyTests.swift in Sources */,
 				FA2000000000000000000004 /* LegacyRuleMigrationTests.swift in Sources */,
 				FA2000000000000000000002 /* SettingsBackupTests.swift in Sources */,
 				D60001022F20000000000102 /* AppKindComparisonTests.swift in Sources */,
@@ -963,7 +1011,7 @@
 				CODE_SIGN_ENTITLEMENTS = "Input Source Pro/Resources/Signing.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 18;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Input Source Pro/Preview Content\"";
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -999,7 +1047,7 @@
 				CODE_SIGN_ENTITLEMENTS = "Input Source Pro/Resources/Signing.entitlements";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 18;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_ASSET_PATHS = "\"Input Source Pro/Preview Content\"";
 				ENABLE_HARDENED_RUNTIME = YES;

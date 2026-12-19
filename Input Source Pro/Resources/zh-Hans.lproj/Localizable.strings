@@ -3,7 +3,7 @@
 "Quit" = "退出";
 "Default Keyboard for %@" = "为「%@」设置默认输入法";
 "Current App" = "当前应用";
-"Default Keyboard Tooltip" = "选择空选项时，InputFlow 不会自动切换当前 App 的输入法";
+"Default Keyboard Tooltip" = "留空表示此规则不指定默认输入法；其他适用的默认设置和恢复策略仍然生效。";
 "Default" = "默认";
 
 "General" = "通用";
@@ -137,3 +137,53 @@
 "Import Request Limit Message" = "同时收到的导入请求过多，或请求过大，部分请求已跳过。请逐个重新导入这些文件。";
 
 "The URL regular expression exceeds the 16 KiB limit." = "网址正则表达式超过 16 KiB 限制。";
+
+// Cursor service recovery
+"Cursor Service Recovery" = "输入法卡顿自动恢复";
+"Cursor Service Recovery Description" = "监测输入法光标服务，持续无响应时自动重置，保留系统光标和输入法提示。";
+"Cursor Service Recovery Mode" = "恢复模式";
+"Cursor Service Recovery Off" = "关闭";
+"Cursor Service Recovery Observe" = "仅监测";
+"Cursor Service Recovery Automatic" = "自动恢复";
+"Cursor Service Recovery Observation Description" = "仅监测会记录服务状态，不会重置服务。";
+"Cursor Service Recovery Last Recovery" = "最近恢复";
+"Cursor Recovery Status Off" = "自动恢复已关闭";
+"Cursor Recovery Status Suspended" = "当前登录会话未处于活动状态，监测已暂停";
+"Cursor Recovery Status Warming Up" = "正在等待会话恢复稳定";
+"Cursor Recovery Status Monitoring" = "正在监测光标服务";
+"Cursor Recovery Status Healthy" = "光标服务响应正常";
+"Cursor Recovery Status Absent" = "正在等待光标服务";
+"Cursor Recovery Status Unavailable" = "暂时无法确认服务是否响应";
+"Cursor Recovery Status Suspected" = "正在确认服务是否卡住";
+"Cursor Recovery Status Would Recover" = "已检测到持续无响应。当前仅监测，不执行恢复。";
+"Cursor Recovery Status Waiting Exit" = "正在等待旧服务退出";
+"Cursor Recovery Status Waiting Replacement" = "正在等待 macOS 恢复光标服务";
+"Cursor Recovery Status Recovered" = "光标服务已恢复";
+"Cursor Recovery Status Cooldown" = "正在等待下次恢复检查";
+"Cursor Service Recovery Next Check" = "下次恢复检查";
+"Cursor Recovery Status Retry Scheduled" = "稍后将自动重新检查恢复条件";
+"Cursor Recovery Status Rate Limited" = "正在等待恢复次数额度释放";
+"Cursor Recovery Status Needs Attention" = "自动恢复需要处理";
+"Cursor Recovery Status Original Did Not Exit" = "旧服务尚未退出";
+"Cursor Recovery Status Worker Blocked" = "系统检查仍未返回";
+"Cursor Recovery Detail Original Did Not Exit" = "已请求重置，但旧服务仍然存在。将继续监测，不重复重置同一实例。";
+"Cursor Recovery Detail Worker Blocked" = "系统检查仍被阻塞。检查返回后会继续监测；可能需要重新启动 InputFlow。";
+"Cursor Recovery Detail Rate Limited" = "监测仍在继续。恢复次数额度释放后，会自动重新检查恢复条件。";
+"Cursor Recovery Issue Process Changed" = "检查期间服务发生变化，需要重新核实其身份。";
+"Cursor Recovery Issue Invalid Response" = "系统检查返回的信息不完整，将等待服务能够被核实后再恢复。";
+"Cursor Recovery Issue Ambiguous Targets" = "发现多个光标服务，将等待能够确认唯一服务后再恢复。";
+"Cursor Recovery Issue Detector Unavailable" = "当前 macOS 版本未提供自动恢复所需的检测功能。";
+"Cursor Recovery Issue Process Not Registered" = "服务暂时还无法接受系统响应检查。";
+"Cursor Recovery Issue Connection Unavailable" = "用于检查服务响应的系统连接暂时不可用。";
+"Cursor Recovery Issue Deadline Exceeded" = "一项系统检查耗时过长。";
+"Cursor Recovery Issue Observation Timed Out" = "服务监测查询耗时过长。";
+"Cursor Recovery Issue Preparation Timed Out" = "恢复前的检查耗时过长，本次未执行重置。";
+"Cursor Recovery Issue Observation Unavailable" = "暂时无法完成服务监测查询。";
+"Cursor Recovery Issue Preparation Failed" = "暂时无法完成重置服务前所需的检查。";
+"Cursor Recovery Issue Invalid User Context" = "自动恢复需要 InputFlow 以当前用户身份运行，不能使用提升的权限。";
+"Cursor Recovery Issue Enumeration Failed" = "暂时无法核实当前进程列表。";
+"Cursor Recovery Issue Identity Unavailable" = "无法核实某个进程的身份，将等待能够明确恢复目标后再操作。";
+"Cursor Recovery Issue Responsiveness Unavailable" = "系统暂时无法核实服务是否响应。";
+"Cursor Recovery Issue Signal Denied" = "macOS 拒绝了重置服务的权限，监测仍在继续。";
+"Cursor Recovery Issue Signal Failed" = "macOS 未能重置服务，监测仍在继续。";
+"Cursor Recovery Issue Operation Pending" = "后台系统检查尚未返回，正在等待。";

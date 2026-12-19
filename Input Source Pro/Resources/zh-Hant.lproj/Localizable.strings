@@ -3,7 +3,7 @@
 "Quit" = "結束";
 "Default Keyboard for %@" = "為「%@」設定預設輸入法";
 "Current App" = "目前應用程式";
-"Default Keyboard Tooltip" = "選擇空白選項時，InputFlow 不會自動切換目前 App 的輸入法";
+"Default Keyboard Tooltip" = "留空表示此規則不指定預設輸入法；其他適用的預設設定和復原模式仍然生效。";
 "Default" = "預設";
 
 "General" = "一般";
@@ -137,3 +137,53 @@
 "Import Request Limit Message" = "同時收到的匯入請求過多，或請求過大，部分請求已略過。請逐一重新匯入這些檔案。";
 
 "The URL regular expression exceeds the 16 KiB limit." = "網址正規表示式超過 16 KiB 限制。";
+
+// Cursor service recovery
+"Cursor Service Recovery" = "輸入法卡頓自動復原";
+"Cursor Service Recovery Description" = "監測輸入法游標服務，持續無回應時自動重設，保留系統游標和輸入法提示。";
+"Cursor Service Recovery Mode" = "復原模式";
+"Cursor Service Recovery Off" = "關閉";
+"Cursor Service Recovery Observe" = "僅監測";
+"Cursor Service Recovery Automatic" = "自動復原";
+"Cursor Service Recovery Observation Description" = "僅監測會記錄服務狀態，不會重設服務。";
+"Cursor Service Recovery Last Recovery" = "最近復原";
+"Cursor Recovery Status Off" = "自動復原已關閉";
+"Cursor Recovery Status Suspended" = "目前登入階段未處於使用中，監測已暫停";
+"Cursor Recovery Status Warming Up" = "正在等待登入階段恢復穩定";
+"Cursor Recovery Status Monitoring" = "正在監測游標服務";
+"Cursor Recovery Status Healthy" = "游標服務回應正常";
+"Cursor Recovery Status Absent" = "正在等待游標服務";
+"Cursor Recovery Status Unavailable" = "暫時無法確認服務是否回應";
+"Cursor Recovery Status Suspected" = "正在確認服務是否停滯";
+"Cursor Recovery Status Would Recover" = "已偵測到持續無回應。目前僅監測，不執行復原。";
+"Cursor Recovery Status Waiting Exit" = "正在等待舊服務結束";
+"Cursor Recovery Status Waiting Replacement" = "正在等待 macOS 復原游標服務";
+"Cursor Recovery Status Recovered" = "游標服務已復原";
+"Cursor Recovery Status Cooldown" = "正在等待下次復原檢查";
+"Cursor Service Recovery Next Check" = "下次復原檢查";
+"Cursor Recovery Status Retry Scheduled" = "稍後將自動重新檢查復原條件";
+"Cursor Recovery Status Rate Limited" = "正在等待復原次數額度釋出";
+"Cursor Recovery Status Needs Attention" = "自動復原需要處理";
+"Cursor Recovery Status Original Did Not Exit" = "舊服務尚未結束";
+"Cursor Recovery Status Worker Blocked" = "系統檢查仍未返回";
+"Cursor Recovery Detail Original Did Not Exit" = "已要求重設，但舊服務仍然存在。將繼續監測，不重複重設同一個執行個體。";
+"Cursor Recovery Detail Worker Blocked" = "系統檢查仍受阻。檢查返回後會繼續監測；可能需要重新啟動 InputFlow。";
+"Cursor Recovery Detail Rate Limited" = "監測仍在繼續。復原次數額度釋出後，會自動重新檢查復原條件。";
+"Cursor Recovery Issue Process Changed" = "檢查期間服務發生變化，需要重新核實其身分。";
+"Cursor Recovery Issue Invalid Response" = "系統檢查傳回的資訊不完整，將等待服務能夠被核實後再復原。";
+"Cursor Recovery Issue Ambiguous Targets" = "發現多個游標服務，將等待能夠確認唯一服務後再復原。";
+"Cursor Recovery Issue Detector Unavailable" = "目前的 macOS 版本未提供自動復原所需的偵測功能。";
+"Cursor Recovery Issue Process Not Registered" = "服務暫時還無法接受系統回應檢查。";
+"Cursor Recovery Issue Connection Unavailable" = "用於檢查服務回應的系統連線暫時無法使用。";
+"Cursor Recovery Issue Deadline Exceeded" = "一項系統檢查耗時過長。";
+"Cursor Recovery Issue Observation Timed Out" = "服務監測查詢耗時過長。";
+"Cursor Recovery Issue Preparation Timed Out" = "復原前的檢查耗時過長，本次未執行重設。";
+"Cursor Recovery Issue Observation Unavailable" = "暫時無法完成服務監測查詢。";
+"Cursor Recovery Issue Preparation Failed" = "暫時無法完成重設服務前所需的檢查。";
+"Cursor Recovery Issue Invalid User Context" = "自動復原需要 InputFlow 以目前使用者身分執行，不能使用提升的權限。";
+"Cursor Recovery Issue Enumeration Failed" = "暫時無法核實目前的程序列表。";
+"Cursor Recovery Issue Identity Unavailable" = "無法核實某個程序的身分，將等待能夠明確確認復原目標後再操作。";
+"Cursor Recovery Issue Responsiveness Unavailable" = "系統暫時無法核實服務是否回應。";
+"Cursor Recovery Issue Signal Denied" = "macOS 拒絕了重設服務的權限，監測仍在繼續。";
+"Cursor Recovery Issue Signal Failed" = "macOS 未能重設服務，監測仍在繼續。";
+"Cursor Recovery Issue Operation Pending" = "背景系統檢查尚未返回，正在等待。";

@@ -3,7 +3,7 @@
 "Quit" = "Quit";
 "Default Keyboard for %@" = "Default Keyboard for %@";
 "Current App" = "Current App";
-"Default Keyboard Tooltip" = "Leave blank (default) and InputFlow won't switch keyboards";
+"Default Keyboard Tooltip" = "Leave blank to set no default input source for this rule. Other applicable defaults and the restore policy still apply.";
 "Default" = "Default";
 
 "General" = "General";
@@ -134,3 +134,53 @@
 "Import Request Limit Message" = "Some import requests were skipped because too many arrived at once or a request was too large. Please retry those files individually.";
 
 "The URL regular expression exceeds the 16 KiB limit." = "The URL regular expression exceeds the 16 KiB limit.";
+
+// Cursor service recovery
+"Cursor Service Recovery" = "Input Lag Recovery";
+"Cursor Service Recovery Description" = "Monitor the input cursor service and reset it if it remains unresponsive, preserving the system cursor and input source indicators.";
+"Cursor Service Recovery Mode" = "Recovery Mode";
+"Cursor Service Recovery Off" = "Off";
+"Cursor Service Recovery Observe" = "Monitor Only";
+"Cursor Service Recovery Automatic" = "Automatic Recovery";
+"Cursor Service Recovery Observation Description" = "Monitor Only records the service status without resetting it.";
+"Cursor Service Recovery Last Recovery" = "Last recovery";
+"Cursor Recovery Status Off" = "Recovery is off";
+"Cursor Recovery Status Suspended" = "Paused while this session is inactive";
+"Cursor Recovery Status Warming Up" = "Waiting for the session to settle";
+"Cursor Recovery Status Monitoring" = "Monitoring the cursor service";
+"Cursor Recovery Status Healthy" = "Cursor service is responding";
+"Cursor Recovery Status Absent" = "Waiting for the cursor service";
+"Cursor Recovery Status Unavailable" = "Responsiveness could not be verified";
+"Cursor Recovery Status Suspected" = "Checking a possible stall";
+"Cursor Recovery Status Would Recover" = "A persistent stall was detected. Monitoring only.";
+"Cursor Recovery Status Waiting Exit" = "Waiting for the old process to exit";
+"Cursor Recovery Status Waiting Replacement" = "Waiting for macOS to restore the cursor service";
+"Cursor Recovery Status Recovered" = "Cursor service recovered";
+"Cursor Recovery Status Cooldown" = "Waiting before another recovery check";
+"Cursor Service Recovery Next Check" = "Next recovery check";
+"Cursor Recovery Status Retry Scheduled" = "Recovery will be checked again automatically";
+"Cursor Recovery Status Rate Limited" = "Waiting for the recovery attempt limit to reset";
+"Cursor Recovery Status Needs Attention" = "Automatic recovery needs attention";
+"Cursor Recovery Status Original Did Not Exit" = "The previous service has not exited";
+"Cursor Recovery Status Worker Blocked" = "The system check is not returning";
+"Cursor Recovery Detail Original Did Not Exit" = "A reset was requested, but the same service instance is still present. Monitoring continues without resetting it again.";
+"Cursor Recovery Detail Worker Blocked" = "The system check is still blocked. Monitoring resumes when it returns; you may need to restart InputFlow.";
+"Cursor Recovery Detail Rate Limited" = "Monitoring continues. Recovery will be checked again automatically when an attempt becomes available.";
+"Cursor Recovery Issue Process Changed" = "The service changed during the check. Its identity must be verified again.";
+"Cursor Recovery Issue Invalid Response" = "A system check returned incomplete information. Recovery waits until the service can be verified.";
+"Cursor Recovery Issue Ambiguous Targets" = "More than one cursor service was found. Recovery waits until a single service can be verified.";
+"Cursor Recovery Issue Detector Unavailable" = "This macOS version does not provide the detector needed for automatic recovery.";
+"Cursor Recovery Issue Process Not Registered" = "The service is not yet available for system responsiveness checks.";
+"Cursor Recovery Issue Connection Unavailable" = "The connection used to check responsiveness is temporarily unavailable.";
+"Cursor Recovery Issue Deadline Exceeded" = "A system check took too long to complete.";
+"Cursor Recovery Issue Observation Timed Out" = "The service monitoring check took too long to complete.";
+"Cursor Recovery Issue Preparation Timed Out" = "The checks required before resetting the service took too long. No reset was performed.";
+"Cursor Recovery Issue Observation Unavailable" = "The service monitoring check could not be completed.";
+"Cursor Recovery Issue Preparation Failed" = "The checks required before resetting the service could not be completed.";
+"Cursor Recovery Issue Invalid User Context" = "Recovery requires InputFlow to run as the current user without elevated privileges.";
+"Cursor Recovery Issue Enumeration Failed" = "The current process list could not be checked.";
+"Cursor Recovery Issue Identity Unavailable" = "A process identity could not be verified. Recovery waits until the target is unambiguous.";
+"Cursor Recovery Issue Responsiveness Unavailable" = "The system could not verify whether the service is responding.";
+"Cursor Recovery Issue Signal Denied" = "macOS denied permission to reset the service. Monitoring continues.";
+"Cursor Recovery Issue Signal Failed" = "macOS could not reset the service. Monitoring continues.";
+"Cursor Recovery Issue Operation Pending" = "A background system check has not returned. Waiting for it to finish.";

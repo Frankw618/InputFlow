@@ -70,15 +70,20 @@ enum RuleStore {
         }
     }
 
-    static func performChanges<T>(
+    @discardableResult
+    static func performChanges(
         in context: NSManagedObjectContext,
-        _ change: () throws -> T
-    ) throws -> T {
+        _ change: () throws -> Void
+    ) throws -> Bool {
         guard !context.hasChanges else { throw RuleValidationError.pendingChanges }
         do {
-            let result = try change()
+            try change()
+            // Core Data marks an object updated even when its setter receives
+            // the existing value. Such an operation is not a new rule revision.
+            let didChangeRules = !context.insertedObjects.isEmpty || !context.deletedObjects.isEmpty ||
+                context.updatedObjects.contains { !$0.changedValues().isEmpty }
             try context.save()
-            return result
+            return didChangeRules
         } catch {
             context.rollback()
             throw error

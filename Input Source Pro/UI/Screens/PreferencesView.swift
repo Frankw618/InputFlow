@@ -5,7 +5,11 @@ struct PreferencesView: View {
     @EnvironmentObject var navigationVM: NavigationVM
     @EnvironmentObject var preferencesVM: PreferencesVM
 
-    @State private var asyncSelection: NavigationVM.Nav = .general
+    @State private var asyncSelection: NavigationVM.Nav
+
+    init(selection: NavigationVM.Nav = .general) {
+        _asyncSelection = State(initialValue: selection)
+    }
 
     var body: some View {
         return HStack(spacing: 0) {

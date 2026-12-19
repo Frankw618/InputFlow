@@ -65,8 +65,13 @@ class InputSource {
     }
 
     @discardableResult
-    func select() -> Bool {
-        return InputSourceSwitcher.switchToInputSource(self)
+    func select(
+        authorizeSelection: (() -> Bool)? = nil,
+        onSelectionAttempt: () -> Void = {}
+    ) -> Bool {
+        return InputSourceSwitcher.switchToInputSource(
+            self, authorizeSelection: authorizeSelection, onSelectionAttempt: onSelectionAttempt
+        )
     }
 
     private var normalizedInputModeID: String? {
@@ -129,7 +134,8 @@ extension InputSource {
         return splitPersistedIdentifier(persistedIdentifier).inputModeID != nil
     }
 
-    private static func resolvePersistedIdentifier(
+    /// Reuse a caller's source snapshot for selection and menu contents.
+    static func resolvePersistedIdentifier(
         _ persistedIdentifier: String,
         in sources: [InputSource]
     ) -> InputSource? {

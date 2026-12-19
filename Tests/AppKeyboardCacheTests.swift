@@ -150,7 +150,10 @@ final class AppKeyboardCacheTests: XCTestCase {
                 guard lookup.isComplete else { return nil }
                 return false
             }
-            XCTAssertEqual(cache.sourceID(for: "browser_rule"), "ZH")
+            XCTAssertNil(cache.sourceID(for: "browser_rule"))
+            // A newly resolved context in this same policy revision can safely
+            // recover the retained value; unknown state alone cannot use it.
+            XCTAssertEqual(cache.sourceID(for: "browser_rule", validatedForCurrentPolicy: true), "ZH")
 
             // A later conclusive invalidation still removes the entry.
             cache.prune { _, _ in false }
@@ -172,7 +175,8 @@ final class AppKeyboardCacheTests: XCTestCase {
         guard let removed = checked.first else { return XCTFail("Expected one conclusive invalidation") }
         XCTAssertNil(cache.sourceID(for: removed))
         for key in ["first", "second", "third"] where key != removed {
-            XCTAssertEqual(cache.sourceID(for: key), "ZH")
+            XCTAssertNil(cache.sourceID(for: key))
+            XCTAssertEqual(cache.sourceID(for: key, validatedForCurrentPolicy: true), "ZH")
         }
     }
 
@@ -194,7 +198,8 @@ final class AppKeyboardCacheTests: XCTestCase {
         guard let removed = checked.first else { return XCTFail("Expected one conclusive invalidation") }
         XCTAssertNil(cache.sourceID(for: removed))
         for key in ["first", "second", "third"] where key != removed {
-            XCTAssertEqual(cache.sourceID(for: key), "ZH")
+            XCTAssertNil(cache.sourceID(for: key))
+            XCTAssertEqual(cache.sourceID(for: key, validatedForCurrentPolicy: true), "ZH")
         }
     }
 
@@ -232,48 +237,70 @@ final class AppKeyboardCacheTests: XCTestCase {
         XCTAssertEqual(cache.sourceID(for: "browser_example.com"), "ZH")
     }
 
-    func testDisablingThenReenablingRestoreDoesNotResurrectAppHistoryAfterPruningBudgetExpires() {
+    func testGlobalToggleClearsOrdinaryHistoryAndPreservesExplicitOverridesWithoutURLMatching() {
         let cache = AppKeyboardCache()
-        cache.save(key: "ordinary", context: .init(bundleID: "ordinary", websiteURL: nil), inputSourceID: "ZH")
-        cache.save(key: "app-override", context: .init(bundleID: "app-override", websiteURL: nil), inputSourceID: "JA")
-        cache.save(key: "browser_override", context: .init(bundleID: "browser", websiteURL: URL(string: "https://override.example")), inputSourceID: "FR")
-        let policies = CurrentValueSubject<Bool, Never>(true)
-        var invalidations = 0
-        let token = InputSourceCoordinator.restorePolicyChanges(policies.eraseToAnyPublisher())
-            .sink { restore in
-                invalidations += 1
-                var clockReads = 0
-                cache.prune(
-                    // Expire before the first budgeted lookup, independent of
-                    // dictionary order. App policy cleanup must already be done.
-                    now: {
-                        clockReads += 1
-                        return clockReads == 1 ? 0 : 0.06
-                    },
-                    keepingApplications: { key, _ in
-                        PreferencesVM.shouldRestoreKeyboard(
-                            global: restore, appRestores: key == "app-override", appUsesDefault: false,
-                            websiteStrategy: nil
-                        )
-                    },
-                    keepingWebsites: { _, _ in
-                        return PreferencesVM.shouldRestoreKeyboard(
-                            global: restore, appRestores: false, appUsesDefault: false,
-                            websiteStrategy: .RestorePreviouslyUsedOne
-                        )
-                    }
+        save("ordinary", source: "ZH", in: cache)
+        save("app-override", source: "JA", in: cache)
+        cache.save(key: "browser_normal", context: .init(bundleID: "browser", websiteURL: URL(string: "https://normal.example")), inputSourceID: "ZH")
+        cache.save(key: "browser_override", context: .init(bundleID: "browser", websiteURL: URL(string: "https://override.example"),
+                                                         websiteRestoreStrategy: .RestorePreviouslyUsedOne), inputSourceID: "FR")
+        for restore in [false, true] {
+            cache.pruneGlobalPolicy { _, context in
+                PreferencesVM.shouldRestoreKeyboard(
+                    global: restore, appRestores: context.bundleID == "app-override", appUsesDefault: false,
+                    websiteStrategy: context.websiteRestoreStrategy
                 )
             }
-        defer { token.cancel() }
-
-        policies.send(false)
+        }
         XCTAssertNil(cache.sourceID(for: "ordinary"))
-        policies.send(true)
-
-        XCTAssertEqual(invalidations, 2)
-        XCTAssertNil(cache.sourceID(for: "ordinary"))
+        XCTAssertNil(cache.sourceID(for: "browser_normal"))
         XCTAssertEqual(cache.sourceID(for: "app-override"), "JA")
         XCTAssertEqual(cache.sourceID(for: "browser_override"), "FR")
+    }
+
+    func testUnvalidatedWebsiteCannotResurrectUnderANewerPolicy() {
+        for incomplete in [false, true] {
+            let cache = AppKeyboardCache()
+            cache.save(key: "browser_site", context: .init(bundleID: "browser", websiteURL: URL(string: "https://example.com")), inputSourceID: "ZH")
+            // Either an exhausted pass budget or an inconclusive lookup leaves
+            // the prior value retained but ineligible during this revision.
+            cache.prune(maximumDuration: incomplete ? 0.05 : 0, keeping: { _, _ in nil })
+            XCTAssertNil(cache.sourceID(for: "browser_site"))
+            cache.prune { _, _ in true }
+            XCTAssertNil(cache.sourceID(for: "browser_site", validatedForCurrentPolicy: true))
+        }
+    }
+
+    func testGlobalToggleDoesNotReapproveAnEarlierUnresolvedRuleRevision() {
+        let cache = AppKeyboardCache()
+        cache.save(key: "site", context: .init(bundleID: "browser", websiteURL: URL(string: "https://example.com"),
+                                              websiteRestoreStrategy: .RestorePreviouslyUsedOne), inputSourceID: "ZH")
+        cache.prune { _, _ in nil }
+        cache.pruneGlobalPolicy { _, _ in true }
+        XCTAssertNil(cache.sourceID(for: "site", validatedForCurrentPolicy: true))
+    }
+
+    func testFreshManualChoiceReplacesAnUnvalidatedHistoricalEntry() {
+        let cache = AppKeyboardCache()
+        let context = AppKeyboardCache.Context(bundleID: "browser", websiteURL: URL(string: "https://example.com"))
+        cache.save(key: "site", context: context, inputSourceID: "ZH")
+        cache.prune { _, _ in nil }
+        cache.save(key: "site", context: context, inputSourceID: "JA")
+        XCTAssertEqual(cache.sourceID(for: "site"), "JA")
+        cache.pruneGlobalPolicy { _, _ in true }
+        XCTAssertEqual(cache.sourceID(for: "site"), "JA")
+    }
+
+    func testUpdatedWebsiteOverrideIsUsedByLaterGlobalToggle() {
+        let cache = AppKeyboardCache()
+        cache.save(key: "site", context: .init(bundleID: "browser", websiteURL: URL(string: "https://example.com")), inputSourceID: "ZH")
+        cache.prune { _, _ in true }
+        cache.refreshWebsitePolicy(for: "site", strategy: .RestorePreviouslyUsedOne)
+        cache.pruneGlobalPolicy { _, context in
+            PreferencesVM.shouldRestoreKeyboard(global: false, appRestores: false, appUsesDefault: false,
+                                                websiteStrategy: context.websiteRestoreStrategy)
+        }
+        XCTAssertEqual(cache.sourceID(for: "site"), "ZH")
     }
 
     func testApplicationPruningCompletesBeforeBoundedWebsiteWork() {
@@ -304,7 +331,10 @@ final class AppKeyboardCacheTests: XCTestCase {
         XCTAssertEqual(websiteChecks, 1)
         XCTAssertNil(cache.sourceID(for: "ordinary"))
         XCTAssertEqual(cache.sourceID(for: "app-override"), "ZH")
-        for site in ["one", "two", "three"] { XCTAssertEqual(cache.sourceID(for: site), "ZH") }
+        XCTAssertEqual(["one", "two", "three"].filter { cache.sourceID(for: $0) != nil }.count, 1)
+        for site in ["one", "two", "three"] {
+            XCTAssertEqual(cache.sourceID(for: site, validatedForCurrentPolicy: true), "ZH")
+        }
     }
 
     func testWebsiteAndApplicationOverridesTakePrecedenceOverGlobalPolicy() {

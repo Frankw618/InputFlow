@@ -26,10 +26,49 @@ struct PickerItem: Equatable, Identifiable {
 
 struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
     final class Coordinator: NSObject {
+        private struct RenderedItem: Equatable {
+            let item: Item
+            let title: String
+            let toolTip: String?
+            let isEnabled: Bool
+        }
+
         var parent: PopUpButtonPicker
+        private var renderedItems: [RenderedItem]?
 
         init(parent: PopUpButtonPicker) {
             self.parent = parent
+        }
+
+        func update(_ popUpButton: NSPopUpButton, parent: PopUpButtonPicker) {
+            self.parent = parent
+            let nextItems = parent.items.map {
+                RenderedItem(item: $0, title: parent.getTitle($0),
+                             toolTip: parent.getToolTip($0), isEnabled: parent.isItemEnabled($0))
+            }
+            // Item identity/order matters even when two entries share a title.
+            // Presentation closures may also change while the items stay equal.
+            if renderedItems != nextItems {
+                popUpButton.removeAllItems()
+                for item in nextItems {
+                    let menuItem = NSMenuItem()
+                    menuItem.isEnabled = item.isEnabled
+                    menuItem.title = item.title
+                    menuItem.toolTip = item.toolTip
+                    popUpButton.menu?.addItem(menuItem)
+                }
+                renderedItems = nextItems
+            }
+
+            if let selectedIndex = parent.items.firstIndex(where: parent.isItemSelected) {
+                if popUpButton.indexOfSelectedItem != selectedIndex {
+                    popUpButton.selectItem(at: selectedIndex)
+                }
+            } else {
+                // Do not leave a previously selected (or automatically selected
+                // first) item visible after the bound selection disappears.
+                popUpButton.select(nil)
+            }
         }
 
         @IBAction
@@ -70,22 +109,6 @@ struct PopUpButtonPicker<Item: Equatable>: NSViewRepresentable {
     }
 
     func updateNSView(_ popUpButton: NSPopUpButton, context: Self.Context) {
-        context.coordinator.parent = self
-        popUpButton.removeAllItems()
-
-        for item in items {
-            let menuItem = NSMenuItem()
-
-            // in order for this to work, autoenablesItems must be set to false
-            menuItem.isEnabled = isItemEnabled(item)
-            menuItem.title = getTitle(item)
-            menuItem.toolTip = getToolTip(item)
-
-            popUpButton.menu?.addItem(menuItem)
-        }
-
-        if let selectedIndex = items.firstIndex(where: isItemSelected) {
-            popUpButton.selectItem(at: selectedIndex)
-        }
+        context.coordinator.update(popUpButton, parent: self)
     }
 }

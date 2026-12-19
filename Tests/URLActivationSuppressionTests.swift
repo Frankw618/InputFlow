@@ -35,6 +35,7 @@ final class URLActivationSuppressionTests: XCTestCase {
         XCTAssertNil(delegate.inputSourceCoordinator)
         XCTAssertNil(delegate.statusItemController)
         XCTAssertNil(delegate.cursorLagFixModel)
+        XCTAssertNil(delegate.cursorServiceRecoveryModel)
         XCTAssertNil(delegate.loginItemModel)
         XCTAssertNil(delegate.settingsImportCoordinator)
     }

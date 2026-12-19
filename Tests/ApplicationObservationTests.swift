@@ -6,6 +6,422 @@ import XCTest
 
 @MainActor
 final class ApplicationObservationTests: XCTestCase {
+    func testForcedUnresolvedRefreshAllowsTheSameWebsiteToRecover() {
+        let observations = PassthroughSubject<ContextSnapshot?, Never>()
+        let refreshes = PassthroughSubject<ContextSnapshot?, Never>()
+        let resolved = ContextSnapshot(url: "https://example.com", isComplete: true)
+        let unresolved = ContextSnapshot(url: nil, isComplete: false)
+        var values: [ContextSnapshot?] = []
+        let token = ApplicationObservation.contexts(
+            observations: observations.eraseToAnyPublisher(),
+            forcedRefreshes: refreshes.eraseToAnyPublisher(),
+            sameContext: { $0 == $1 }
+        ).sink { values.append($0) }
+        defer { token.cancel() }
+
+        observations.send(resolved)
+        refreshes.send(unresolved)
+        observations.send(resolved)
+
+        XCTAssertEqual(values, [resolved, unresolved, resolved])
+    }
+
+    func testRuleRefreshAlwaysPublishesAndBecomesTheObservationBaseline() {
+        let observations = PassthroughSubject<String?, Never>()
+        let refreshes = PassthroughSubject<String?, Never>()
+        var values: [String?] = []
+        let token = ApplicationObservation.contexts(
+            observations: observations.eraseToAnyPublisher(),
+            forcedRefreshes: refreshes.eraseToAnyPublisher(),
+            sameContext: { $0 == $1 }
+        ).sink { values.append($0) }
+        defer { token.cancel() }
+
+        observations.send("first website")
+        observations.send("first website")
+        refreshes.send("first website")
+        refreshes.send("first website")
+        refreshes.send("second website")
+        observations.send("first website")
+
+        XCTAssertEqual(values, [
+            "first website", "first website", "first website", "second website", "first website",
+        ])
+    }
+
+    func testLosingContextThroughAForcedRefreshDoesNotHideItsRecovery() {
+        let observations = PassthroughSubject<String?, Never>()
+        let refreshes = PassthroughSubject<String?, Never>()
+        var values: [String?] = []
+        let token = ApplicationObservation.contexts(
+            observations: observations.eraseToAnyPublisher(),
+            forcedRefreshes: refreshes.eraseToAnyPublisher(),
+            sameContext: { $0 == $1 }
+        ).sink { values.append($0) }
+        defer { token.cancel() }
+
+        observations.send("browser")
+        refreshes.send(nil)
+        observations.send("browser")
+        observations.send("browser")
+
+        XCTAssertEqual(values, ["browser", nil, "browser"])
+    }
+
+    func testBrowserInitialSnapshotsBracketRegistrationAfterActivation() {
+        let observations = PassthroughSubject<(application: String, isInitial: Bool), Never>()
+        var steps: [String] = []
+        var subscriptions = 0
+        let token = ApplicationObservation.browserChanges(
+            observations.handleEvents(receiveSubscription: { _ in subscriptions += 1 }).eraseToAnyPublisher()
+        ).sink { steps.append("snapshot:\($0)") }
+        let initial = AXObservationInitialRefresh(isEnabled: true) {
+            observations.send(("browser", true))
+        }
+        let session = AXObservationSession<String>()
+        defer { initial.cancel(); session.cancel(); token.cancel() }
+
+        steps.append("activate accessibility")
+        initial.start()
+        session.start(
+            registerApplication: { steps.append("register application"); return .connected() },
+            currentWindow: { "window" },
+            registerWindow: { _ in steps.append("register window"); return .connected() },
+            emitInitial: false, emit: { XCTFail("Initial events are owned by the shared refresh policy") },
+            registrationDidFinish: initial.didFinishRegistration
+        )
+
+        XCTAssertEqual(steps, [
+            "activate accessibility", "snapshot:browser", "register application", "register window",
+            "snapshot:browser",
+        ])
+        XCTAssertEqual(subscriptions, 1, "Splitting initial and coalesced events must share one AX session")
+    }
+
+    func testResolvedInitialPageIsRecheckedAfterFirstSuccessfulRegistration() {
+        let observations = PassthroughSubject<(application: String, isInitial: Bool), Never>()
+        var page = "page-a"
+        var snapshots: [String] = []
+        let token = ApplicationObservation.browserChanges(observations.eraseToAnyPublisher())
+            .sink { snapshots.append($0) }
+        let initial = AXObservationInitialRefresh(isEnabled: true) {
+            observations.send((page, true))
+        }
+        let session = AXObservationSession<String>()
+        defer { initial.cancel(); session.cancel(); token.cancel() }
+
+        initial.start()
+        session.start(
+            registerApplication: {
+                // Navigation before subscription cannot produce a notification
+                // for this observer, even when all registrations then succeed.
+                page = "page-b"
+                return .connected()
+            },
+            currentWindow: { "window" }, registerWindow: { _ in .connected() },
+            emitInitial: false, emit: {}, registrationDidFinish: initial.didFinishRegistration
+        )
+
+        XCTAssertEqual(snapshots, ["page-a", "page-b"])
+    }
+
+    func testBrowserFailedRegistrationSamplesAndLateSuccessSamplesAgain() {
+        for throwsFailure in [false, true] {
+            let scheduler = RegistrationScheduler()
+            let observations = PassthroughSubject<(application: String, isInitial: Bool), Never>()
+            var page = "unresolved browser"
+            var snapshots: [String] = []
+            var attempts = 0
+            let token = ApplicationObservation.browserChanges(observations.eraseToAnyPublisher())
+                .sink { snapshots.append($0) }
+            let initial = AXObservationInitialRefresh(isEnabled: true) {
+                observations.send((page, true))
+            }
+            let session = AXObservationSession<String>(schedule: scheduler.schedule)
+            defer { initial.cancel(); session.cancel(); token.cancel() }
+
+            initial.start()
+            session.start(
+                registerApplication: {
+                    attempts += 1
+                    if attempts == 1 {
+                        if throwsFailure { throw AXError.cannotComplete }
+                        return .retry
+                    }
+                    return .connected()
+                },
+                currentWindow: { nil }, registerWindow: { _ in .connected() },
+                emitInitial: false, emit: {}, registrationDidFinish: initial.didFinishRegistration
+            )
+            XCTAssertEqual(snapshots, ["unresolved browser"])
+            page = "resolved browser"
+            scheduler.run()
+            initial.didFinishRegistration(true)
+
+            XCTAssertEqual(snapshots, ["unresolved browser", "resolved browser"])
+            XCTAssertEqual(attempts, 2)
+        }
+    }
+
+    func testBrowserObserverCreationRecoveryDoesNotRepeatTheEarlySnapshot() {
+        let observations = PassthroughSubject<(application: String, isInitial: Bool), Never>()
+        var snapshots = 0
+        let token = ApplicationObservation.browserChanges(observations.eraseToAnyPublisher())
+            .sink { _ in snapshots += 1 }
+        let initial = AXObservationInitialRefresh(isEnabled: true) {
+            observations.send(("browser", true))
+        }
+        defer { initial.cancel(); token.cancel() }
+
+        initial.start()
+        initial.didFinishRegistration(false)
+        initial.start()
+        XCTAssertEqual(snapshots, 1)
+        initial.didFinishRegistration(true)
+        XCTAssertEqual(snapshots, 2)
+    }
+
+    func testUnresolvedInitialPageReceivesOnePostRegistrationSnapshot() {
+        let observations = PassthroughSubject<(application: ContextSnapshot, isInitial: Bool), Never>()
+        var page = ContextSnapshot(url: nil, isComplete: false)
+        var snapshots: [ContextSnapshot] = []
+        let token = ApplicationObservation.browserChanges(observations.eraseToAnyPublisher())
+            .sink { snapshots.append($0) }
+        let initial = AXObservationInitialRefresh(isEnabled: true) {
+            observations.send((page, true))
+        }
+        let session = AXObservationSession<String>()
+        defer { initial.cancel(); session.cancel(); token.cancel() }
+
+        initial.start()
+        session.start(
+            registerApplication: {
+                page = ContextSnapshot(url: "https://example.com", isComplete: true)
+                return .connected()
+            },
+            currentWindow: { nil }, registerWindow: { _ in .connected() },
+            emitInitial: false, emit: {}, registrationDidFinish: initial.didFinishRegistration
+        )
+        initial.didFinishRegistration(true)
+
+        XCTAssertEqual(snapshots, [ContextSnapshot(url: nil, isComplete: false), page])
+    }
+
+    func testCancellingBrowserObservationSuppressesPendingChangesAndRecovery() async {
+        let observations = PassthroughSubject<(application: String, isInitial: Bool), Never>()
+        var snapshots: [String] = []
+        let token = ApplicationObservation.browserChanges(observations.eraseToAnyPublisher())
+            .sink { snapshots.append($0) }
+        let initial = AXObservationInitialRefresh(isEnabled: true) {
+            observations.send(("old browser", true))
+        }
+        initial.start()
+        observations.send(("pending old browser event", false))
+        token.cancel()
+        initial.cancel()
+        initial.didFinishRegistration(false)
+        initial.didFinishRegistration(true)
+        observations.send(("old browser after cancellation", true))
+        let settled = expectation(description: "cancelled browser callbacks drained")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { settled.fulfill() }
+        await fulfillment(of: [settled], timeout: 1)
+
+        XCTAssertEqual(snapshots, ["old browser"])
+    }
+
+    func testCancellingBrowserObservationCancelsUpstreamAndReleasesItsOwner() {
+        var owner: ObservationResource? = ObservationResource()
+        weak var observedOwner = owner
+        var cancellations = 0
+        var snapshots: [String] = []
+        let observations = AnyPublisher<(application: String, isInitial: Bool), Never>.create { [weak owner] observer in
+            guard let owner else {
+                XCTFail("The caller keeps the owner alive until subscription")
+                return AnyCancellable {}
+            }
+            observer.send(("browser", true))
+            return AnyCancellable {
+                withExtendedLifetime(owner) { cancellations += 1 }
+            }
+        }
+        var token: AnyCancellable? = ApplicationObservation.browserChanges(observations)
+            .sink { snapshots.append($0) }
+        owner = nil
+
+        XCTAssertEqual(snapshots, ["browser"])
+        XCTAssertNotNil(observedOwner, "The active upstream owns its observation resources")
+        token?.cancel()
+        token = nil
+
+        XCTAssertEqual(cancellations, 1, "Cancelling the browser must reach its AX upstream")
+        XCTAssertNil(observedOwner, "A cancelled browser must release its observation resources")
+    }
+
+    func testBrowserOwnerSurvivesPublisherCreationDeferredStartupAndRegistrationRetry() {
+        let scheduler = RegistrationScheduler()
+        var owner: ObservationResource? = ObservationResource()
+        weak var observedOwner = owner
+        var attempts = 0
+        var cancellations = 0
+        var snapshots: [String] = []
+        var publisher: AnyPublisher<String, Never>? = ApplicationObservation.browserChanges(
+            deferredBrowserObservations(owner: owner!, scheduler: scheduler, attempt: {
+                attempts += 1
+                return attempts > 1
+            }, cancel: { cancellations += 1 }),
+            retaining: owner
+        )
+        owner = nil
+        XCTAssertNotNil(observedOwner, "The publisher must own the application before subscription")
+
+        var token: AnyCancellable? = publisher?.sink { snapshots.append($0) }
+        publisher = nil
+        XCTAssertNotNil(observedOwner, "The subscription must own the application before queued startup")
+        XCTAssertEqual(attempts, 0)
+        scheduler.run()
+        XCTAssertEqual(attempts, 1)
+        XCTAssertEqual(snapshots, ["browser"])
+        XCTAssertNotNil(observedOwner, "An unsuccessful registration must retain the owner for its retry")
+        scheduler.run()
+        XCTAssertEqual(attempts, 2)
+        XCTAssertEqual(snapshots, ["browser", "browser"])
+
+        token?.cancel()
+        token = nil
+        XCTAssertEqual(cancellations, 1)
+        XCTAssertNil(observedOwner)
+        XCTAssertNil(scheduler.pendingAction)
+    }
+
+    func testCancellingBrowserBeforeDeferredStartupReleasesOwnerAndRejectsQueuedStart() {
+        let scheduler = RegistrationScheduler()
+        var owner: ObservationResource? = ObservationResource()
+        weak var observedOwner = owner
+        var attempts = 0
+        var token: AnyCancellable? = ApplicationObservation.browserChanges(
+            deferredBrowserObservations(owner: owner!, scheduler: scheduler, attempt: {
+                attempts += 1
+                return true
+            }, cancel: { XCTFail("A cancelled startup must never register") }),
+            retaining: owner
+        ).sink { _ in XCTFail("A cancelled startup must not publish a snapshot") }
+        owner = nil
+        let queuedStart = scheduler.pendingAction
+        XCTAssertNotNil(observedOwner)
+        XCTAssertNotNil(queuedStart)
+
+        token?.cancel()
+        token = nil
+        XCTAssertNil(observedOwner, "A stale queued callback must not retain the application")
+        XCTAssertNil(scheduler.pendingAction)
+        queuedStart?()
+        scheduler.run()
+        XCTAssertEqual(attempts, 0)
+    }
+
+    func testReplacingBrowserThroughUpdatesCancelsPreviousUpstreamAndReleasesItsOwner() {
+        let activations = PassthroughSubject<Void, Never>()
+        let firstScheduler = RegistrationScheduler()
+        let secondScheduler = RegistrationScheduler()
+        var current = "A"
+        weak var firstOwner: ObservationResource?
+        weak var secondOwner: ObservationResource?
+        var cancellations: [String] = []
+        var snapshots: [String?] = []
+        let token = ApplicationObservation.updates(
+            configurations: Just(true).eraseToAnyPublisher(),
+            events: { _ in activations.eraseToAnyPublisher() },
+            currentApplication: { _ in current },
+            observe: { [self] app, _ in
+                let owner = ObservationResource()
+                if app == "A" { firstOwner = owner } else { secondOwner = owner }
+                return ApplicationObservation.browserChanges(
+                    deferredBrowserObservations(
+                        owner: owner, application: app,
+                        scheduler: app == "A" ? firstScheduler : secondScheduler,
+                        attempt: { true }, cancel: { cancellations.append(app) }
+                    ),
+                    retaining: owner
+                )
+            }
+        ).sink { snapshots.append($0) }
+        firstScheduler.run()
+        XCTAssertNotNil(firstOwner)
+        XCTAssertEqual(snapshots, ["A", "A"])
+
+        current = "B"
+        activations.send(())
+        XCTAssertEqual(cancellations, ["A"])
+        XCTAssertNil(firstOwner, "switchToLatest must release the previous browser observation")
+        XCTAssertNotNil(secondOwner)
+        secondScheduler.run()
+        XCTAssertEqual(snapshots, ["A", "A", "B", "B"])
+
+        token.cancel()
+        XCTAssertEqual(cancellations, ["A", "B"])
+        XCTAssertNil(secondOwner)
+    }
+
+    func testBrowserRealEventBurstUsesTheSharedCoalescingPath() async {
+        let observations = PassthroughSubject<(application: Int, isInitial: Bool), Never>()
+        var snapshots: [Int] = []
+        let latest = expectation(description: "latest real browser event")
+        let token = ApplicationObservation.browserChanges(observations.eraseToAnyPublisher()).sink {
+            snapshots.append($0)
+            if $0 == 99 { latest.fulfill() }
+        }
+        defer { token.cancel() }
+
+        observations.send((-1, true))
+        XCTAssertEqual(snapshots, [-1], "Initial snapshots do not wait for the throttle")
+        for event in 0..<100 { observations.send((event, false)) }
+        await fulfillment(of: [latest], timeout: 1)
+
+        XCTAssertEqual(snapshots.first, -1)
+        XCTAssertEqual(snapshots.last, 99)
+        XCTAssertLessThanOrEqual(snapshots.count, 3)
+    }
+
+    func testFocusedFloatingApplicationExitRefreshesHostWithoutAXOrWorkspaceEvent() {
+        let apps = CurrentValueSubject<[String], Never>(["com.apple.campo"])
+        let axEvents = PassthroughSubject<Void, Never>()
+        var current = "com.apple.campo"
+        var contexts: [String?] = []
+        let floatingChanges = ApplicationObservation.floatingWindowChanges(
+            applications: apps.eraseToAnyPublisher(), bundleIdentifier: { $0 },
+            observe: { _, _ in axEvents.eraseToAnyPublisher() }
+        )
+        let token = ApplicationObservation.updates(
+            configurations: Just(true).eraseToAnyPublisher(),
+            events: { _ in floatingChanges }, currentApplication: { _ in current },
+            observe: { app, _ in Just(app).eraseToAnyPublisher() }
+        ).sink { contexts.append($0) }
+        defer { token.cancel() }
+
+        current = "host"
+        apps.send([])
+
+        XCTAssertEqual(contexts, ["com.apple.campo", "host"])
+    }
+
+    func testFloatingApplicationMembershipRefreshIgnoresUnrelatedAppChanges() {
+        let apps = CurrentValueSubject<[String], Never>(["com.apple.campo"])
+        var refreshes = 0
+        let token = ApplicationObservation.floatingWindowChanges(
+            applications: apps.eraseToAnyPublisher(), bundleIdentifier: { $0 },
+            observe: { _, _ in Empty().eraseToAnyPublisher() }
+        ).sink { refreshes += 1 }
+        defer { token.cancel() }
+
+        XCTAssertEqual(refreshes, 0, "The context pipeline already supplies its initial snapshot")
+        apps.send(["com.apple.campo", "com.example.editor"])
+        XCTAssertEqual(refreshes, 0)
+        apps.send(["com.example.editor"])
+        XCTAssertEqual(refreshes, 1)
+        apps.send(["com.example.editor", "com.apple.campo"])
+        XCTAssertEqual(refreshes, 2)
+    }
+
     func testRepeatedContextReplacementCancelsAndReleasesPreviousObservation() {
         let events = PassthroughSubject<Void, Never>()
         var current: String? = "initial"
@@ -88,13 +504,15 @@ final class ApplicationObservationTests: XCTestCase {
             }
         ).sink {
             updates += 1
-            if updates == 1 { first.fulfill() } else { stale.fulfill() }
+            if updates == 1 { first.fulfill() }
+            if updates > 2 { stale.fulfill() }
         }
         defer { token.cancel() }
 
         events.send(())
         await fulfillment(of: [first], timeout: 1)
         apps.send([])
+        XCTAssertEqual(updates, 2, "Removing the focused process must refresh its host immediately")
         events.send(())
         await fulfillment(of: [stale], timeout: 0.2)
         XCTAssertEqual(cancellations, 1)
@@ -306,6 +724,55 @@ final class ApplicationObservationTests: XCTestCase {
         current = "app"
         events.send(())
         XCTAssertEqual(observed, ["app", nil, "app"])
+    }
+
+    private struct ContextSnapshot: Equatable {
+        let url: String?
+        let isComplete: Bool
+    }
+
+    private func deferredBrowserObservations(
+        owner: ObservationResource,
+        application: String = "browser",
+        scheduler: RegistrationScheduler,
+        attempt: @escaping () -> Bool,
+        cancel: @escaping () -> Void
+    ) -> AnyPublisher<(application: String, isInitial: Bool), Never> {
+        AnyPublisher.create { [weak owner] observer in
+            let initial = AXObservationInitialRefresh(isEnabled: true) {
+                observer.send((application, true))
+            }
+            let connection = AXObservationRetry(schedule: scheduler.schedule) { [weak owner] in
+                guard owner != nil else { return .unavailable }
+                initial.start()
+                guard attempt() else { return .retry }
+                initial.didFinishRegistration(true)
+                return .connected(cancel)
+            }
+            let startup = scheduler.schedule(after: 0) { connection.start() }
+            return AnyCancellable {
+                startup.cancel()
+                initial.cancel()
+                connection.cancel()
+            }
+        }
+    }
+
+    private final class RegistrationScheduler {
+        private var action: (() -> Void)?
+
+        var pendingAction: (() -> Void)? { action }
+
+        func schedule(after _: TimeInterval, action: @escaping () -> Void) -> AnyCancellable {
+            self.action = action
+            return AnyCancellable { [weak self] in self?.action = nil }
+        }
+
+        func run() {
+            let pending = action
+            action = nil
+            pending?()
+        }
     }
 
     private final class ObservationResource {}

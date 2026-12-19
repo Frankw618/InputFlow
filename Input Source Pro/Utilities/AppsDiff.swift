@@ -2,30 +2,49 @@ import AppKit
 import Combine
 
 @MainActor
-struct AppsDiff {
-    let removed: Set<NSRunningApplication>
-    let added: Set<NSRunningApplication>
-    let all: Set<NSRunningApplication>
+struct AppsDiff<Application: Hashable> {
+    let removed: Set<Application>
+    let added: Set<Application>
+    let all: Set<Application>
 
-    func diff(_ runningApps: Set<NSRunningApplication>) -> AppsDiff {
+    func diff(_ runningApps: Set<Application>) -> AppsDiff {
         let removedApps = all.subtracting(runningApps)
         let addedApps = runningApps.subtracting(all)
 
         return AppsDiff(removed: removedApps, added: addedApps, all: runningApps)
     }
+
+    func exitedBundleIDs(bundleIdentifier: (Application) -> String?) -> Set<String> {
+        // History belongs to a bundle, so one instance leaving must not erase
+        // another surviving instance's history. Newly added instances do not
+        // preserve the old session when a restart occurs in one snapshot.
+        let survivors = all.subtracting(added)
+        let survivingBundleIDs = Set(survivors.compactMap(bundleIdentifier))
+        return Set(removed.compactMap(bundleIdentifier)).subtracting(survivingBundleIDs)
+    }
 }
 
 extension AppsDiff {
-    static var empty = AppsDiff(removed: [], added: [], all: [])
+    static var empty: AppsDiff { AppsDiff(removed: [], added: [], all: []) }
 
-    static func publisher(preferencesVM: PreferencesVM) -> AnyPublisher<AppsDiff, Never> {
-        NSWorkspace.shared
-            .publisher(for: \.runningApplications)
-            .map { apps in Set(preferencesVM.filterApps(apps)) }
-            .scan(.empty) { appsDiff, runningApps -> AppsDiff in
+    static func publisher(
+        snapshots: AnyPublisher<[Application], Never>
+    ) -> AnyPublisher<AppsDiff, Never> {
+        snapshots
+            .map(Set.init)
+            .scan(Self.empty) { appsDiff, runningApps -> AppsDiff in
                 appsDiff.diff(runningApps)
             }
-            .replaceError(with: .empty)
             .eraseToAnyPublisher()
+    }
+}
+
+extension AppsDiff where Application == NSRunningApplication {
+    static func publisher() -> AnyPublisher<AppsDiff, Never> {
+        // UI visibility and Enhanced Mode do not determine process lifetime.
+        // Track the unfiltered application list from the first snapshot.
+        publisher(
+            snapshots: NSWorkspace.shared.publisher(for: \.runningApplications).eraseToAnyPublisher()
+        )
     }
 }

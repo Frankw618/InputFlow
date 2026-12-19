@@ -3,7 +3,7 @@
 "Quit" = "終了";
 "Default Keyboard for %@" = "%@のデフォルトキーボード";
 "Current App" = "現在のアプリ";
-"Default Keyboard Tooltip" = "空白のまま (デフォルト) にしておくと、InputFlow はキーボードを切り替えません";
+"Default Keyboard Tooltip" = "空欄にすると、このルールではデフォルトの入力ソースを指定しません。他の適用可能なデフォルト設定と復元戦略は引き続き適用されます。";
 "Default" = "デフォルト";
 
 "General" = "一般";
@@ -134,3 +134,53 @@
 "Import Request Limit Message" = "一度に多くのリクエストが届いたか、リクエストが大きすぎるため、一部をスキップしました。ファイルを1つずつ読み込み直してください。";
 
 "The URL regular expression exceeds the 16 KiB limit." = "URL の正規表現が 16 KiB の上限を超えています。";
+
+// Cursor service recovery
+"Cursor Service Recovery" = "入力の遅延からの復旧";
+"Cursor Service Recovery Description" = "入力カーソルサービスを監視し、応答しない状態が続く場合は自動的にリセットします。システムのカーソルと入力ソースの表示は維持されます。";
+"Cursor Service Recovery Mode" = "復旧モード";
+"Cursor Service Recovery Off" = "オフ";
+"Cursor Service Recovery Observe" = "監視のみ";
+"Cursor Service Recovery Automatic" = "自動復旧";
+"Cursor Service Recovery Observation Description" = "「監視のみ」ではサービスの状態を記録し、リセットは行いません。";
+"Cursor Service Recovery Last Recovery" = "前回の復旧";
+"Cursor Recovery Status Off" = "復旧はオフです";
+"Cursor Recovery Status Suspended" = "このセッションが非アクティブなため一時停止中です";
+"Cursor Recovery Status Warming Up" = "セッションが安定するまで待機しています";
+"Cursor Recovery Status Monitoring" = "カーソルサービスを監視しています";
+"Cursor Recovery Status Healthy" = "カーソルサービスは正常に応答しています";
+"Cursor Recovery Status Absent" = "カーソルサービスを待機しています";
+"Cursor Recovery Status Unavailable" = "サービスの応答を確認できませんでした";
+"Cursor Recovery Status Suspected" = "サービスが応答しているか確認しています";
+"Cursor Recovery Status Would Recover" = "応答しない状態が続いています。現在は監視のみ行っています。";
+"Cursor Recovery Status Waiting Exit" = "以前のサービスが終了するまで待機しています";
+"Cursor Recovery Status Waiting Replacement" = "macOS がカーソルサービスを復元するまで待機しています";
+"Cursor Recovery Status Recovered" = "カーソルサービスが復旧しました";
+"Cursor Recovery Status Cooldown" = "次の復旧確認まで待機しています";
+"Cursor Service Recovery Next Check" = "次回の復旧確認";
+"Cursor Recovery Status Retry Scheduled" = "復旧できるか自動的に再確認します";
+"Cursor Recovery Status Rate Limited" = "復旧の試行回数制限が解除されるまで待機しています";
+"Cursor Recovery Status Needs Attention" = "自動復旧には対処が必要です";
+"Cursor Recovery Status Original Did Not Exit" = "以前のサービスが終了していません";
+"Cursor Recovery Status Worker Blocked" = "システムの確認処理が戻っていません";
+"Cursor Recovery Detail Original Did Not Exit" = "リセットを要求しましたが、同じサービスがまだ存在します。再度リセットせずに監視を続けます。";
+"Cursor Recovery Detail Worker Blocked" = "システムの確認処理が停止しています。処理が戻ると監視を再開します。InputFlow の再起動が必要な場合があります。";
+"Cursor Recovery Detail Rate Limited" = "監視は続いています。試行回数に余裕ができると、復旧できるか自動的に再確認します。";
+"Cursor Recovery Issue Process Changed" = "確認中にサービスが変わりました。サービスの識別情報を再確認する必要があります。";
+"Cursor Recovery Issue Invalid Response" = "システムから不完全な情報が返されました。サービスを確認できるまで復旧を待機します。";
+"Cursor Recovery Issue Ambiguous Targets" = "複数のカーソルサービスが見つかりました。対象を一つに特定できるまで復旧を待機します。";
+"Cursor Recovery Issue Detector Unavailable" = "この macOS バージョンには、自動復旧に必要な検出機能がありません。";
+"Cursor Recovery Issue Process Not Registered" = "サービスはまだシステムによる応答確認の対象として利用できません。";
+"Cursor Recovery Issue Connection Unavailable" = "サービスの応答確認に使うシステム接続が一時的に利用できません。";
+"Cursor Recovery Issue Deadline Exceeded" = "システムの確認処理に時間がかかりすぎました。";
+"Cursor Recovery Issue Observation Timed Out" = "サービスの監視確認に時間がかかりすぎました。";
+"Cursor Recovery Issue Preparation Timed Out" = "リセット前の確認に時間がかかりすぎました。リセットは実行されていません。";
+"Cursor Recovery Issue Observation Unavailable" = "サービスの監視確認を完了できませんでした。";
+"Cursor Recovery Issue Preparation Failed" = "サービスのリセット前に必要な確認を完了できませんでした。";
+"Cursor Recovery Issue Invalid User Context" = "復旧には、InputFlow を権限昇格せずに現在のユーザとして実行する必要があります。";
+"Cursor Recovery Issue Enumeration Failed" = "現在のプロセス一覧を確認できませんでした。";
+"Cursor Recovery Issue Identity Unavailable" = "プロセスの識別情報を確認できませんでした。対象を特定できるまで復旧を待機します。";
+"Cursor Recovery Issue Responsiveness Unavailable" = "システムがサービスの応答を確認できませんでした。";
+"Cursor Recovery Issue Signal Denied" = "macOS がサービスのリセットを許可しませんでした。監視は続いています。";
+"Cursor Recovery Issue Signal Failed" = "macOS がサービスをリセットできませんでした。監視は続いています。";
+"Cursor Recovery Issue Operation Pending" = "バックグラウンドのシステム確認処理が戻っていません。完了を待機しています。";

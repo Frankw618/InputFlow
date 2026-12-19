@@ -15,7 +15,7 @@ final class SourceReconciliationTests: XCTestCase {
     func testAutomaticGateRetainsOnlyLatestPendingContextAndReleasesItOnCancellation() {
         let clock = GateClock()
         var probes: [WeakLifetimeProbe] = []
-        let gate = SourceReconciliationCore.AutomaticContextGate<LifetimeProbe>(
+        let gate = selectionGate(for: LifetimeProbe.self,
             now: { clock.now }, schedule: clock.schedule,
             observeDeferred: { _ in }, apply: { _ in }
         )
@@ -68,7 +68,7 @@ final class SourceReconciliationTests: XCTestCase {
 
     func testLostApplicationContextDoesNotOverwritePreviousApplicationsHistory() {
         let harness = AutomaticHarness(rules: [:])
-        harness.gate.submit("A")
+        harness.submit("A")
         XCTAssertEqual(harness.history["A"], "EN")
 
         harness.actions.send(.contextObserved(nil))
@@ -84,7 +84,7 @@ final class SourceReconciliationTests: XCTestCase {
         let clock = GateClock()
         var applied: [Int] = []
         var observed: [Int] = []
-        let gate = SourceReconciliationCore.AutomaticContextGate<Int>(
+        let gate = selectionGate(for: Int.self,
             now: { clock.now }, schedule: clock.schedule,
             observeDeferred: { observed.append($0) }, apply: { applied.append($0) }
         )
@@ -104,7 +104,7 @@ final class SourceReconciliationTests: XCTestCase {
     func testSustainedAutomaticBurstHasBoundedRateAndKeepsLatestContext() {
         let clock = GateClock()
         var applied: [(Int, TimeInterval)] = []
-        let gate = SourceReconciliationCore.AutomaticContextGate<Int>(
+        let gate = selectionGate(for: Int.self,
             now: { clock.now }, schedule: clock.schedule,
             observeDeferred: { _ in }, apply: { applied.append(($0, clock.now)) }
         )
@@ -127,7 +127,7 @@ final class SourceReconciliationTests: XCTestCase {
     func testAutomaticSelectionAfterIdleRemainsImmediate() {
         let clock = GateClock()
         var applied: [String] = []
-        let gate = SourceReconciliationCore.AutomaticContextGate<String>(
+        let gate = selectionGate(for: String.self,
             now: { clock.now }, schedule: clock.schedule,
             observeDeferred: { _ in }, apply: { applied.append($0) }
         )
@@ -143,7 +143,7 @@ final class SourceReconciliationTests: XCTestCase {
     func testReplacingExpiredPendingContextMakesOldCallbackHarmless() {
         let clock = GateClock()
         var applied: [Int] = []
-        let gate = SourceReconciliationCore.AutomaticContextGate<Int>(
+        let gate = selectionGate(for: Int.self,
             now: { clock.now }, schedule: clock.schedule,
             observeDeferred: { _ in }, apply: { applied.append($0) }
         )
@@ -163,7 +163,7 @@ final class SourceReconciliationTests: XCTestCase {
     func testCancellingAutomaticGateDiscardsPendingAndAlreadyQueuedCallbacks() {
         let clock = GateClock()
         var applied: [Int] = []
-        let gate = SourceReconciliationCore.AutomaticContextGate<Int>(
+        let gate = selectionGate(for: Int.self,
             now: { clock.now }, schedule: clock.schedule,
             observeDeferred: { _ in }, apply: { applied.append($0) }
         )
@@ -182,7 +182,7 @@ final class SourceReconciliationTests: XCTestCase {
     func testDroppingAutomaticGateCancelsItsTimer() {
         let clock = GateClock()
         var applied: [Int] = []
-        var gate: SourceReconciliationCore.AutomaticContextGate<Int>? = .init(
+        var gate: SourceReconciliationCore.AutomaticContextGate<Int>? = selectionGate(for: Int.self,
             now: { clock.now }, schedule: clock.schedule,
             observeDeferred: { _ in }, apply: { applied.append($0) }
         )
@@ -197,36 +197,28 @@ final class SourceReconciliationTests: XCTestCase {
         XCTAssertEqual(clock.scheduledCount, 0)
     }
 
-    func testRepeatedSourceObservationKeepsPendingButAnyRealChangeCancelsIt() {
-        let clock = GateClock()
-        let actualSources = SourceReconciliationCore.ActualSourceTracker(initial: "EN")
-        var applied: [String] = []
-        let gate = SourceReconciliationCore.AutomaticContextGate<String>(
-            now: { clock.now }, schedule: clock.schedule,
-            observeDeferred: { _ in }, apply: { applied.append($0) }
-        )
-        gate.submit("first")
-        gate.submit("latest")
-        _ = actualSources.observe("EN") { gate.cancelPending() }
-        clock.advance(by: 0.12)
-        XCTAssertEqual(applied, ["first", "latest"])
+    func testRepeatedSourceObservationKeepsPendingButExternalChangeCancelsIt() {
+        let harness = AutomaticHarness(rules: ["A": "FR", "B": "DE"])
+        harness.submit("A")
+        harness.submit("B")
+        harness.observeNotification()
+        XCTAssertTrue(harness.gate.hasPendingContext)
+        harness.actual = "ZH"
+        harness.observeNotification()
+        harness.clock.advance(by: 0.12)
 
-        gate.submit("pending")
-        // TIS does not distinguish a manual change from an old automatic
-        // request completing late. Either takes precedence over pending work.
-        _ = actualSources.observe("ZH") { gate.cancelPending() }
-        clock.advance(by: 0.12)
-        XCTAssertEqual(applied, ["first", "latest"])
-        XCTAssertFalse(gate.hasPendingContext)
+        XCTAssertEqual(harness.selected, ["FR"])
+        XCTAssertFalse(harness.gate.hasPendingContext)
+        XCTAssertEqual(harness.history["B"], "ZH")
     }
 
     func testDeferredContextReceivesManualChangesWithoutCachingItsAutomaticTarget() {
-        let harness = AutomaticHarness(rules: ["B": "FR", "C": "FR"])
-        harness.gate.submit("A")
-        harness.gate.submit("B")
-        harness.gate.submit("C")
+        let harness = AutomaticHarness(rules: ["A": "DE", "B": "FR", "C": "FR"])
+        harness.submit("A")
+        harness.submit("B")
+        harness.submit("C")
         XCTAssertEqual(harness.state.appKind, "C")
-        XCTAssertTrue(harness.selected.isEmpty)
+        XCTAssertEqual(harness.selected, ["DE"])
         XCTAssertNil(harness.history["B"])
         XCTAssertNil(harness.history["C"])
 
@@ -235,32 +227,35 @@ final class SourceReconciliationTests: XCTestCase {
         XCTAssertEqual(harness.state.inputSource, "ZH")
         XCTAssertEqual(harness.history["C"], "ZH")
         harness.clock.advance(by: 0.12)
-        XCTAssertTrue(harness.selected.isEmpty, "Pending automatic defaults must not undo a source change")
-        XCTAssertEqual(harness.history["A"], "EN")
+        XCTAssertEqual(harness.selected, ["DE"], "Pending automatic defaults must not undo a source change")
+        XCTAssertEqual(harness.history["A"], "DE")
         XCTAssertNil(harness.history["B"])
     }
 
     func testContextReadDetectsSourceChangeBeforeItsNotification() {
-        let harness = AutomaticHarness(rules: ["B": "FR", "C": "FR"])
-        harness.gate.submit("A")
-        harness.gate.submit("B")
+        let harness = AutomaticHarness(rules: ["A": "DE", "B": "FR", "C": "FR"])
+        harness.submit("A")
+        harness.submit("B")
         harness.actual = "ZH"
-        harness.gate.submit("C")
+        harness.submit("C")
         XCTAssertEqual(harness.state.inputSource, "ZH")
         XCTAssertFalse(harness.gate.hasPendingContext)
 
         harness.observeNotification()
         harness.clock.advance(by: 0.12)
-        XCTAssertTrue(harness.selected.isEmpty)
+        XCTAssertEqual(harness.selected, ["DE"])
         XCTAssertEqual(harness.state.appKind, "C")
         XCTAssertEqual(harness.state.inputSource, "ZH")
+        XCTAssertEqual(harness.history["B"], "ZH", "B was the observed context while the manual choice occurred")
+        XCTAssertEqual(harness.history["A"], "DE")
+        XCTAssertNil(harness.history["C"])
     }
 
     func testSynchronousSelectionUpdatesActualBaselineBeforeNextPendingContext() {
         let harness = AutomaticHarness(rules: ["A": "FR", "B": "DE"])
-        harness.gate.submit("A")
+        harness.submit("A")
         XCTAssertEqual(harness.actual, "FR")
-        harness.gate.submit("B")
+        harness.submit("B")
         harness.observeNotification()
         XCTAssertTrue(harness.gate.hasPendingContext)
 
@@ -272,10 +267,10 @@ final class SourceReconciliationTests: XCTestCase {
     func testOptimisticSelectionDoesNotMakeUnchangedActualSampleCancelPending() {
         let harness = AutomaticHarness(rules: ["A": "FR", "B": "DE"])
         harness.selectionTakesEffect = false
-        harness.gate.submit("A")
+        harness.submit("A")
         XCTAssertEqual(harness.state.inputSource, "FR")
         XCTAssertEqual(harness.actual, "EN")
-        harness.gate.submit("B")
+        harness.submit("B")
         harness.observeNotification()
         XCTAssertTrue(harness.gate.hasPendingContext)
 
@@ -283,29 +278,357 @@ final class SourceReconciliationTests: XCTestCase {
         XCTAssertEqual(harness.selected, ["FR", "DE"])
     }
 
-    func testOldAsynchronousSelectionCompletingCancelsNewPendingRequest() {
+    func testOldAsynchronousSelectionCompletingKeepsNewPendingRequest() {
         let harness = AutomaticHarness(rules: ["A": "FR", "B": "DE"])
         harness.selectionTakesEffect = false
-        harness.gate.submit("A")
-        harness.gate.submit("B")
+        harness.submit("A")
+        harness.submit("B")
 
-        // A's late completion has no provenance in TIS. Conservatively treat
-        // it like any real source change instead of forcing another request.
+        // A's recent requested source is recognized without writing its
+        // automatic completion into B's restore history.
         harness.actual = "FR"
         harness.observeNotification()
-        harness.clock.advance(by: 0.12)
-        XCTAssertEqual(harness.selected, ["FR"])
         XCTAssertEqual(harness.state.inputSource, "FR")
+        XCTAssertNil(harness.history["B"])
+        XCTAssertTrue(harness.gate.hasPendingContext)
+        harness.clock.advance(by: 0.12)
+        XCTAssertEqual(harness.selected, ["FR", "DE"])
+    }
+
+    func testLateAutomaticCompletionCorrectsAnAlreadySatisfiedNewContext() {
+        let harness = AutomaticHarness(rules: ["A": "ZH", "B": "EN"])
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.submit("B")
+        XCTAssertEqual(harness.actual, "EN")
+        XCTAssertFalse(harness.gate.hasPendingContext)
+
+        harness.actual = "ZH"
+        harness.selectionTakesEffect = true
+        harness.observeNotification()
+        XCTAssertEqual(harness.history["B"], "EN", "A's completion must not become B's manual history")
+        harness.clock.advance(by: 0.12)
+
+        XCTAssertEqual(harness.selected, ["ZH", "EN"])
+        XCTAssertEqual(harness.actual, "EN")
+        XCTAssertEqual(harness.state.appKind, "B")
+        XCTAssertEqual(harness.history["B"], "EN")
+    }
+
+    func testManualChangeDuringCorrectiveRuleLookupPreventsTheSelection() {
+        let harness = AutomaticHarness(rules: ["A": "ZH", "B": "EN"])
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.submit("B")
+        harness.clock.advance(by: 0.2)
+        var lookups = 0
+        harness.beforeRuleLookup = { [weak harness] context in
+            guard context == "B" else { return }
+            lookups += 1
+            if lookups == 2 { harness?.actual = "DE" }
+        }
+        harness.actual = "ZH"
+        harness.selectionTakesEffect = true
+        harness.observeNotification()
+
+        XCTAssertEqual(harness.selected, ["ZH"], "A manual choice during lookup must not be overwritten")
+        XCTAssertEqual(harness.actual, "DE")
+        XCTAssertEqual(harness.history["B"], "DE")
+    }
+
+    func testRepeatedSamplesAndDuplicateActionKeepOneDeferredCorrection() {
+        let harness = pendingNoOpHarness()
+        harness.actual = "ZH"
+        harness.selectionTakesEffect = true
+        harness.observeNotification()
+        let request = harness.correctionRequests[0]
+        harness.observeNotification()
+        harness.actions.send(.correctLateSelection(request))
+        XCTAssertTrue(harness.gate.hasPendingContext)
+        harness.clock.advance(by: 0.12)
+        harness.observeNotification()
+        harness.actions.send(.correctLateSelection(request))
+
+        XCTAssertEqual(harness.selected, ["ZH", "EN"])
+        XCTAssertEqual(harness.correctionRequests.count, 1)
+        XCTAssertEqual(harness.actual, "EN")
+    }
+
+    func testSameContextRuleEditIsProtectedFromItsOldCompletion() {
+        let harness = AutomaticHarness(rules: ["A": "ZH"])
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.rules["A"] = "EN"
+        harness.submit("A")
+        harness.actual = "ZH"
+        harness.selectionTakesEffect = true
+        harness.observeNotification()
+        harness.clock.advance(by: 0.12)
+
+        XCTAssertEqual(harness.selected, ["ZH", "EN"])
+        XCTAssertEqual(harness.actual, "EN")
+        XCTAssertEqual(harness.history["A"], "EN")
+    }
+
+    func testCompletionAtTheOriginalDeadlineCannotRequestCorrection() {
+        let harness = pendingNoOpHarness()
+        harness.clock.advance(by: 1)
+        harness.actual = "ZH"
+        harness.observeNotification()
+
+        XCTAssertTrue(harness.correctionRequests.isEmpty)
+        XCTAssertEqual(harness.selected, ["ZH"])
+        XCTAssertEqual(harness.history["B"], "ZH", "Expired attribution must not hide a later source choice")
+    }
+
+    func testDeferredCorrectionCannotDispatchAtItsOriginalDeadline() {
+        let harness = pendingNoOpHarness()
+        harness.rules["C"] = "FR"
+        harness.clock.advance(by: 0.88)
+        harness.selectionAccepted = false
+        harness.submit("C")
+        harness.submit("B")
+        harness.selectionAccepted = true
+        harness.selectionTakesEffect = true
+        harness.actual = "ZH"
+        harness.observeNotification()
+        XCTAssertTrue(harness.gate.hasPendingContext)
+        harness.clock.advance(by: 0.12)
+
+        XCTAssertEqual(harness.clock.now, 1, accuracy: 0.000001)
+        XCTAssertEqual(harness.selected, ["ZH", "FR"])
+        XCTAssertEqual(harness.actual, "ZH")
+        XCTAssertFalse(harness.gate.hasPendingContext)
+    }
+
+    func testObservedSourceRoundTripCannotReviveACancelledCorrection() {
+        let harness = pendingNoOpHarness()
+        harness.actual = "ZH"
+        harness.observeNotification()
+        let request = harness.correctionRequests[0]
+        harness.actual = "DE"
+        harness.observeNotification()
+        harness.actual = "ZH"
+        harness.observeNotification()
+        harness.actions.send(.correctLateSelection(request))
+        harness.clock.advance(by: 0.2)
+
+        XCTAssertEqual(harness.selected, ["ZH"])
+        XCTAssertEqual(harness.history["B"], "ZH")
+        XCTAssertFalse(harness.gate.hasPendingContext)
+    }
+
+    func testDeduplicatedPublishedStateCannotAuthorizeARevokedTicket() {
+        let harness = pendingNoOpHarness()
+        harness.actual = "ZH"
+        harness.observeNotification()
+        let request = harness.correctionRequests[0]
+        harness.selectionAccepted = false
+        harness.submit("B")
+        harness.clock.advance(by: 0.12)
+        // Context/source publication is unchanged. The scan's revoked ticket,
+        // not this deliberately stale published metadata, must decide admission.
+        XCTAssertTrue(harness.state.pendingCorrection === request)
+        harness.selectionAccepted = true
+        harness.selectionTakesEffect = true
+        harness.actions.send(.correctLateSelection(request))
+
+        XCTAssertEqual(harness.selected, ["ZH", "EN"])
+        XCTAssertEqual(harness.actual, "ZH")
+    }
+
+    func testANewerPendingContextOutranksAQueuedCorrection() {
+        let harness = pendingNoOpHarness()
+        harness.automaticallyEnqueuesCorrections = false
+        harness.actual = "ZH"
+        harness.observeNotification()
+        let request = harness.correctionRequests[0]
+        harness.rules["C"] = "FR"
+        harness.submit("C")
+        harness.actions.send(.correctLateSelection(request))
+        XCTAssertTrue(harness.gate.hasPendingContext)
+        harness.selectionTakesEffect = true
+        harness.clock.advance(by: 0.12)
+
+        XCTAssertEqual(harness.selected, ["ZH", "FR"])
+        XCTAssertEqual(harness.state.appKind, "C")
+        XCTAssertEqual(harness.actual, "FR")
+    }
+
+    func testContextLossDiscardsAQueuedCorrection() {
+        let harness = pendingNoOpHarness()
+        harness.automaticallyEnqueuesCorrections = false
+        harness.actual = "ZH"
+        harness.observeNotification()
+        let request = harness.correctionRequests[0]
+        harness.actions.send(.contextObserved(nil))
+        harness.actions.send(.correctLateSelection(request))
+
+        XCTAssertEqual(harness.selected, ["ZH"])
+        XCTAssertNil(harness.state.appKind)
+    }
+
+    func testMissingOrUnavailableRuleDiscardsCorrectionWithoutCachingOldSource() {
+        let harness = pendingNoOpHarness()
+        harness.automaticallyEnqueuesCorrections = false
+        harness.actual = "ZH"
+        harness.observeNotification()
+        let request = harness.correctionRequests[0]
+        // A deleted rule, unresolved website and unavailable source all resolve
+        // to no automatic target at the coordinator's existing rule boundary.
+        harness.rules["B"] = nil
+        harness.actions.send(.correctLateSelection(request))
+
+        XCTAssertEqual(harness.selected, ["ZH"])
+        XCTAssertEqual(harness.history["B"], "EN")
+        XCTAssertFalse(harness.gate.hasPendingContext)
+    }
+
+    func testFreshSourceReadRespectsAManualChangeBeforeItsNotification() {
+        let harness = pendingNoOpHarness()
+        harness.automaticallyEnqueuesCorrections = false
+        harness.actual = "ZH"
+        harness.observeNotification()
+        let request = harness.correctionRequests[0]
+        harness.actual = "DE"
+        harness.actions.send(.correctLateSelection(request))
+
+        XCTAssertEqual(harness.selected, ["ZH"])
+        XCTAssertEqual(harness.actual, "DE")
+        XCTAssertEqual(harness.history["B"], "DE")
+    }
+
+    func testCorrectiveDispatchUsesTheLatestAvailableRule() {
+        let harness = pendingNoOpHarness()
+        harness.automaticallyEnqueuesCorrections = false
+        harness.actual = "ZH"
+        harness.observeNotification()
+        harness.rules["B"] = "FR"
+        harness.selectionTakesEffect = true
+        harness.actions.send(.correctLateSelection(harness.correctionRequests[0]))
+        harness.clock.advance(by: 0.12)
+
+        XCTAssertEqual(harness.selected, ["ZH", "FR"])
+        XCTAssertEqual(harness.actual, "FR")
+    }
+
+    func testRejectedCorrectionDoesNotRetryOnLaterSamples() {
+        let harness = pendingNoOpHarness()
+        harness.actual = "ZH"
+        harness.selectionAccepted = false
+        harness.observeNotification()
+        harness.clock.advance(by: 0.12)
+        harness.selectionAccepted = true
+        harness.selectionTakesEffect = true
+        harness.observeNotification()
+        harness.clock.advance(by: 2)
+        harness.observeNotification()
+
+        XCTAssertEqual(harness.selected, ["ZH", "EN"])
+        XCTAssertEqual(harness.actual, "ZH")
+        XCTAssertFalse(harness.gate.hasPendingContext)
+    }
+
+    func testCorrectionCannotFundAnotherCorrectionWhenItsOwnCompletionIsLate() {
+        let harness = pendingNoOpHarness()
+        harness.actual = "ZH"
+        harness.observeNotification()
+        harness.clock.advance(by: 0.12)
+        XCTAssertEqual(harness.state.pendingSelection?.expiresAt, 1)
+        XCTAssertEqual(harness.state.pendingSelection?.allowsLateCorrection, false)
+        harness.rules["C"] = "ZH"
+        harness.submit("C")
+        harness.actual = "EN"
+        harness.observeNotification()
+        harness.clock.advance(by: 0.12)
+
+        XCTAssertEqual(harness.selected, ["ZH", "EN"])
+        XCTAssertEqual(harness.correctionRequests.count, 1)
+        XCTAssertEqual(harness.history["C"], "ZH")
+    }
+
+    func testCorrectiveIntentExpiresAtTheOriginalRatherThanRenewedDeadline() {
+        let harness = pendingNoOpHarness()
+        harness.clock.advance(by: 0.8)
+        harness.actual = "ZH"
+        harness.observeNotification()
+        harness.rules["C"] = "ZH"
+        harness.submit("C")
+        harness.clock.advance(by: 0.2)
+        harness.actual = "EN"
+        harness.observeNotification()
+
+        XCTAssertEqual(harness.selected, ["ZH", "EN"])
+        XCTAssertEqual(harness.history["C"], "EN")
+        XCTAssertEqual(harness.correctionRequests.count, 1)
+    }
+
+    func testSynchronousDuplicateCorrectiveCallbacksCannotSpendTicketTwice() {
+        let harness = pendingNoOpHarness()
+        harness.automaticallyEnqueuesCorrections = false
+        harness.clock.advance(by: 0.2)
+        harness.actual = "ZH"
+        harness.observeNotification()
+        let request = harness.correctionRequests[0]
+        harness.onSelection = { [weak harness] source in
+            guard source == "EN", let harness else { return }
+            harness.actions.send(.correctLateSelection(request))
+            harness.actions.send(.correctLateSelection(request))
+        }
+        harness.actions.send(.correctLateSelection(request))
+
+        XCTAssertEqual(harness.selected, ["ZH", "EN"])
+        XCTAssertEqual(harness.state.pendingSelection?.allowsLateCorrection, false)
+    }
+
+    private func pendingNoOpHarness() -> AutomaticHarness {
+        let harness = AutomaticHarness(rules: ["A": "ZH", "B": "EN"])
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.submit("B")
+        return harness
+    }
+
+    func testContextEdgeAcknowledgingPreviousRequestStillSchedulesItsOwnTarget() {
+        let harness = AutomaticHarness(rules: ["B": "FR", "C": "DE"])
+        harness.selectionTakesEffect = false
+        harness.submit("B")
+        harness.actual = "FR"
+        harness.submit("C")
+
+        XCTAssertEqual(harness.state.appKind, "C")
+        XCTAssertEqual(harness.state.inputSource, "FR")
+        XCTAssertNil(harness.history["C"])
+        XCTAssertTrue(harness.gate.hasPendingContext)
+        harness.clock.advance(by: 0.12)
+        XCTAssertEqual(harness.selected, ["FR", "DE"])
+    }
+
+    func testOldAcknowledgementCannotTurnIntoHistoryOverridingAnEditedRule() {
+        let harness = AutomaticHarness(rules: ["A": "FR"])
+        harness.usesHistoryForRules = true
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.rules["A"] = "DE"
+        harness.submit("A")
+        XCTAssertTrue(harness.gate.hasPendingContext)
+
+        harness.actual = "FR"
+        harness.observeNotification()
+        XCTAssertNil(harness.history["A"])
+        XCTAssertTrue(harness.gate.hasPendingContext)
+        harness.clock.advance(by: 0.12)
+        XCTAssertEqual(harness.selected, ["FR", "DE"])
     }
 
     func testPendingDeadlineReadsActualBeforeApplyingWhenNotificationIsMissing() {
-        let harness = AutomaticHarness(rules: ["B": "FR"])
-        harness.gate.submit("A")
-        harness.gate.submit("B")
+        let harness = AutomaticHarness(rules: ["A": "DE", "B": "FR"])
+        harness.submit("A")
+        harness.submit("B")
         harness.actual = "ZH"
 
         harness.clock.advance(by: 0.12)
-        XCTAssertTrue(harness.selected.isEmpty)
+        XCTAssertEqual(harness.selected, ["DE"])
         XCTAssertFalse(harness.gate.hasPendingContext)
         XCTAssertEqual(harness.state.inputSource, "ZH")
         XCTAssertEqual(harness.history["B"], "ZH")
@@ -313,26 +636,157 @@ final class SourceReconciliationTests: XCTestCase {
 
     func testIdleNewContextStillAppliesRuleAfterAnExternalSourceChange() {
         let harness = AutomaticHarness(rules: ["B": "FR"])
-        harness.gate.submit("A")
+        harness.submit("A")
         harness.actual = "ZH"
         harness.clock.advance(by: 1)
-        harness.gate.submit("B")
+        harness.submit("B")
 
         XCTAssertEqual(harness.selected, ["FR"])
         XCTAssertEqual(harness.actual, "FR")
         XCTAssertEqual(harness.state.appKind, "B")
     }
 
+    func testNoOpContextDoesNotDelayTheFirstActualSelectionOrResolveRulesTwice() {
+        let harness = AutomaticHarness(rules: ["B": "FR"])
+        harness.submit("A")
+        harness.submit("B")
+
+        XCTAssertEqual(harness.selected, ["FR"])
+        XCTAssertEqual(harness.actual, "FR")
+        XCTAssertEqual(harness.ruleLookups, ["A", "B"])
+        XCTAssertEqual(harness.clock.scheduledCount, 0)
+    }
+
+    func testNewNoOpContextImmediatelyCancelsAnOlderPendingSelection() {
+        let harness = AutomaticHarness(rules: ["A": "FR", "B": "DE", "C": "FR"])
+        harness.submit("A")
+        harness.submit("B")
+        XCTAssertTrue(harness.gate.hasPendingContext)
+        harness.submit("C")
+
+        XCTAssertEqual(harness.state.appKind, "C")
+        XCTAssertFalse(harness.gate.hasPendingContext)
+        XCTAssertEqual(harness.clock.scheduledCount, 0)
+        harness.clock.advance(by: 0.12)
+        XCTAssertEqual(harness.selected, ["FR"])
+        XCTAssertEqual(harness.ruleLookups, ["A", "B", "C"])
+    }
+
+    func testAcceptedUnappliedRestorePreservesTargetThroughSamplesAndReactivation() {
+        let harness = AutomaticHarness(rules: [:])
+        harness.usesHistoryForRules = true
+        harness.history = ["A": "EN", "B": "FR"]
+        harness.selectionTakesEffect = false
+        harness.submit("B")
+        harness.observeNotification()
+        XCTAssertEqual(harness.state.inputSource, "EN")
+        XCTAssertEqual(harness.history["B"], "FR")
+
+        // A heartbeat after attribution expires still is not a new choice.
+        harness.clock.advance(by: 2)
+        harness.observeNotification()
+        XCTAssertEqual(harness.history["B"], "FR")
+        harness.submit("A")
+        harness.selectionTakesEffect = true
+        harness.submit("B")
+        XCTAssertEqual(harness.selected, ["FR", "FR"])
+        XCTAssertEqual(harness.actual, "FR")
+        XCTAssertEqual(harness.history["B"], "FR")
+    }
+
+    func testConfirmedRequestDoesNotHideManualSwitchBackToItsOriginalSource() {
+        let harness = AutomaticHarness(rules: [:])
+        harness.usesHistoryForRules = true
+        harness.history = ["A": "FR", "B": "DE"]
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.actual = "FR"
+        harness.observeNotification()
+        harness.actual = "EN"
+        harness.observeNotification()
+        XCTAssertEqual(harness.history["A"], "EN")
+
+        harness.clock.advance(by: 0.12)
+        harness.selectionTakesEffect = true
+        harness.submit("B")
+        harness.submit("A")
+        harness.clock.advance(by: 0.12)
+        XCTAssertEqual(harness.selected, ["FR", "DE", "EN"])
+        XCTAssertEqual(harness.actual, "EN")
+    }
+
+    func testContextEdgeCapturesManualChoiceBeforeItsDelayedNotification() {
+        let harness = AutomaticHarness(rules: [:])
+        harness.usesHistoryForRules = true
+        harness.history = ["A": "EN", "B": "FR"]
+        harness.submit("A")
+        harness.actual = "ZH"
+        harness.submit("B")
+        harness.observeNotification()
+        harness.submit("A")
+        harness.clock.advance(by: 0.12)
+
+        XCTAssertEqual(harness.history, ["A": "ZH", "B": "FR"])
+        XCTAssertEqual(harness.selected, ["FR", "ZH"])
+        XCTAssertEqual(harness.actual, "ZH")
+    }
+
+    func testSameContextRefreshResolvesHistoryAfterCapturingUnobservedManualChoice() {
+        let harness = AutomaticHarness(rules: [:])
+        harness.usesHistoryForRules = true
+        harness.history = ["A": "EN"]
+        harness.actual = "ZH"
+        harness.submit("A")
+
+        XCTAssertTrue(harness.selected.isEmpty)
+        XCTAssertEqual(harness.history["A"], "ZH")
+        XCTAssertEqual(harness.actual, "ZH")
+    }
+
+    func testExpiredIntentDoesNotSuppressAUsersLaterMatchingSourceChoice() {
+        let harness = AutomaticHarness(rules: ["A": "FR"])
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.submit("B")
+        harness.clock.advance(by: 2)
+        harness.actual = "FR"
+        harness.observeNotification()
+
+        XCTAssertEqual(harness.history["B"], "FR")
+        XCTAssertEqual(harness.selected, ["FR"], "Expiration must not retry the old request")
+    }
+
+    func testLosingContextRetiresIntentWithoutWritingLateCompletionToOldHistory() {
+        let harness = AutomaticHarness(rules: ["A": "FR"])
+        harness.history["A"] = "FR"
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.gate.cancelPending()
+        harness.actions.send(.contextObserved(nil))
+        harness.actual = "FR"
+        harness.observeNotification()
+        harness.actual = "ZH"
+        harness.observeNotification()
+
+        XCTAssertNil(harness.state.appKind)
+        XCTAssertNil(harness.state.pendingSelection)
+        XCTAssertEqual(harness.history, ["A": "FR"])
+        XCTAssertEqual(harness.selected, ["FR"])
+    }
+
     func testSelectingCurrentActualSourceSkipsSystemSelection() {
         var requests: [String] = []
+        var attempts = 0
         let accepted = InputSourceVM.selectIfNeeded(
             "EN",
             readActual: { "EN" },
-            performSelection: { requests.append($0); return false }
+            performSelection: { requests.append($0); return false },
+            onSelectionAttempt: { attempts += 1 }
         )
 
         XCTAssertTrue(accepted)
         XCTAssertTrue(requests.isEmpty)
+        XCTAssertEqual(attempts, 0)
     }
 
     func testSelectionRechecksActualAfterTheUserManuallyChangesSource() {
@@ -402,7 +856,7 @@ final class SourceReconciliationTests: XCTestCase {
         XCTAssertEqual(harness.published.map(\.inputSource), ["EN", "RU"])
         XCTAssertEqual(harness.published.map(\.inputSourceChangeReason), [.noChanges, .system])
         XCTAssertEqual(harness.state.appKind?.getBrowserInfo()?.url, after.getBrowserInfo()?.url)
-        XCTAssertEqual(harness.cached, ["RU"])
+        XCTAssertEqual(harness.cached, ["RU", "RU"], "Capture the outgoing choice before initializing the new context")
         XCTAssertTrue(harness.selected.isEmpty)
     }
 
@@ -439,7 +893,7 @@ final class SourceReconciliationTests: XCTestCase {
 
         XCTAssertEqual(harness.published.map(\.inputSource), ["EN", "RU"])
         XCTAssertEqual(harness.state.inputSourceChangeReason, .noChanges)
-        XCTAssertEqual(harness.cached, ["RU"])
+        XCTAssertEqual(harness.cached, ["RU", "RU"])
         XCTAssertTrue(harness.selected.isEmpty)
     }
 
@@ -447,10 +901,11 @@ final class SourceReconciliationTests: XCTestCase {
         let harness = Harness(context: browserContext(path: "before"))
         harness.observe()
         harness.rule = ("FR", .specified)
+        harness.selectionTakesEffect = false
 
         // An accepted selection may not take effect while macOS continues
-        // reporting the previous source. That repeated observation must repair
-        // the optimistic state and cache rather than being filtered upstream.
+        // reporting the previous source. Correct the optimistic display without
+        // turning the unchanged outgoing source into a new history choice.
         harness.actions.send(.appChanged(browserContext(path: "after")))
         XCTAssertEqual(harness.state.inputSource, "FR")
         harness.observe()
@@ -458,7 +913,18 @@ final class SourceReconciliationTests: XCTestCase {
         XCTAssertEqual(harness.published.map(\.inputSource), ["EN", "FR", "EN"])
         XCTAssertEqual(harness.state.inputSourceChangeReason, .system)
         XCTAssertEqual(harness.selected, ["FR"])
-        XCTAssertEqual(harness.cached, ["FR", "EN"])
+        XCTAssertTrue(harness.cached.isEmpty)
+    }
+
+    func testAsynchronousConfirmationCachesTheTargetOnlyInItsOriginalContext() {
+        let harness = Harness(context: browserContext(path: "before"))
+        harness.selectionTakesEffect = false
+        harness.rule = ("FR", .specified)
+        harness.actions.send(.appChanged(browserContext(path: "after")))
+        XCTAssertTrue(harness.cached.isEmpty)
+        harness.actual = "FR"
+        harness.observe()
+        XCTAssertEqual(harness.cached, ["FR"])
     }
 
     func testRejectedSelectionNeverPublishesOrCachesTheRequestedSource() {
@@ -488,7 +954,7 @@ final class SourceReconciliationTests: XCTestCase {
         XCTAssertEqual(harness.state.inputSource, "ZH")
         XCTAssertEqual(harness.state.inputSourceChangeReason, .system)
         XCTAssertEqual(harness.selected, ["FR"])
-        XCTAssertTrue(harness.cached.isEmpty)
+        XCTAssertEqual(harness.cached, ["ZH"], "Only the outgoing context's unreported actual change is remembered")
         XCTAssertFalse(harness.published.contains { $0.inputSource == "FR" })
     }
 
@@ -510,7 +976,7 @@ final class SourceReconciliationTests: XCTestCase {
                 SourceReconciliationCore.Dependencies(
                     readActual: { actual },
                     rule: { context in history[context].map { ($0, Reason.specified) } },
-                    select: { source, _ in
+                    select: { source, _, _ in
                         requests.append(source)
                         if accepted { actual = source }
                         return accepted
@@ -538,6 +1004,264 @@ final class SourceReconciliationTests: XCTestCase {
         XCTAssertEqual(state.appKind, "A")
         XCTAssertEqual(state.inputSource, "EN")
         XCTAssertEqual(history, ["A": "EN", "B": "ZH"])
+    }
+
+    func testRejectedRestoreRemembersAThirdSourceObservedDuringSelection() {
+        let harness = AutomaticHarness(rules: [:])
+        harness.usesHistoryForRules = true
+        harness.history = ["A": "EN", "B": "FR"]
+        harness.selectionAccepted = false
+        harness.readbackAfterSelection = "ZH"
+
+        harness.submit("B")
+        harness.observeNotification()
+
+        XCTAssertEqual(harness.state.inputSource, "ZH")
+        XCTAssertEqual(harness.history, ["A": "EN", "B": "ZH"])
+        XCTAssertEqual(harness.selected, ["FR"])
+
+        harness.selectionAccepted = true
+        harness.readbackAfterSelection = nil
+        harness.clock.advance(by: 0.12)
+        harness.submit("A")
+        harness.clock.advance(by: 0.12)
+        harness.submit("B")
+
+        XCTAssertEqual(harness.selected, ["FR", "EN", "ZH"])
+        XCTAssertEqual(harness.actual, "ZH")
+    }
+
+    func testRejectedReadbackOfAnOlderRequestDoesNotBecomeTheNewContextsHistory() {
+        let harness = AutomaticHarness(rules: ["A": "FR", "B": "DE"])
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.clock.advance(by: 0.12)
+        harness.selectionAccepted = false
+        harness.readbackAfterSelection = "FR"
+
+        harness.submit("B")
+        harness.observeNotification()
+
+        XCTAssertEqual(harness.state.appKind, "B")
+        XCTAssertEqual(harness.state.inputSource, "FR")
+        XCTAssertNil(harness.history["B"], "A's delayed automatic completion is not B's choice")
+        XCTAssertEqual(harness.selected, ["FR", "DE"])
+    }
+
+    func testRejectedReadbackOfAnOlderRequestCannotOverrideAnEditedRule() {
+        let harness = AutomaticHarness(rules: ["A": "FR"])
+        harness.usesHistoryForRules = true
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.clock.advance(by: 0.12)
+        harness.rules["A"] = "DE"
+        harness.selectionAccepted = false
+        harness.readbackAfterSelection = "FR"
+
+        harness.submit("A")
+        harness.observeNotification()
+
+        XCTAssertNil(harness.history["A"])
+        harness.clock.advance(by: 0.12)
+        harness.selectionAccepted = true
+        harness.selectionTakesEffect = true
+        harness.readbackAfterSelection = nil
+        harness.submit("A")
+
+        XCTAssertEqual(harness.selected, ["FR", "DE", "DE"])
+        XCTAssertEqual(harness.actual, "DE")
+    }
+
+    func testRejectedReadbackCanAcknowledgeTheStillExpectedOriginalRequest() {
+        let harness = AutomaticHarness(rules: ["A": "FR"])
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.clock.advance(by: 0.12)
+        harness.selectionAccepted = false
+        harness.readbackAfterSelection = "FR"
+
+        harness.submit("A")
+        harness.observeNotification()
+
+        XCTAssertEqual(harness.history["A"], "FR")
+        XCTAssertEqual(harness.actual, "FR")
+        XCTAssertEqual(harness.selected, ["FR", "FR"])
+    }
+
+    func testRejectedReadbackDoesNotReuseAnIntentRetiredByTheContextEdgeRead() {
+        let harness = AutomaticHarness(rules: ["A": "FR", "B": "DE"])
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.clock.advance(by: 0.12)
+        // This real observation retires A's pending request before selection.
+        harness.actual = "ZH"
+        harness.selectionAccepted = false
+        harness.readbackAfterSelection = "FR"
+
+        harness.submit("B")
+        harness.observeNotification()
+
+        XCTAssertEqual(harness.history, ["A": "ZH", "B": "FR"])
+        XCTAssertEqual(harness.state.inputSource, "FR")
+        XCTAssertEqual(harness.selected, ["FR", "DE"])
+    }
+
+    func testRejectedReadbackDoesNotAttributeARequestThatExpiresDuringSelection() {
+        let harness = AutomaticHarness(rules: ["A": "FR", "B": "DE"])
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.clock.advance(by: 0.9)
+        harness.selectionAccepted = false
+        harness.readbackAfterSelection = "FR"
+        harness.selectionDuration = 0.2
+
+        harness.submit("B")
+        harness.observeNotification()
+
+        XCTAssertEqual(harness.history["B"], "FR", "The old attribution window ended before this readback")
+        XCTAssertEqual(harness.actual, "FR")
+        XCTAssertEqual(harness.selected, ["FR", "DE"])
+    }
+
+    func testAcceptedReadbackOfAnOlderRequestDoesNotBecomeTheNewContextsHistory() {
+        let harness = AutomaticHarness(rules: ["A": "FR", "B": "DE"])
+        harness.usesHistoryForRules = true
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.clock.advance(by: 0.12)
+        harness.readbackAfterSelection = "FR"
+
+        harness.submit("B")
+        harness.observeNotification()
+
+        XCTAssertEqual(harness.state.appKind, "B")
+        XCTAssertEqual(harness.state.inputSource, "FR")
+        XCTAssertNil(harness.history["B"], "Accepting B's request does not make A's delayed completion B's choice")
+        XCTAssertEqual(harness.selected, ["FR", "DE"])
+
+        harness.clock.advance(by: 0.12)
+        harness.readbackAfterSelection = nil
+        harness.selectionTakesEffect = true
+        harness.submit("B")
+
+        XCTAssertEqual(harness.selected, ["FR", "DE", "DE"])
+        XCTAssertEqual(harness.actual, "DE")
+    }
+
+    func testAcceptedReadbackOfAnOlderRequestCannotOverrideAnEditedRule() {
+        let harness = AutomaticHarness(rules: ["A": "FR"])
+        harness.usesHistoryForRules = true
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.clock.advance(by: 0.12)
+        harness.rules["A"] = "DE"
+        harness.readbackAfterSelection = "FR"
+
+        harness.submit("A")
+        harness.observeNotification()
+
+        XCTAssertNil(harness.history["A"], "The old completion must not override the accepted revised target")
+        harness.clock.advance(by: 0.12)
+        harness.readbackAfterSelection = nil
+        harness.selectionTakesEffect = true
+        harness.submit("A")
+
+        XCTAssertEqual(harness.selected, ["FR", "DE", "DE"])
+        XCTAssertEqual(harness.actual, "DE")
+    }
+
+    func testAcceptedRequestAfterAnOlderReadbackConfirmsInItsOriginalContext() {
+        let harness = AutomaticHarness(rules: ["A": "FR", "B": "DE"])
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.clock.advance(by: 0.12)
+        harness.readbackAfterSelection = "FR"
+        harness.submit("B")
+
+        XCTAssertNil(harness.history["B"])
+        harness.actual = "DE"
+        harness.observeNotification()
+
+        XCTAssertEqual(harness.history["B"], "DE")
+        XCTAssertEqual(harness.state.inputSource, "DE")
+        XCTAssertEqual(harness.selected, ["FR", "DE"])
+    }
+
+    func testAcceptedRequestAfterAnOlderReadbackDoesNotCancelTheNextPendingContext() {
+        let harness = AutomaticHarness(rules: ["A": "FR", "B": "DE", "C": "IT"])
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.clock.advance(by: 0.12)
+        harness.readbackAfterSelection = "FR"
+        harness.submit("B")
+        harness.submit("C")
+        XCTAssertTrue(harness.gate.hasPendingContext)
+
+        harness.actual = "DE"
+        harness.observeNotification()
+
+        XCTAssertEqual(harness.state.appKind, "C")
+        XCTAssertEqual(harness.state.inputSource, "DE")
+        XCTAssertNil(harness.history["B"], "Only confirmation in B may update B's history")
+        XCTAssertNil(harness.history["C"], "B's accepted completion must not become C's manual choice")
+        XCTAssertTrue(harness.gate.hasPendingContext, "An automatic completion must leave C's deferred request intact")
+
+        harness.readbackAfterSelection = nil
+        harness.selectionTakesEffect = true
+        harness.clock.advance(by: 0.12)
+
+        XCTAssertEqual(harness.selected, ["FR", "DE", "IT"])
+        XCTAssertEqual(harness.actual, "IT")
+    }
+
+    func testAcceptedReadbackOfAThirdSourceRemainsAnExternalChange() {
+        let harness = AutomaticHarness(rules: ["A": "FR", "B": "DE"])
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.clock.advance(by: 0.12)
+        harness.readbackAfterSelection = "ZH"
+
+        harness.submit("B")
+        harness.observeNotification()
+
+        XCTAssertEqual(harness.history["B"], "ZH")
+        XCTAssertEqual(harness.state.inputSource, "ZH")
+        XCTAssertNil(harness.state.pendingSelection)
+        XCTAssertEqual(harness.selected, ["FR", "DE"])
+    }
+
+    func testAcceptedReadbackDoesNotReuseAnIntentRetiredByTheContextEdgeRead() {
+        let harness = AutomaticHarness(rules: ["A": "FR", "B": "DE"])
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.clock.advance(by: 0.12)
+        harness.actual = "ZH"
+        harness.readbackAfterSelection = "FR"
+
+        harness.submit("B")
+        harness.observeNotification()
+
+        XCTAssertEqual(harness.history, ["A": "ZH", "B": "FR"])
+        XCTAssertEqual(harness.state.inputSource, "FR")
+        XCTAssertNil(harness.state.pendingSelection)
+        XCTAssertEqual(harness.selected, ["FR", "DE"])
+    }
+
+    func testAcceptedReadbackDoesNotAttributeARequestThatExpiresDuringSelection() {
+        let harness = AutomaticHarness(rules: ["A": "FR", "B": "DE"])
+        harness.selectionTakesEffect = false
+        harness.submit("A")
+        harness.clock.advance(by: 0.9)
+        harness.readbackAfterSelection = "FR"
+        harness.selectionDuration = 0.2
+
+        harness.submit("B")
+        harness.observeNotification()
+
+        XCTAssertEqual(harness.history["B"], "FR", "The old attribution window ended before this accepted readback")
+        XCTAssertEqual(harness.actual, "FR")
+        XCTAssertNil(harness.state.pendingSelection)
+        XCTAssertEqual(harness.selected, ["FR", "DE"])
     }
 
     func testManualSourceObservationUpdatesCacheWithoutSelectingAgain() {
@@ -571,7 +1295,7 @@ final class SourceReconciliationTests: XCTestCase {
                 SourceReconciliationCore.Dependencies(
                     readActual: { actual },
                     rule: { context in history[context].map { ($0, Reason.specified) } },
-                    select: { source, _ in
+                    select: { source, _, _ in
                         actual = source
                         selected.append(source)
                         return true
@@ -619,6 +1343,32 @@ final class SourceReconciliationTests: XCTestCase {
         XCTAssertEqual(harness.state.inputSourceChangeReason, .system)
         XCTAssertEqual(harness.selected, ["RU"])
         XCTAssertEqual(harness.cached, ["RU", "UA"])
+    }
+
+    /// These gate-only fixtures model a context that always needs a real
+    /// selection. Integration fixtures below resolve no-op contexts first.
+    private func selectionGate<Context>(
+        for _: Context.Type,
+        now: @escaping () -> TimeInterval,
+        schedule: @escaping SourceReconciliationCore.AutomaticContextGate<Context>.Schedule,
+        observeDeferred: @escaping (Context) -> Void,
+        apply: @escaping (Context) -> Void
+    ) -> SourceReconciliationCore.AutomaticContextGate<Context> {
+        weak var weakGate: SourceReconciliationCore.AutomaticContextGate<Context>?
+        let gate = SourceReconciliationCore.AutomaticContextGate<Context>(
+            now: now, schedule: schedule,
+            apply: { context in
+                guard let gate = weakGate else { return }
+                if gate.deferSelectionIfNeeded(context) {
+                    observeDeferred(context)
+                    return
+                }
+                gate.recordSelectionAttempt()
+                apply(context)
+            }
+        )
+        weakGate = gate
+        return gate
     }
 
     private func browserContext(path: String) -> AppKind {
@@ -683,20 +1433,27 @@ final class SourceReconciliationTests: XCTestCase {
         let actions = SourceReconciliationCore.SerializedActionRelay<SourceReconciliationCore.Action<String, String>>(
             onFault: { XCTFail("Unexpected action relay fault: \($0)") }
         )
-        private let actualSources = SourceReconciliationCore.ActualSourceTracker(initial: "EN")
-        private let rules: [String: String]
+        var rules: [String: String]
+        var usesHistoryForRules = false
         var actual = "EN"
         var selectionTakesEffect = true
+        var selectionAccepted = true
+        var readbackAfterSelection: String?
+        var selectionDuration: TimeInterval = 0
         var history: [String: String] = [:]
         var selected: [String] = []
+        var ruleLookups: [String] = []
+        var beforeRuleLookup: (String) -> Void = { _ in }
+        var onSelection: (String) -> Void = { _ in }
+        var automaticallyEnqueuesCorrections = true
+        var correctionRequests: [SourceReconciliationCore.LateCompletionCorrection<String, String>] = []
         @Published private(set) var state = SourceReconciliationCore.Snapshot(
             appKind: "A", inputSource: "EN", inputSourceChangeReason: Reason.noChanges
         )
-        lazy var gate = SourceReconciliationCore.AutomaticContextGate<String>(
+        lazy var gate = SourceReconciliationCore.AutomaticContextGate<SourceReconciliationCore.Action<String, String>>(
             now: { [weak self] in self?.clock.now ?? 0 }, schedule: clock.schedule,
-            observeDeferred: { [weak self] in _ = self?.actions.send(.contextObserved($0)) },
             beforeApplyingPending: { [weak self] in self?.observeNotification() },
-            apply: { [weak self] in _ = self?.actions.send(.appChanged($0)) }
+            apply: { [weak self] in _ = self?.actions.send($0) }
         )
 
         init(rules: [String: String]) {
@@ -706,30 +1463,71 @@ final class SourceReconciliationTests: XCTestCase {
                 dependencies: { [weak self] in
                     guard let self else { return nil }
                     return SourceReconciliationCore.Dependencies(
-                        readActual: { self.readActual() },
-                        rule: { self.rules[$0].map { ($0, Reason.specified) } },
-                        select: { source, _ in
-                            self.selected.append(source)
-                            if self.selectionTakesEffect { self.actual = source }
-                            // Match runtime: sample the actual result even if
-                            // the accepted request has not taken effect yet.
-                            _ = self.readActual()
-                            return true
+                        readActual: { self.actual },
+                        rule: { context in
+                            self.beforeRuleLookup(context)
+                            self.ruleLookups.append(context)
+                            let source = self.usesHistoryForRules ? self.history[context] ?? self.rules[context] : self.rules[context]
+                            return source.map { ($0, Reason.specified) }
+                        },
+                        select: { source, _, correction in
+                            InputSourceVM.selectIfNeeded(
+                                source, readActual: { self.actual },
+                                performSelection: { source in
+                                    InputSourceSwitcher.selectResolvedInputSource(
+                                        resolve: { source },
+                                        authorizeSelection: correction.map { request in
+                                            { request.allowsSelection(actual: self.actual, at: self.clock.now) }
+                                        },
+                                        onSelectionAttempt: {
+                                            if correction != nil { self.gate.recordSelectionAttempt() }
+                                        },
+                                        select: { source in
+                                            self.selected.append(source)
+                                            self.onSelection(source)
+                                            self.clock.now += self.selectionDuration
+                                            if let readback = self.readbackAfterSelection {
+                                                self.actual = readback
+                                            } else if self.selectionAccepted && self.selectionTakesEffect {
+                                                self.actual = source
+                                            }
+                                            return self.selectionAccepted
+                                        }
+                                    )
+                                },
+                                onSelectionAttempt: {
+                                    if correction == nil { self.gate.recordSelectionAttempt() }
+                                }
+                            )
                         },
                         cache: { self.history[$0] = $1 },
-                        noChanges: Reason.noChanges, system: Reason.system
+                        noChanges: Reason.noChanges, system: Reason.system,
+                        shouldDeferSelection: { context, changed in
+                            self.gate.deferSelectionIfNeeded(.appChanged(context), externalChangeDuringEvaluation: changed)
+                        },
+                        didFinishContext: { self.gate.cancelPending() },
+                        didObserveExternalChange: { self.gate.cancelPending() },
+                        now: { self.clock.now },
+                        enqueueLateCorrection: { request in
+                            self.correctionRequests.append(request)
+                            if self.automaticallyEnqueuesCorrections {
+                                self.actions.send(.correctLateSelection(request))
+                            }
+                        },
+                        hasPendingAutomaticSelection: { self.gate.hasPendingContext },
+                        shouldDeferLateCorrection: { self.gate.deferSelectionIfNeeded(.correctLateSelection($0)) }
                     )
                 }, sameContext: ==
             ).assign(to: &$state)
             actions.send(.start)
         }
 
-        private func readActual() -> String {
-            actualSources.observe(actual) { gate.cancelPending() }
+        func submit(_ context: String) {
+            gate.submit(.appChanged(context))
         }
 
         func observeNotification() {
-            actions.send(.inputSourceChanged(readActual()))
+            actions.send(.inputSourceChanged(actual))
         }
     }
 
@@ -741,6 +1539,7 @@ final class SourceReconciliationTests: XCTestCase {
         var actual = "EN"
         var rule: (inputSource: String, reason: Reason)?
         var selectionAccepted = true
+        var selectionTakesEffect = true
         var selected: [String] = []
         var cached: [String] = []
         var published: [Snapshot] = []
@@ -758,8 +1557,9 @@ final class SourceReconciliationTests: XCTestCase {
                     return SourceReconciliationCore.Dependencies(
                         readActual: { self.actual },
                         rule: { _ in self.rule },
-                        select: { source, _ in
+                        select: { source, _, _ in
                             self.selected.append(source)
+                            if self.selectionAccepted, self.selectionTakesEffect { self.actual = source }
                             return self.selectionAccepted
                         },
                         cache: { _, source in self.cached.append(source) },

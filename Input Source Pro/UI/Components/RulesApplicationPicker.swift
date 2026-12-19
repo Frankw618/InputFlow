@@ -4,6 +4,7 @@ struct ApplicationPicker: View {
     @Binding var selectedApp: Set<AppRule>
 
     @EnvironmentObject var preferencesVM: PreferencesVM
+    @EnvironmentObject var ruleSelection: PreferencesRuleSelection
 
     @FetchRequest(sortDescriptors: [NSSortDescriptor(key: "bundleName", ascending: true)])
     var appCustomizations: FetchedResults<AppRule>
@@ -24,9 +25,8 @@ struct ApplicationPicker: View {
             .listRowInsets(EdgeInsets())
         }
         .onAppear {
-            if let app = appCustomizations.first {
-                selectedApp.update(with: app)
-            }
+            ruleSelection.prepareApplications(first: appCustomizations.first,
+                                              in: preferencesVM.container.viewContext)
         }
     }
 }

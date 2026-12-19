@@ -19,27 +19,25 @@ final class InputSourceCoordinator {
     private let applicationVM: ApplicationVM
     private let preferencesVM: PreferencesVM
     private let inputSourceVM: InputSourceVM
-    private let actualSources: SourceReconciliationCore.ActualSourceTracker<InputSource>
     private let cancelBag = CancelBag()
     private let actions = SourceReconciliationCore.SerializedActionRelay<Action>(
         onFault: { fault in
             NSLog("InputFlow: input-source action relay TERMINAL FAULT %@; subsequent actions rejected until restart", String(describing: fault))
         }
     )
-    private lazy var automaticChanges = SourceReconciliationCore.AutomaticContextGate<AppKind>(
+    private lazy var automaticChanges = SourceReconciliationCore.AutomaticContextGate<Action>(
         now: { ProcessInfo.processInfo.systemUptime },
         schedule: { delay, action in
             let work = DispatchWorkItem { MainActor.assumeIsolated { action() } }
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
             return AnyCancellable { work.cancel() }
         },
-        observeDeferred: { [weak self] in _ = self?.actions.send(.contextObserved($0)) },
         beforeApplyingPending: { [weak self] in
             guard let self else { return }
-            let actual = self.observeActual(InputSource.getCurrentInputSource())
+            let actual = InputSource.getCurrentInputSource()
             self.actions.send(.inputSourceChanged(actual))
         },
-        apply: { [weak self] in _ = self?.actions.send(.appChanged($0)) }
+        apply: { [weak self] in _ = self?.actions.send($0) }
     )
 
     init(
@@ -51,7 +49,6 @@ final class InputSourceCoordinator {
         self.applicationVM = applicationVM
         self.inputSourceVM = inputSourceVM
         let initialSource = InputSource.getCurrentInputSource()
-        actualSources = .init(initial: initialSource)
         state = State(
             appKind: applicationVM.appKind,
             inputSource: initialSource,
@@ -63,31 +60,43 @@ final class InputSourceCoordinator {
     }
 
     private func watchCacheLifetime() {
-        applicationVM.$appsDiff
-            .sink { [weak self] appsDiff in
-                appsDiff.removed
-                    .compactMap { $0.bundleId() }
-                    .forEach { self?.preferencesVM.removeKeyboardCacheFor(bundleId: $0) }
-            }
-            .store(in: cancelBag)
+        Self.connectHistoryLifetime(
+            changes: applicationVM.$appsDiff.eraseToAnyPublisher(),
+            bundleIdentifier: { $0.bundleId() },
+            removeHistory: { [weak self] in self?.preferencesVM.removeKeyboardCacheFor(bundleId: $0) }
+        ).store(in: cancelBag)
 
         Self.restorePolicyChanges(preferencesVM.$preferences
             .map(\.isRestorePreviouslyUsedInputSource).eraseToAnyPublisher())
             .sink { [weak self] restore in self?.preferencesVM.pruneKeyboardCache(globalRestore: restore) }
             .store(in: cancelBag)
 
-        preferencesVM.runtimeRuleChanges
-            .sink { [weak self] _ in self?.preferencesVM.pruneKeyboardCache() }
-            .store(in: cancelBag)
     }
 
     static func restorePolicyChanges(_ values: AnyPublisher<Bool, Never>) -> AnyPublisher<Bool, Never> {
         values.removeDuplicates().dropFirst().eraseToAnyPublisher()
     }
 
-    @discardableResult
-    private func observeActual(_ source: InputSource) -> InputSource {
-        actualSources.observe(source) { automaticChanges.cancelPending() }
+    static func connectHistoryLifetime<Application: Hashable>(
+        changes: AnyPublisher<AppsDiff<Application>, Never>,
+        bundleIdentifier: @escaping (Application) -> String?,
+        removeHistory: @escaping (String) -> Void
+    ) -> AnyCancellable {
+        changes.sink { diff in
+            diff.exitedBundleIDs(bundleIdentifier: bundleIdentifier).forEach(removeHistory)
+        }
+    }
+
+    static func cacheObservedSource<Context, Source>(
+        context: Context, source: Source,
+        isTerminated: (Context) -> Bool,
+        write: (Context, Source) -> Void
+    ) {
+        // Lifecycle cleanup can precede a queued source/context observation.
+        // Skip the whole policy: it may remove history as well as save it, and
+        // an old instance must not alter a surviving/restarted instance's data.
+        guard !isTerminated(context) else { return }
+        write(context, source)
     }
 
     private func watchState() {
@@ -101,21 +110,40 @@ final class InputSourceCoordinator {
                 let preferencesVM = self.preferencesVM
                 let inputSourceVM = self.inputSourceVM
                 return SourceReconciliationCore.Dependencies(
-                    readActual: { self.observeActual(InputSource.getCurrentInputSource()) },
+                    readActual: { InputSource.getCurrentInputSource() },
                     rule: { app in
                         guard let status = preferencesVM.getAppAutoSwitchKeyboard(app) else { return nil }
                         return (status.inputSource, .appSpecified(status))
                     },
-                    select: { source, app in
-                        let accepted = inputSourceVM.select(inputSource: source, app: app?.getApp())
-                        // Record what actually happened before another context
-                        // arrives. Never substitute the requested source here.
-                        self.observeActual(InputSource.getCurrentInputSource())
-                        return accepted
+                    select: { source, app, correction in
+                        inputSourceVM.select(
+                            inputSource: source, app: app?.getApp(),
+                            authorizeSelection: correction.map { request in
+                                { request.allowsSelection(actual: InputSource.getCurrentInputSource(),
+                                                          at: ProcessInfo.processInfo.systemUptime) }
+                            },
+                            onSelectionAttempt: { self.automaticChanges.recordSelectionAttempt() }
+                        )
                     },
-                    cache: { app, source in preferencesVM.cacheKeyboardFor(app, keyboard: source) },
+                    cache: { app, source in
+                        Self.cacheObservedSource(
+                            context: app, source: source,
+                            isTerminated: { $0.getApp().isTerminated },
+                            write: { preferencesVM.cacheKeyboardFor($0, keyboard: $1) }
+                        )
+                    },
                     noChanges: .noChanges,
-                    system: .system
+                    system: .system,
+                    shouldDeferSelection: { context, changed in
+                        self.automaticChanges.deferSelectionIfNeeded(.appChanged(context), externalChangeDuringEvaluation: changed)
+                    },
+                    didFinishContext: { self.automaticChanges.cancelPending() },
+                    didObserveExternalChange: { self.automaticChanges.cancelPending() },
+                    enqueueLateCorrection: { self.actions.send(.correctLateSelection($0)) },
+                    hasPendingAutomaticSelection: { self.automaticChanges.hasPendingContext },
+                    shouldDeferLateCorrection: {
+                        self.automaticChanges.deferSelectionIfNeeded(.correctLateSelection($0))
+                    }
                 )
             },
             sameContext: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) }
@@ -130,14 +158,13 @@ final class InputSourceCoordinator {
                     self.actions.send(.contextObserved(nil))
                     return
                 }
-                self.automaticChanges.submit(context)
+                self.automaticChanges.submit(.appChanged(context))
             }
             .store(in: cancelBag)
 
         inputSourceVM.inputSourceChangesPublisher
             .sink { [weak self] source in
                 guard let self else { return }
-                self.observeActual(source)
                 self.actions.send(.inputSourceChanged(source))
             }
             .store(in: cancelBag)

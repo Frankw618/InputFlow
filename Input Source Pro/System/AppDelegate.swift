@@ -9,6 +9,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var inputSourceVM: InputSourceVM!
     var statusItemController: StatusItemController!
     var cursorLagFixModel: CursorLagFixModel!
+    var cursorServiceRecoveryModel: CursorServiceRecoveryModel!
     var loginItemModel: LoginItemModel!
     var settingsImportCoordinator: SettingsImportCoordinator!
 
@@ -45,6 +46,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var isHandlingURLs = false
     private var isPresentingURLWarning = false
     private var preferencesOpenWork: DispatchWorkItem?
+    private var preferencesOpenRevision: UInt64 = 0
 
     /// Timestamp of the most recent `inputflow://` action. An activation that
     /// lands within `urlActivationSuppressionWindow` of it is the foregrounding
@@ -106,6 +108,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             applicationVM: applicationVM,
             inputSourceVM: inputSourceVM
         )
+        cursorServiceRecoveryModel = CursorServiceRecoveryModel()
 
         statusItemController = StatusItemController(
             navigationVM: navigationVM,
@@ -114,14 +117,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             applicationVM: applicationVM,
             inputSourceVM: inputSourceVM,
             cursorLagFixModel: cursorLagFixModel,
+            cursorServiceRecoveryModel: cursorServiceRecoveryModel,
             loginItemModel: loginItemModel,
             settingsImportCoordinator: settingsImportCoordinator
         )
+        statusItemController.onPreferencesClosed = { [weak self] in
+            self?.cancelPendingPreferencesOpen()
+        }
         openPreferencesAtFirstLaunch()
         updateInstallVersionInfo()
 
         isReadyForURLs = true
         drainIncomingURLs()
+    }
+
+    func applicationWillTerminate(_: Notification) {
+        cursorServiceRecoveryModel?.stop()
     }
 
     func applicationDidBecomeActive(_: Notification) {
@@ -157,11 +168,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // grace window; a URL action that lands in the meantime records its
         // timestamp and cancels the Preferences open.
         guard preferencesOpenWork == nil else { return }
+        let requestedRevision = preferencesOpenRevision
         let work = DispatchWorkItem { [weak self] in
-            self?.preferencesOpenWork = nil
+            guard let self, self.preferencesOpenRevision == requestedRevision else { return }
+            self.preferencesOpenWork = nil
             // A save panel, alert, or sheet may have appeared during the grace
             // period. Never raise Settings over an interaction already in progress.
-            guard let self, self.shouldRunApplication, self.isReadyForURLs,
+            guard self.shouldRunApplication, self.isReadyForURLs,
                   NSApp.modalWindow == nil,
                   !NSApp.windows.contains(where: { $0.attachedSheet != nil })
             else { return }
@@ -189,8 +202,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         guard preferencesVM.preferences.prevInstalledBuildVersion != preferencesVM.preferences.buildVersion else { return }
         // Launch Services may deliver an import URL just after didFinishLaunching.
         // Leave the confirmation in control instead of first raising Settings.
+        let requestedRevision = preferencesOpenRevision
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.urlActivationGrace) { [weak self] in
-            guard let self, self.shouldRunApplication, self.isReadyForURLs,
+            guard let self, self.preferencesOpenRevision == requestedRevision,
+                  self.shouldRunApplication, self.isReadyForURLs,
                   self.lastURLActionAt == nil, self.pendingURLs.isEmpty,
                   NSApp.modalWindow == nil,
                   !NSApp.windows.contains(where: { $0.attachedSheet != nil })
@@ -203,6 +218,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func updateInstallVersionInfo() {
         guard shouldRunApplication, preferencesVM != nil else { return }
         preferencesVM.preferences.prevInstalledBuildVersion = preferencesVM.preferences.buildVersion
+    }
+
+    @MainActor
+    private func cancelPendingPreferencesOpen() {
+        preferencesOpenRevision &+= 1
+        preferencesOpenWork?.cancel()
+        preferencesOpenWork = nil
     }
 
     @MainActor

@@ -4,6 +4,7 @@ import Combine
 @MainActor
 class StatusItemController {
     let cursorLagFixModel: CursorLagFixModel
+    let cursorServiceRecoveryModel: CursorServiceRecoveryModel
     let loginItemModel: LoginItemModel
     let settingsImportCoordinator: SettingsImportCoordinator
     let navigationVM: NavigationVM
@@ -13,21 +14,28 @@ class StatusItemController {
     let inputSourceVM: InputSourceVM
 
     var statusItem: NSStatusItem?
-    var hasPreferencesShown = false
+    var onPreferencesClosed: (() -> Void)?
     private var visibilitySubscription: AnyCancellable?
 
     var addRuleMenu: NSMenuItem? {
         guard let app = applicationVM.appKind?.getApp() else { return nil }
+        let sources = InputSource.sources
+        let selection = RuleMenuSelection(
+            changes: preferencesVM.runtimeRuleChanges,
+            inputSourceKeyPath: \AppRule.inputSourceId,
+            lookup: { [preferencesVM] in preferencesVM.getAppCustomization(app: app) },
+            resolveSourceID: Self.sourceResolver(in: sources)
+        )
 
         var items: [NSMenuItem] = [
-            AppRuleMenuItem(app: app, preferencesVM: preferencesVM, inputSourceVM: inputSourceVM, inputSource: nil),
+            AppRuleMenuItem(app: app, preferencesVM: preferencesVM, inputSourceVM: inputSourceVM, inputSource: nil, selection: selection),
             NSMenuItem.separator(),
         ]
 
         items[0].toolTip = "Default Keyboard Tooltip".i18n()
 
-        items += InputSource.sources.map {
-            AppRuleMenuItem(app: app, preferencesVM: preferencesVM, inputSourceVM: inputSourceVM, inputSource: $0)
+        items += sources.map {
+            AppRuleMenuItem(app: app, preferencesVM: preferencesVM, inputSourceVM: inputSourceVM, inputSource: $0, selection: selection)
         }
 
         items
@@ -58,6 +66,13 @@ class StatusItemController {
         else { return nil }
 
         let app = appKind.getApp()
+        let sources = InputSource.sources
+        let selection = RuleMenuSelection(
+            changes: preferencesVM.runtimeRuleChanges,
+            inputSourceKeyPath: \BrowserRule.inputSourceId,
+            lookup: { [preferencesVM] in preferencesVM.getBrowserRule(url: browserURL) },
+            resolveSourceID: Self.sourceResolver(in: sources)
+        )
 
         var items: [NSMenuItem] = [
             BrowserRuleMenuItem(
@@ -65,20 +80,22 @@ class StatusItemController {
                 url: browserURL,
                 preferencesVM: preferencesVM,
                 inputSourceVM: inputSourceVM,
-                inputSource: nil
+                inputSource: nil,
+                selection: selection
             ),
             NSMenuItem.separator(),
         ]
 
         items[0].toolTip = "Default Keyboard Tooltip".i18n()
 
-        items += InputSource.sources.map {
+        items += sources.map {
             BrowserRuleMenuItem(
                 app: app,
                 url: browserURL,
                 preferencesVM: preferencesVM,
                 inputSourceVM: inputSourceVM,
-                inputSource: $0
+                inputSource: $0,
+                selection: selection
             )
         }
 
@@ -96,6 +113,15 @@ class StatusItemController {
             title: String(format: "Default Keyboard for %@".i18n(), host),
             submenuItems: items
         )
+    }
+
+    private static func sourceResolver(in sources: [InputSource]) -> (String?) -> String? {
+        let identifiers = sources.map { (sourceID: $0.id, inputModeID: $0.inputModeID) }
+        return { rawID in
+            guard let rawID, !rawID.isEmpty,
+                  let index = InputSource.resolvedSourceIndex(rawID, in: identifiers) else { return nil }
+            return sources[index].persistentIdentifier
+        }
     }
 
     var settingsMenu: NSMenuItem? {
@@ -134,8 +160,10 @@ class StatusItemController {
         permissionsVM: self.permissionsVM,
         preferencesVM: self.preferencesVM,
         cursorLagFixModel: self.cursorLagFixModel,
+        cursorServiceRecoveryModel: self.cursorServiceRecoveryModel,
         loginItemModel: self.loginItemModel,
-        settingsImportCoordinator: self.settingsImportCoordinator
+        settingsImportCoordinator: self.settingsImportCoordinator,
+        didClose: { [weak self] in self?.onPreferencesClosed?() }
     )
 
     init(
@@ -145,10 +173,12 @@ class StatusItemController {
         applicationVM: ApplicationVM,
         inputSourceVM: InputSourceVM,
         cursorLagFixModel: CursorLagFixModel,
+        cursorServiceRecoveryModel: CursorServiceRecoveryModel,
         loginItemModel: LoginItemModel,
         settingsImportCoordinator: SettingsImportCoordinator
     ) {
         self.cursorLagFixModel = cursorLagFixModel
+        self.cursorServiceRecoveryModel = cursorServiceRecoveryModel
         self.loginItemModel = loginItemModel
         self.settingsImportCoordinator = settingsImportCoordinator
         self.navigationVM = navigationVM
@@ -186,18 +216,6 @@ class StatusItemController {
     @objc func openPreferences() {
         NSApp.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
-        if let window = preferencesWindowController.window {
-            DispatchQueue.main.async {
-                if !self.hasPreferencesShown {
-                    self.hasPreferencesShown = true
-                    // Resolve SwiftUI's initial window size before centering it.
-                    window.updateConstraintsIfNeeded()
-                    window.layoutIfNeeded()
-                    window.center()
-                }
-                
-                window.makeKeyAndOrderFront(nil)
-            }
-        }
+        preferencesWindowController.showPreferences()
     }
 }

@@ -3,7 +3,7 @@
 "Quit" = "종료";
 "Default Keyboard for %@" = "%@에 대한 기본 키보드";
 "Current App" = "현재 앱";
-"Default Keyboard Tooltip" = "공백 (기본값)을 두면 InputFlow가 키보드를 전환하지 않습니다";
+"Default Keyboard Tooltip" = "비워 두면 이 규칙의 기본 입력 소스를 지정하지 않습니다. 적용 가능한 다른 기본 설정과 복원 전략은 계속 적용됩니다.";
 "Default" = "기본값";
 
 "General" = "일반";
@@ -134,3 +134,53 @@
 "Import Request Limit Message" = "한 번에 너무 많은 요청이 도착했거나 요청이 너무 커서 일부 요청을 건너뛰었습니다. 해당 파일을 하나씩 다시 가져오세요.";
 
 "The URL regular expression exceeds the 16 KiB limit." = "URL 정규식이 16 KiB 한도를 초과합니다.";
+
+// Cursor service recovery
+"Cursor Service Recovery" = "입력 지연 복구";
+"Cursor Service Recovery Description" = "입력 커서 서비스를 모니터링하고 응답하지 않는 상태가 지속되면 자동으로 재설정합니다. 시스템 커서와 입력 소스 표시는 유지됩니다.";
+"Cursor Service Recovery Mode" = "복구 모드";
+"Cursor Service Recovery Off" = "끄기";
+"Cursor Service Recovery Observe" = "모니터링만";
+"Cursor Service Recovery Automatic" = "자동 복구";
+"Cursor Service Recovery Observation Description" = "모니터링 모드에서는 서비스 상태만 기록하며 서비스를 재설정하지 않습니다.";
+"Cursor Service Recovery Last Recovery" = "최근 복구";
+"Cursor Recovery Status Off" = "복구가 꺼져 있습니다";
+"Cursor Recovery Status Suspended" = "현재 세션이 비활성 상태여서 일시 중지되었습니다";
+"Cursor Recovery Status Warming Up" = "세션이 안정될 때까지 기다리는 중입니다";
+"Cursor Recovery Status Monitoring" = "커서 서비스를 모니터링하고 있습니다";
+"Cursor Recovery Status Healthy" = "커서 서비스가 정상적으로 응답하고 있습니다";
+"Cursor Recovery Status Absent" = "커서 서비스를 기다리는 중입니다";
+"Cursor Recovery Status Unavailable" = "서비스의 응답 여부를 확인할 수 없습니다";
+"Cursor Recovery Status Suspected" = "서비스가 멈췄는지 확인하는 중입니다";
+"Cursor Recovery Status Would Recover" = "지속적인 응답 없음이 감지되었습니다. 현재는 모니터링만 수행합니다.";
+"Cursor Recovery Status Waiting Exit" = "이전 서비스가 종료될 때까지 기다리는 중입니다";
+"Cursor Recovery Status Waiting Replacement" = "macOS가 커서 서비스를 복원할 때까지 기다리는 중입니다";
+"Cursor Recovery Status Recovered" = "커서 서비스가 복구되었습니다";
+"Cursor Recovery Status Cooldown" = "다음 복구 확인까지 기다리는 중입니다";
+"Cursor Service Recovery Next Check" = "다음 복구 확인";
+"Cursor Recovery Status Retry Scheduled" = "복구할 수 있는지 자동으로 다시 확인합니다";
+"Cursor Recovery Status Rate Limited" = "복구 시도 횟수 제한이 해제될 때까지 기다리는 중입니다";
+"Cursor Recovery Status Needs Attention" = "자동 복구에 조치가 필요합니다";
+"Cursor Recovery Status Original Did Not Exit" = "이전 서비스가 아직 종료되지 않았습니다";
+"Cursor Recovery Status Worker Blocked" = "시스템 확인 작업이 반환되지 않고 있습니다";
+"Cursor Recovery Detail Original Did Not Exit" = "재설정을 요청했지만 동일한 서비스가 아직 존재합니다. 다시 재설정하지 않고 모니터링을 계속합니다.";
+"Cursor Recovery Detail Worker Blocked" = "시스템 확인 작업이 아직 멈춰 있습니다. 작업이 반환되면 모니터링을 재개합니다. InputFlow를 다시 시작해야 할 수 있습니다.";
+"Cursor Recovery Detail Rate Limited" = "모니터링은 계속됩니다. 복구 시도 횟수가 확보되면 복구할 수 있는지 자동으로 다시 확인합니다.";
+"Cursor Recovery Issue Process Changed" = "확인 도중 서비스가 변경되었습니다. 서비스의 식별 정보를 다시 확인해야 합니다.";
+"Cursor Recovery Issue Invalid Response" = "시스템 확인에서 불완전한 정보가 반환되었습니다. 서비스를 확인할 수 있을 때까지 복구를 기다립니다.";
+"Cursor Recovery Issue Ambiguous Targets" = "여러 커서 서비스가 발견되었습니다. 하나의 서비스를 특정할 수 있을 때까지 복구를 기다립니다.";
+"Cursor Recovery Issue Detector Unavailable" = "현재 macOS 버전에는 자동 복구에 필요한 감지 기능이 없습니다.";
+"Cursor Recovery Issue Process Not Registered" = "서비스가 아직 시스템 응답 확인을 받을 수 있는 상태가 아닙니다.";
+"Cursor Recovery Issue Connection Unavailable" = "서비스 응답을 확인하는 시스템 연결을 일시적으로 사용할 수 없습니다.";
+"Cursor Recovery Issue Deadline Exceeded" = "시스템 확인 작업에 시간이 너무 오래 걸렸습니다.";
+"Cursor Recovery Issue Observation Timed Out" = "서비스 모니터링 확인에 시간이 너무 오래 걸렸습니다.";
+"Cursor Recovery Issue Preparation Timed Out" = "재설정 전 확인에 시간이 너무 오래 걸렸습니다. 재설정은 수행되지 않았습니다.";
+"Cursor Recovery Issue Observation Unavailable" = "서비스 모니터링 확인을 완료할 수 없습니다.";
+"Cursor Recovery Issue Preparation Failed" = "서비스 재설정 전에 필요한 확인을 완료할 수 없습니다.";
+"Cursor Recovery Issue Invalid User Context" = "복구하려면 InputFlow를 권한을 높이지 않은 현재 사용자로 실행해야 합니다.";
+"Cursor Recovery Issue Enumeration Failed" = "현재 프로세스 목록을 확인할 수 없습니다.";
+"Cursor Recovery Issue Identity Unavailable" = "프로세스의 식별 정보를 확인할 수 없습니다. 대상을 특정할 수 있을 때까지 복구를 기다립니다.";
+"Cursor Recovery Issue Responsiveness Unavailable" = "시스템이 서비스의 응답 여부를 확인할 수 없습니다.";
+"Cursor Recovery Issue Signal Denied" = "macOS가 서비스 재설정 권한을 거부했습니다. 모니터링은 계속됩니다.";
+"Cursor Recovery Issue Signal Failed" = "macOS가 서비스를 재설정하지 못했습니다. 모니터링은 계속됩니다.";
+"Cursor Recovery Issue Operation Pending" = "백그라운드 시스템 확인 작업이 아직 반환되지 않았습니다. 완료를 기다리고 있습니다.";
