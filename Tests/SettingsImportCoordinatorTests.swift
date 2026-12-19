@@ -16,6 +16,32 @@ final class SettingsImportCoordinatorTests: XCTestCase {
     }
 
     @MainActor
+    func testFailedRecoveryReadbackRemovesOnlyTheNewUnverifiedFile() throws {
+        let older = directory.appendingPathComponent("verified.json")
+        let next = directory.appendingPathComponent("new.json")
+        let data = Self.recoveryData()
+        try data.write(to: older)
+        for _ in 0..<100 {
+            XCTAssertThrowsError(try SettingsImportCoordinator.writeVerifiedRecoveryBackup(data, to: next, read: { _ in
+                throw CocoaError(.fileReadNoPermission)
+            })) { error in
+                XCTAssertEqual((error as? CocoaError)?.code, .fileReadNoPermission)
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: next.path))
+        }
+        XCTAssertEqual(try Data(contentsOf: older), data)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), ["verified.json"])
+    }
+
+    @MainActor
+    func testRecoveryVerificationNeverOverwritesAnExistingFile() throws {
+        let existing = directory.appendingPathComponent("existing.json")
+        try Data("keep".utf8).write(to: existing)
+        XCTAssertThrowsError(try SettingsImportCoordinator.writeVerifiedRecoveryBackup(Self.recoveryData(), to: existing))
+        XCTAssertEqual(try Data(contentsOf: existing), Data("keep".utf8))
+    }
+
+    @MainActor
     func testCancelledConfirmationDoesNotExportOrApplyAnything() throws {
         var exports = 0
         var applies = 0
@@ -216,6 +242,85 @@ final class SettingsImportCoordinatorTests: XCTestCase {
         coordinator.requestImport(from: sourceURL)
         XCTAssertEqual(events, ["confirm", "backup", "apply", "result", "confirm", "backup", "apply", "result"])
         XCTAssertFalse(coordinator.isBusy)
+    }
+
+    @MainActor
+    func testImportFloodDuringConfirmationHasBoundedFIFOAndOneWarning() {
+        var reads: [URL] = []
+        var warnings = 0
+        var confirmations = 0
+        var coordinator: SettingsImportCoordinator!
+        defer { coordinator = nil }
+        coordinator = SettingsImportCoordinator(
+            backupDirectory: backupDirectory,
+            readBackup: { url in reads.append(url); return self.makeBackup() },
+            exportCurrentSettings: { XCTFail("Cancelled imports must not export"); return Data() },
+            applyBackup: { _ in XCTFail("Cancelled imports must not apply") },
+            updateLoginSetting: { _ in XCTFail("No login change"); return false },
+            confirm: { _ in
+                confirmations += 1
+                if confirmations == 1 {
+                    for index in 0..<1_000 {
+                        coordinator.requestImport(from: self.directory.appendingPathComponent("queued-\(index).json"))
+                    }
+                }
+                return false
+            },
+            present: { _, _, style in
+                XCTAssertEqual(style, .warning)
+                warnings += 1
+                // A nested overload notice must not start another queue.
+                coordinator.requestImport(from: self.sourceURL)
+            }
+        )
+        coordinator.requestImport(from: sourceURL)
+        XCTAssertEqual(reads, [sourceURL] + (0..<16).map { directory.appendingPathComponent("queued-\($0).json") })
+        XCTAssertEqual(warnings, 1)
+        XCTAssertFalse(coordinator.isBusy)
+        coordinator.requestImport(from: sourceURL)
+        XCTAssertEqual(confirmations, 18)
+        XCTAssertEqual(warnings, 1)
+    }
+
+    @MainActor
+    func testContinuouslyReplenishedImportsStopAtDrainLimit() {
+        var confirmations = 0
+        var warnings = 0
+        var coordinator: SettingsImportCoordinator!
+        defer { coordinator = nil }
+        coordinator = SettingsImportCoordinator(
+            backupDirectory: backupDirectory,
+            readBackup: { _ in self.makeBackup() },
+            exportCurrentSettings: { XCTFail("Cancelled"); return Data() },
+            applyBackup: { _ in XCTFail("Cancelled") },
+            updateLoginSetting: { _ in false },
+            confirm: { _ in
+                confirmations += 1
+                coordinator.requestImport(from: self.sourceURL)
+                return false
+            },
+            present: { _, _, _ in warnings += 1 }
+        )
+        coordinator.requestImport(from: sourceURL)
+        XCTAssertEqual(confirmations, 32)
+        XCTAssertEqual(warnings, 1)
+        XCTAssertFalse(coordinator.isBusy)
+    }
+
+    @MainActor
+    func testDuplicatePendingImportsShareOneConfirmation() {
+        var confirmations = 0
+        var coordinator: SettingsImportCoordinator!
+        defer { coordinator = nil }
+        coordinator = makeCoordinator(confirm: { _ in
+            confirmations += 1
+            if confirmations == 1 {
+                for _ in 0..<1_000 { coordinator.requestImport(from: self.sourceURL) }
+            }
+            return false
+        })
+        coordinator.requestImport(from: sourceURL)
+        XCTAssertEqual(confirmations, 2)
     }
 
     @MainActor

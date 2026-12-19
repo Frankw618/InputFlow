@@ -7,6 +7,46 @@ enum AppURLScheme {
     static let scheme = "inputflow"
 }
 
+/// Modal dialogs can admit more URL events through AppKit's nested run loop.
+/// Bound both retained requests and work in one drain; repeated pending URLs
+/// share one confirmation. No setting is changed merely by admission.
+struct PendingURLRequests {
+    enum Admission: Equatable { case queued, duplicate, rejected }
+    static let maximumPending = 16
+    static let maximumPerDrain = 32
+    static let maximumURLBytes = 16 * 1024
+    private var urls: [URL] = []
+    private(set) var overflowed = false
+    var isEmpty: Bool { urls.isEmpty }
+
+    @discardableResult
+    mutating func append(_ url: URL) -> Admission {
+        guard url.absoluteString.utf8.count <= Self.maximumURLBytes else {
+            overflowed = true
+            return .rejected
+        }
+        if urls.contains(url) { return .duplicate }
+        guard urls.count < Self.maximumPending else {
+            overflowed = true
+            return .rejected
+        }
+        urls.append(url)
+        return .queued
+    }
+
+    mutating func popFirst() -> URL? {
+        guard !urls.isEmpty else { return nil }
+        return urls.removeFirst()
+    }
+
+    mutating func finishDrain() -> Bool {
+        let rejected = overflowed || !urls.isEmpty
+        urls.removeAll()
+        overflowed = false
+        return rejected
+    }
+}
+
 /// The parsed meaning of an incoming `inputflow://` URL.
 ///
 /// Parsing never throws: URLs that aren't ours resolve to `.unsupported`, and a

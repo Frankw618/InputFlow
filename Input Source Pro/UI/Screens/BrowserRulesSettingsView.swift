@@ -1,3 +1,4 @@
+import CoreData
 import SwiftUI
 
 struct BrowserRulesSettingsView: View {
@@ -106,6 +107,30 @@ struct BrowserRulesSettingsView: View {
                 )
             }
         }
+        .onReceive(NotificationCenter.default.publisher(
+            for: .NSManagedObjectContextObjectsDidChange,
+            object: preferencesVM.container.viewContext
+        )) { _ in
+            refreshSelection()
+        }
+        .onReceive(preferencesVM.runtimeRuleChanges) { _ in
+            refreshSelection()
+        }
+    }
+
+    private func refreshSelection() {
+        selectedRules = Self.selectionAfterCommittedChanges(selectedRules, in: preferencesVM.container.viewContext)
+    }
+
+    @MainActor
+    static func selectionAfterCommittedChanges(
+        _ selection: Set<BrowserRule>,
+        in context: NSManagedObjectContext
+    ) -> Set<BrowserRule> {
+        // A failed transaction can restore a pending deletion. Drop stale
+        // references only once the save/rollback boundary has completed.
+        guard !context.hasChanges else { return selection }
+        return selection.filter { !$0.isDeleted && $0.managedObjectContext === context }
     }
 
     func addRule() {

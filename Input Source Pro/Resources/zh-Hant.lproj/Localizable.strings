@@ -132,3 +132,8 @@
 "The settings backup must be a regular file." = "設定備份必須是一般檔案。";
 
 "The settings backup exceeds the 10 MiB limit." = "設定備份超過了 10 MiB 的大小限制。";
+
+"Import Request Limit Reached" = "匯入請求超出限制";
+"Import Request Limit Message" = "同時收到的匯入請求過多，或請求過大，部分請求已略過。請逐一重新匯入這些檔案。";
+
+"The URL regular expression exceeds the 16 KiB limit." = "網址正規表示式超過 16 KiB 限制。";

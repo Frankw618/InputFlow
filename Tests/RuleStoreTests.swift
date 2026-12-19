@@ -1,10 +1,68 @@
 import AppKit
+import Combine
 import CoreData
 import XCTest
 @testable import Input_Source_Pro
 
 @MainActor
 final class RuleStoreTests: XCTestCase {
+    func testBrowserSelectionClearsAfterCommittedImportNotification() throws {
+        let context = try makeContext()
+        let oldRule = makeRule(in: context, type: .domain, value: "old.example")
+        try context.save()
+        var selection: Set<BrowserRule> = [oldRule]
+        let notifier = RuntimeRuleChangeNotifier()
+        let token = notifier.changes.sink {
+            selection = BrowserRulesSettingsView.selectionAfterCommittedChanges(selection, in: context)
+        }
+        defer { token.cancel() }
+
+        let sourceContext = try makeContext()
+        let newRule = makeRule(in: sourceContext, type: .domain, value: "new.example")
+        let backup = SettingsBackup(
+            app: .unknown, preferences: SettingsBackupPreferences(), appRules: [],
+            browserRules: [SettingsBackupBrowserRule(newRule)]
+        )
+        try backup.replaceRules(in: context)
+        XCTAssertFalse(context.hasChanges)
+        // PreferencesVM.importSettingsBackup sends this only after replacement
+        // commits; the selection must not retain the detached old rule then.
+        notifier.notify()
+
+        XCTAssertTrue(selection.isEmpty)
+        XCTAssertEqual(try context.fetch(BrowserRule.fetchRequest()).map(\.value), ["new.example"])
+    }
+
+    func testBrowserSelectionSurvivesRollbackButDropsCommittedDeletion() throws {
+        let context = try makeContext()
+        let rule = makeRule(in: context, type: .domain, value: "example.com")
+        try context.save()
+        var selection: Set<BrowserRule> = [rule]
+        let notifier = RuntimeRuleChangeNotifier()
+        let contextToken = NotificationCenter.default.publisher(
+            for: .NSManagedObjectContextObjectsDidChange, object: context
+        ).sink { _ in
+            selection = BrowserRulesSettingsView.selectionAfterCommittedChanges(selection, in: context)
+        }
+        let ruleToken = notifier.changes.sink {
+            selection = BrowserRulesSettingsView.selectionAfterCommittedChanges(selection, in: context)
+        }
+        defer { contextToken.cancel(); ruleToken.cancel() }
+
+        context.delete(rule)
+        context.processPendingChanges()
+        XCTAssertTrue(context.hasChanges)
+        XCTAssertEqual(selection, [rule])
+        context.rollback()
+        context.processPendingChanges()
+        XCTAssertFalse(context.hasChanges)
+        XCTAssertEqual(selection, [rule])
+
+        try RuleStore.performChanges(in: context) { context.delete(rule) }
+        notifier.notify()
+        XCTAssertTrue(selection.isEmpty)
+    }
+
     func testMenuChangePreservesSuffixAndRegexScope() throws {
         for (type, value) in [(BrowserRuleType.domainSuffix, "example.com"), (.urlRegex, #"^https://.*\.example\.com/"#)] {
             let context = try makeContext()
@@ -157,6 +215,17 @@ final class RuleStoreTests: XCTestCase {
         XCTAssertTrue(unmatched.isComplete)
         XCTAssertNil(unmatched.rule)
         guard case .noMatch = unmatched else { return XCTFail("Expected a completed no-match lookup") }
+    }
+
+    func testOversizedLegacyRegexDoesNotFallThroughToALowerPriorityRule() throws {
+        let context = try makeContext()
+        let oversized = makeRule(in: context, type: .urlRegex, value: String(repeating: "a", count: 16_385))
+        let lower = makeRule(in: context, type: .domain, value: "example.com")
+        let result = BrowserRule.lookup(matching: URL(string: "https://example.com")!,
+                                        inPriorityOrder: [oversized, lower])
+        XCTAssertFalse(result.isComplete)
+        XCTAssertNil(result.rule)
+        guard case .unavailable = result else { return XCTFail("Expected an unresolved higher-priority rule") }
     }
 
     func testMenuTimeoutNeitherUpdatesALowerRuleNorInsertsANewRule() throws {

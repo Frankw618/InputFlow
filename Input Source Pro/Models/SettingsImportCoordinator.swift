@@ -22,7 +22,8 @@ final class SettingsImportCoordinator: ObservableObject {
     }
 
     @Published private(set) var isBusy = false
-    private var pendingURLs: [URL] = []
+    private var pendingURLs = PendingURLRequests()
+    private var isPresentingQueueWarning = false
     private let readBackup: (URL) throws -> SettingsBackup
     private let exportCurrentSettings: () throws -> Data
     private let applyBackup: (SettingsBackup) throws -> Void
@@ -70,15 +71,19 @@ final class SettingsImportCoordinator: ObservableObject {
     }
 
     func requestImport(from url: URL) {
+        // Do not let the overload notice itself become another admission loop.
+        guard !isPresentingQueueWarning else { return }
         pendingURLs.append(url)
         guard !isBusy else { return }
         isBusy = true
         defer { isBusy = false }
 
-        // AppKit modal alerts run a nested event loop. Requests arriving during
-        // one confirmation are queued, so each gets its own confirmation later.
-        while !pendingURLs.isEmpty {
-            let nextURL = pendingURLs.removeFirst()
+        // Each admitted request gets its own confirmation, with finite work
+        // even when every nested dialog receives another external request.
+        var processed = 0
+        while processed < PendingURLRequests.maximumPerDrain,
+              let nextURL = pendingURLs.popFirst() {
+            processed += 1
             do {
                 switch try performImport(from: nextURL) {
                 case .cancelled:
@@ -95,6 +100,11 @@ final class SettingsImportCoordinator: ObservableObject {
             } catch {
                 present("Import Settings Failed".i18n(), error.localizedDescription, .critical)
             }
+        }
+        if pendingURLs.finishDrain() {
+            isPresentingQueueWarning = true
+            defer { isPresentingQueueWarning = false }
+            present("Import Request Limit Reached".i18n(), "Import Request Limit Message".i18n(), .warning)
         }
     }
 
@@ -130,13 +140,29 @@ final class SettingsImportCoordinator: ObservableObject {
         formatter.dateFormat = "yyyy-MM-dd-HHmmssSSS"
         let name = "settings-backup-\(formatter.string(from: now()))-\(UUID().uuidString.lowercased()).json"
         let url = backupDirectory.appendingPathComponent(name)
-        try data.write(to: url, options: .atomic)
-        // Read the bytes back before any destructive import can begin.
-        let storedData = try SettingsBackup.readData(from: url)
-        guard storedData == data else { throw CocoaError(.fileWriteUnknown) }
-        _ = try SettingsBackup.decode(from: storedData)
+        try Self.writeVerifiedRecoveryBackup(data, to: url)
         pruneRecoveryBackups(preserving: url)
         return url
+    }
+
+    static func writeVerifiedRecoveryBackup(
+        _ data: Data,
+        to url: URL,
+        read: (URL) throws -> Data = SettingsBackup.readData
+    ) throws {
+        // This path is a newly allocated UUID, never an existing recovery file.
+        guard !FileManager.default.fileExists(atPath: url.path) else { throw CocoaError(.fileWriteFileExists) }
+        do {
+            try data.write(to: url, options: .atomic)
+            let storedData = try read(url)
+            guard storedData == data else { throw CocoaError(.fileWriteUnknown) }
+            _ = try SettingsBackup.decode(from: storedData)
+        } catch {
+            // Failed readback must not accumulate one unverified file per retry.
+            // Keep every older verified backup and preserve the original error.
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
     }
 
     private func pruneRecoveryBackups(preserving currentURL: URL) {

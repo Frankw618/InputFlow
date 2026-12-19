@@ -129,3 +129,8 @@
 "The settings backup must be a regular file." = "설정 백업은 일반 파일이어야 합니다.";
 
 "The settings backup exceeds the 10 MiB limit." = "설정 백업이 10 MiB 크기 제한을 초과했습니다.";
+
+"Import Request Limit Reached" = "가져오기 요청 한도에 도달했습니다";
+"Import Request Limit Message" = "한 번에 너무 많은 요청이 도착했거나 요청이 너무 커서 일부 요청을 건너뛰었습니다. 해당 파일을 하나씩 다시 가져오세요.";
+
+"The URL regular expression exceeds the 16 KiB limit." = "URL 정규식이 16 KiB 한도를 초과합니다.";

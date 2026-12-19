@@ -1,10 +1,57 @@
 import Combine
+import CombineExt
 import AXSwift
 import XCTest
 @testable import Input_Source_Pro
 
 @MainActor
 final class ApplicationObservationTests: XCTestCase {
+    func testRepeatedContextReplacementCancelsAndReleasesPreviousObservation() {
+        let events = PassthroughSubject<Void, Never>()
+        var current: String? = "initial"
+        var activeObservations = 0
+        var peakObservations = 0
+        var cancellations = 0
+        var probes: [WeakObservationResource] = []
+        let token = ApplicationObservation.updates(
+            configurations: Just(true).eraseToAnyPublisher(),
+            events: { _ in events.eraseToAnyPublisher() },
+            currentApplication: { _ in current },
+            observe: { app, _ in
+                // Use the same callback adapter as watchAX, with an isolated
+                // resource taking the place of the real system observer.
+                AnyPublisher<String, Never>.create { observer in
+                    let resource = ObservationResource()
+                    probes.append(WeakObservationResource(resource))
+                    activeObservations += 1
+                    peakObservations = max(peakObservations, activeObservations)
+                    observer.send(app)
+                    return AnyCancellable {
+                        withExtendedLifetime(resource) {
+                            activeObservations -= 1
+                            cancellations += 1
+                        }
+                    }
+                }
+            }
+        ).sink { _ in }
+
+        for id in 1...1_000 {
+            current = "app-\(id)"
+            events.send(())
+        }
+        XCTAssertEqual(activeObservations, 1)
+        XCTAssertEqual(peakObservations, 1)
+        XCTAssertTrue(probes.dropLast().allSatisfy { $0.value == nil })
+
+        current = nil
+        events.send(())
+        token.cancel()
+        XCTAssertEqual(activeObservations, 0)
+        XCTAssertEqual(cancellations, 1_001)
+        XCTAssertTrue(probes.allSatisfy { $0.value == nil })
+    }
+
     func testPanelFocusOverridesFrontmostHostIncludingInputFlowSettings() {
         for host in ["com.openai.codex", "com.frank.InputFlow"] {
             XCTAssertEqual(ApplicationObservation.currentApplication(
@@ -259,5 +306,12 @@ final class ApplicationObservationTests: XCTestCase {
         current = "app"
         events.send(())
         XCTAssertEqual(observed, ["app", nil, "app"])
+    }
+
+    private final class ObservationResource {}
+
+    private final class WeakObservationResource {
+        weak var value: ObservationResource?
+        init(_ value: ObservationResource) { self.value = value }
     }
 }

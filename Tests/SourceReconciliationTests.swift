@@ -12,6 +12,60 @@ final class SourceReconciliationTests: XCTestCase {
     private typealias Action = SourceReconciliationCore.Action<AppKind, String>
     private typealias Snapshot = SourceReconciliationCore.Snapshot<AppKind, String, Reason>
 
+    func testAutomaticGateRetainsOnlyLatestPendingContextAndReleasesItOnCancellation() {
+        let clock = GateClock()
+        var probes: [WeakLifetimeProbe] = []
+        let gate = SourceReconciliationCore.AutomaticContextGate<LifetimeProbe>(
+            now: { clock.now }, schedule: clock.schedule,
+            observeDeferred: { _ in }, apply: { _ in }
+        )
+        func submit(_ id: Int) {
+            let context = LifetimeProbe(id: id)
+            probes.append(WeakLifetimeProbe(context))
+            gate.submit(context)
+        }
+
+        for id in 0...1_000 { submit(id) }
+        XCTAssertTrue(probes.dropLast().allSatisfy { $0.value == nil })
+        XCTAssertNotNil(probes.last?.value)
+        XCTAssertEqual(clock.scheduledCount, 1)
+        gate.cancelPending()
+        XCTAssertEqual(clock.scheduledCount, 0)
+        XCTAssertTrue(probes.allSatisfy { $0.value == nil })
+    }
+
+    func testRelayQueueAndDeliveryFaultsReleaseQueuedPayloads() {
+        typealias Relay = SourceReconciliationCore.SerializedActionRelay<LifetimeProbe>
+        let cases: [(Relay.Limits, Bool, Relay.Fault)] = [
+            (.init(maxQueued: 4, maxDeliveriesPerDrain: 10), true, .queuedLimit(4)),
+            (.init(maxQueued: 4, maxDeliveriesPerDrain: 3), false, .deliveryLimit(3)),
+        ]
+        for (limits, floodsQueue, expectedFault) in cases {
+            var faults: [Relay.Fault] = []
+            var probes: [WeakLifetimeProbe] = []
+            let relay = Relay(limits: limits, onFault: { faults.append($0) })
+            func send(_ id: Int) {
+                let payload = LifetimeProbe(id: id)
+                probes.append(WeakLifetimeProbe(payload))
+                relay.send(payload)
+            }
+            let token = relay.publisher.sink { payload in
+                if floodsQueue {
+                    if payload.id == 0 { for id in 1...20 { send(id) } }
+                } else if payload.id < 20 {
+                    send(payload.id + 1)
+                }
+            }
+            send(0)
+            XCTAssertEqual(faults, [expectedFault])
+            XCTAssertTrue(probes.allSatisfy { $0.value == nil })
+            send(100)
+            XCTAssertEqual(faults, [expectedFault], "A terminal relay must not enqueue or report the fault repeatedly")
+            XCTAssertTrue(probes.allSatisfy { $0.value == nil })
+            token.cancel()
+        }
+    }
+
     func testLostApplicationContextDoesNotOverwritePreviousApplicationsHistory() {
         let harness = AutomaticHarness(rules: [:])
         harness.gate.submit("A")
@@ -577,6 +631,16 @@ final class SourceReconciliationTests: XCTestCase {
                 isRuleLookupComplete: true
             )
         )
+    }
+
+    private final class LifetimeProbe {
+        let id: Int
+        init(id: Int) { self.id = id }
+    }
+
+    private final class WeakLifetimeProbe {
+        weak var value: LifetimeProbe?
+        init(_ value: LifetimeProbe) { self.value = value }
     }
 
     @MainActor

@@ -5,6 +5,7 @@ enum RuleValidationError: LocalizedError {
     case invalidDomain
     case emptyPattern
     case invalidRegex
+    case regexTooLong
     case browserRuleMatchingTimedOut
     case invalidRuleType
     case duplicateBrowserRule
@@ -18,6 +19,7 @@ enum RuleValidationError: LocalizedError {
         case .invalidDomain: return "Enter a valid domain without a scheme, path, or port.".i18n()
         case .emptyPattern: return "Enter a nonempty URL pattern.".i18n()
         case .invalidRegex: return "The URL regular expression is invalid.".i18n()
+        case .regexTooLong: return "The URL regular expression exceeds the 16 KiB limit.".i18n()
         case .browserRuleMatchingTimedOut: return "Website rule matching took too long. Simplify the URL regular expression and try again.".i18n()
         case .invalidRuleType: return "The backup contains an unsupported browser rule type.".i18n()
         case .duplicateBrowserRule: return "A browser rule with this match already exists. Edit the existing rule instead.".i18n()

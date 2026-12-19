@@ -1,5 +1,38 @@
 import Cocoa
 
+/// A hard entry limit; NSCache countLimit is an eviction hint rather than a
+/// retained-entry guarantee. Compiling is serialized with cache admission.
+final class BoundedRegularExpressionCache {
+    private let lock = NSLock()
+    private let capacity: Int
+    private var values: [String: NSRegularExpression] = [:]
+    private var insertionOrder: [String] = []
+
+    init(capacity: Int = 128) { self.capacity = min(128, max(1, capacity)) }
+
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return values.count
+    }
+
+    func expression(for pattern: String) throws -> NSRegularExpression {
+        guard pattern.utf8.prefix(BrowserRule.maximumRegexPatternBytes + 1).count <= BrowserRule.maximumRegexPatternBytes else {
+            throw RuleValidationError.regexTooLong
+        }
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached = values[pattern] { return cached }
+        let expression = try NSRegularExpression(pattern: pattern, options: .caseInsensitive)
+        if values.count == capacity {
+            values.removeValue(forKey: insertionOrder.removeFirst())
+        }
+        values[pattern] = expression
+        insertionOrder.append(pattern)
+        return expression
+    }
+}
+
 enum BrowserRuleType: Int32, CaseIterable {
     case domainSuffix = 0
     case domain = 1
@@ -22,6 +55,8 @@ enum BrowserRuleType: Int32, CaseIterable {
 }
 
 extension BrowserRule {
+    static let maximumRegexPatternBytes = 16 * 1024
+
     @MainActor
     var forcedKeyboard: InputSource? {
         return InputSource.resolvePersistedIdentifier(inputSourceId)
@@ -137,7 +172,13 @@ extension BrowserRule {
             }) else { throw RuleValidationError.invalidDomain }
             return domain
         case .urlRegex:
-            guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            guard let value else {
+                throw RuleValidationError.emptyPattern
+            }
+            guard value.utf8.prefix(maximumRegexPatternBytes + 1).count <= maximumRegexPatternBytes else {
+                throw RuleValidationError.regexTooLong
+            }
+            guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw RuleValidationError.emptyPattern
             }
             do { _ = try regularExpression(for: value) }
@@ -158,6 +199,12 @@ extension BrowserRule {
         deadline: TimeInterval,
         now: () -> TimeInterval
     ) -> NSRegularExpression.BoundedMatchResult {
+        if type == .urlRegex, let value,
+           value.utf8.prefix(maximumRegexPatternBytes + 1).count > maximumRegexPatternBytes {
+            // A legacy oversized rule is unresolved, not a proven non-match.
+            // Do not silently select a lower-priority rule.
+            return .failed
+        }
         guard let value = try? validatedValue(type: type, value: value) else { return .notMatched }
         switch type {
         case .domainSuffix:
@@ -176,18 +223,10 @@ extension BrowserRule {
 
     // URL observations repeatedly evaluate the same rules. Keep compilation
     // bounded and key by the complete pattern so edits take effect immediately.
-    private static let regularExpressions: NSCache<NSString, NSRegularExpression> = {
-        let cache = NSCache<NSString, NSRegularExpression>()
-        cache.countLimit = 128
-        return cache
-    }()
+    private static let regularExpressions = BoundedRegularExpressionCache()
 
     private static func regularExpression(for pattern: String) throws -> NSRegularExpression {
-        let key = pattern as NSString
-        if let cached = regularExpressions.object(forKey: key) { return cached }
-        let regex = try NSRegularExpression(pattern: pattern, options: .caseInsensitive)
-        regularExpressions.setObject(regex, forKey: key)
-        return regex
+        try regularExpressions.expression(for: pattern)
     }
 
     private static func normalizedDomain(_ value: String?) -> String? {

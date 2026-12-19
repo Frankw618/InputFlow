@@ -7,6 +7,40 @@ import XCTest
 final class AXObservationTests: XCTestCase {
     private enum Failure: Error { case unsupported, removal }
 
+    func testRepeatedWindowReplacementReleasesOldWindowsAndKeepsOneRegistration() {
+        let session = AXObservationSession<WindowLifetimeProbe>()
+        var currentWindow: WindowLifetimeProbe? = WindowLifetimeProbe(id: 0)
+        weak var firstWindow = currentWindow
+        var activeRegistrations = 0
+        var maximumRegistrations = 0
+        session.start(
+            registerApplication: { .connected() }, currentWindow: { currentWindow },
+            registerWindow: { window in
+                activeRegistrations += 1
+                maximumRegistrations = max(maximumRegistrations, activeRegistrations)
+                return .connected {
+                    withExtendedLifetime(window) { activeRegistrations -= 1 }
+                }
+            },
+            emitInitial: false, emit: {}
+        )
+
+        for id in 1...1_000 {
+            currentWindow = WindowLifetimeProbe(id: id)
+            session.updateWindow(currentWindow)
+        }
+        XCTAssertNil(firstWindow)
+        XCTAssertEqual(activeRegistrations, 1)
+        XCTAssertEqual(maximumRegistrations, 1)
+
+        weak var lastWindow = currentWindow
+        currentWindow = nil
+        XCTAssertNotNil(lastWindow)
+        session.cancel()
+        XCTAssertNil(lastWindow)
+        XCTAssertEqual(activeRegistrations, 0)
+    }
+
     func testObserverCreationRetriesTransientFailureAndKeepsOneConnection() {
         let clock = RetryClock()
         var attempts = 0
@@ -298,6 +332,12 @@ final class AXObservationTests: XCTestCase {
         )
         token.cancel()
         XCTAssertEqual(removed, ["1", "2", "3"])
+    }
+
+    private final class WindowLifetimeProbe: Equatable {
+        let id: Int
+        init(id: Int) { self.id = id }
+        static func == (lhs: WindowLifetimeProbe, rhs: WindowLifetimeProbe) -> Bool { lhs.id == rhs.id }
     }
 
     private final class RetryClock {

@@ -132,3 +132,8 @@
 "The settings backup must be a regular file." = "设置备份必须是普通文件。";
 
 "The settings backup exceeds the 10 MiB limit." = "设置备份超过了 10 MiB 的大小限制。";
+
+"Import Request Limit Reached" = "导入请求超出限制";
+"Import Request Limit Message" = "同时收到的导入请求过多，或请求过大，部分请求已跳过。请逐个重新导入这些文件。";
+
+"The URL regular expression exceeds the 16 KiB limit." = "网址正则表达式超过 16 KiB 限制。";

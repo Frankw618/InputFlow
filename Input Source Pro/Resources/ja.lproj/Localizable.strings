@@ -129,3 +129,8 @@
 "The settings backup must be a regular file." = "設定バックアップには通常のファイルを指定してください。";
 
 "The settings backup exceeds the 10 MiB limit." = "設定バックアップが 10 MiB の上限を超えています。";
+
+"Import Request Limit Reached" = "読み込みリクエストの上限に達しました";
+"Import Request Limit Message" = "一度に多くのリクエストが届いたか、リクエストが大きすぎるため、一部をスキップしました。ファイルを1つずつ読み込み直してください。";
+
+"The URL regular expression exceeds the 16 KiB limit." = "URL の正規表現が 16 KiB の上限を超えています。";

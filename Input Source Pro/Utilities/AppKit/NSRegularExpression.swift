@@ -1,6 +1,7 @@
 import Foundation
 
 extension NSRegularExpression {
+    static let maximumMatchInputBytes = 64 * 1024
     enum BoundedMatchResult: Equatable {
         case matched
         case notMatched
@@ -15,6 +16,9 @@ extension NSRegularExpression {
         deadline: TimeInterval = .infinity,
         now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) -> BoundedMatchResult {
+        guard string.utf8.prefix(Self.maximumMatchInputBytes + 1).count <= Self.maximumMatchInputBytes else {
+            return .failed
+        }
         let deadline = min(deadline, now() + 0.025)
         guard now() < deadline else { return .timedOut }
         let range = NSRange(location: 0, length: string.utf16.count)

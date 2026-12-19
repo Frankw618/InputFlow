@@ -39,13 +39,21 @@ final class PermissionsVMTests: XCTestCase {
     func testDeinitializationCancelsInjectedRefreshStream() {
         let events = PassthroughSubject<Void, Never>()
         var checks = 0
-        var model: PermissionsVM? = PermissionsVM(check: { checks += 1; return false }, refreshEvents: events.eraseToAnyPublisher())
+        var subscriptions = 0
+        var cancellations = 0
+        let refreshEvents = events.handleEvents(
+            receiveSubscription: { _ in subscriptions += 1 },
+            receiveCancel: { cancellations += 1 }
+        ).eraseToAnyPublisher()
+        var model: PermissionsVM? = PermissionsVM(check: { checks += 1; return false }, refreshEvents: refreshEvents)
         weak var weakModel = model
+        XCTAssertEqual(subscriptions, 1)
         events.send(())
         XCTAssertEqual(checks, 2)
         model = nil
         events.send(())
         XCTAssertNil(weakModel)
+        XCTAssertEqual(cancellations, 1)
         XCTAssertEqual(checks, 2)
     }
 }

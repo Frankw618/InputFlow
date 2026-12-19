@@ -129,3 +129,8 @@
 "The settings backup must be a regular file." = "The settings backup must be a regular file.";
 
 "The settings backup exceeds the 10 MiB limit." = "The settings backup exceeds the 10 MiB limit.";
+
+"Import Request Limit Reached" = "Import Request Limit Reached";
+"Import Request Limit Message" = "Some import requests were skipped because too many arrived at once or a request was too large. Please retry those files individually.";
+
+"The URL regular expression exceeds the 16 KiB limit." = "The URL regular expression exceeds the 16 KiB limit.";

@@ -41,7 +41,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// `false` until the view models are ready in `applicationDidFinishLaunching`.
     /// URLs that arrive before then are queued in `pendingURLs` and drained once.
     private var isReadyForURLs = false
-    private var pendingURLs: [URL] = []
+    private var pendingURLs = PendingURLRequests()
+    private var isHandlingURLs = false
+    private var isPresentingURLWarning = false
+    private var preferencesOpenWork: DispatchWorkItem?
 
     /// Timestamp of the most recent `inputflow://` action. An activation that
     /// lands within `urlActivationSuppressionWindow` of it is the foregrounding
@@ -118,9 +121,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         updateInstallVersionInfo()
 
         isReadyForURLs = true
-        let queuedURLs = pendingURLs
-        pendingURLs.removeAll()
-        queuedURLs.forEach(handleIncomingURL)
+        drainIncomingURLs()
     }
 
     func applicationDidBecomeActive(_: Notification) {
@@ -155,7 +156,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // activation or the side effect of an incoming URL action. Defer by the
         // grace window; a URL action that lands in the meantime records its
         // timestamp and cancels the Preferences open.
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.urlActivationGrace) { [weak self] in
+        guard preferencesOpenWork == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            self?.preferencesOpenWork = nil
             // A save panel, alert, or sheet may have appeared during the grace
             // period. Never raise Settings over an interaction already in progress.
             guard let self, self.shouldRunApplication, self.isReadyForURLs,
@@ -167,6 +170,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
             self.statusItemController.openPreferences()
         }
+        preferencesOpenWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.urlActivationGrace, execute: work)
     }
 
     /// Handles `inputflow://` URLs delivered by `open` (e.g. for CLI-driven
@@ -174,7 +179,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// and freshly-launched instances.
     func application(_: NSApplication, open urls: [URL]) {
         guard shouldRunApplication else { return }
-        urls.forEach(handleIncomingURL)
+        urls.forEach(enqueueIncomingURL)
+        drainIncomingURLs()
     }
 
     @MainActor
@@ -200,22 +206,46 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @MainActor
-    private func handleIncomingURL(_ url: URL) {
-        guard shouldRunApplication else { return }
-        let action = AppURLAction(url: url)
-        guard action != .unsupported else { return }
-
-        // `open` also activates the app; record the moment so the activation it
-        // triggers doesn't also pop Preferences on top of the result alert. The
-        // queued path re-enters here on drain, re-anchoring the window near the
-        // alert.
-        lastURLActionAt = Date()
-
-        guard isReadyForURLs else {
+    private func enqueueIncomingURL(_ url: URL) {
+        guard shouldRunApplication, !isPresentingURLWarning,
+              url.scheme?.lowercased() == AppURLScheme.scheme else { return }
+        // Check length before URLComponents allocates decoded query strings.
+        guard url.absoluteString.utf8.count <= PendingURLRequests.maximumURLBytes else {
             pendingURLs.append(url)
             return
         }
+        guard AppURLAction(url: url) != .unsupported else { return }
 
+        // `open` also activates the app; record the moment so the activation it
+        // triggers doesn't also pop Preferences on top of the result alert. The
+        // drain refreshes the timestamp near each alert.
+        lastURLActionAt = Date()
+
+        pendingURLs.append(url)
+    }
+
+    @MainActor
+    private func drainIncomingURLs() {
+        guard isReadyForURLs, !isHandlingURLs else { return }
+        isHandlingURLs = true
+        defer { isHandlingURLs = false }
+        var processed = 0
+        while processed < PendingURLRequests.maximumPerDrain,
+              let url = pendingURLs.popFirst() {
+            processed += 1
+            lastURLActionAt = Date()
+            performURLAction(AppURLAction(url: url))
+        }
+        if pendingURLs.finishDrain() {
+            isPresentingURLWarning = true
+            defer { isPresentingURLWarning = false }
+            presentResultAlert(title: "Import Request Limit Reached".i18n(),
+                               message: "Import Request Limit Message".i18n(), style: .warning)
+        }
+    }
+
+    @MainActor
+    private func performURLAction(_ action: AppURLAction) {
         switch action {
         case .unsupported:
             break // unreachable: guarded out above before activation was suppressed
@@ -231,6 +261,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             settingsImportCoordinator.requestImport(from: fileURL)
         }
     }
+
+    deinit { preferencesOpenWork?.cancel() }
 
     @MainActor
     private func presentResultAlert(title: String, message: String, style: NSAlert.Style) {

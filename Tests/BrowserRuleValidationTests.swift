@@ -2,6 +2,37 @@ import XCTest
 @testable import Input_Source_Pro
 
 final class BrowserRuleValidationTests: XCTestCase {
+    func testOversizedRegexIsRejectedBeforeCompilation() {
+        for pattern in [String(repeating: "a", count: 16_385), String(repeating: "中", count: 6_000)] {
+            XCTAssertThrowsError(try BrowserRule.validatedValue(type: .urlRegex, value: pattern)) { error in
+                guard case RuleValidationError.regexTooLong = error else {
+                    return XCTFail("Expected the explicit pattern size error, got \(error)")
+                }
+            }
+        }
+    }
+
+    func testOversizedMatchInputIsUnresolvedInsteadOfANonMatch() throws {
+        let expression = try NSRegularExpression(pattern: "^https://")
+        XCTAssertEqual(expression.boundedMatch("https://example.com/" + String(repeating: "a", count: 65_536)), .failed)
+        XCTAssertEqual(expression.boundedMatch("https://example.com/"), .matched)
+    }
+
+    func testRegexCacheHasHardCapacityAndInvalidPatternsDoNotEvict() throws {
+        let cache = BoundedRegularExpressionCache(capacity: 2)
+        let first = try cache.expression(for: "first")
+        XCTAssertTrue(try cache.expression(for: "first") === first)
+        _ = try cache.expression(for: "second")
+        XCTAssertThrowsError(try cache.expression(for: "["))
+        XCTAssertTrue(try cache.expression(for: "first") === first)
+        _ = try cache.expression(for: "third")
+        XCTAssertEqual(cache.count, 2)
+        XCTAssertFalse(try cache.expression(for: "first") === first)
+        let defaultCache = BoundedRegularExpressionCache()
+        for index in 0..<1_000 { _ = try defaultCache.expression(for: "rule-\(index)") }
+        XCTAssertEqual(defaultCache.count, 128)
+    }
+
     private final class InternalErrorRegex: NSRegularExpression, @unchecked Sendable {
         override func enumerateMatches(
             in string: String,
