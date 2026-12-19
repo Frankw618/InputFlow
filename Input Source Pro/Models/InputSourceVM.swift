@@ -8,8 +8,6 @@ import CombineExt
 class InputSourceVM: ObservableObject {
     private var cancelBag = CancelBag()
 
-    private let selectInputSourceSubject = PassthroughSubject<InputSource, Never>()
-
     private let inputSourceChangesSubject = PassthroughSubject<Void, Never>()
 
     let inputSourceChangesPublisher: AnyPublisher<InputSource, Never>
@@ -24,10 +22,6 @@ class InputSourceVM: ObservableObject {
         watchSystemNotification()
 
         // Requests perform selection; they never reset the read-only heartbeat.
-        selectInputSourceSubject
-            .sink { $0.select() }
-            .store(in: cancelBag)
-
         SourceReconciliationCore.connectHeartbeat(
             tokens: Timer.interval(seconds: 1).map { _ in () }.eraseToAnyPublisher(),
             deliver: { [weak self] in
@@ -39,9 +33,25 @@ class InputSourceVM: ObservableObject {
 
     }
 
-    func select(inputSource: InputSource, app: NSRunningApplication? = nil) {
+    @discardableResult
+    func select(inputSource: InputSource, app: NSRunningApplication? = nil) -> Bool {
         InputSourceDiagnostics.record("inputSource.select source=\(inputSource.persistentIdentifier) pid=\(app?.processIdentifier ?? 0)")
-        selectInputSourceSubject.send(inputSource)
+        return Self.selectIfNeeded(
+            inputSource,
+            readActual: { InputSource.getCurrentInputSource() },
+            performSelection: { $0.select() }
+        )
+    }
+
+    static func selectIfNeeded<Source: Equatable>(
+        _ source: Source,
+        readActual: () -> Source,
+        performSelection: (Source) -> Bool
+    ) -> Bool {
+        // Always inspect the system, not the coordinator's optimistic state:
+        // the user may have manually changed sources since the last event.
+        guard source != readActual() else { return true }
+        return performSelection(source)
     }
 
     private func watchSystemNotification() {

@@ -79,6 +79,16 @@ final class RuleStoreTests: XCTestCase {
         XCTAssertEqual(try context.count(for: BrowserRule.fetchRequest()), 1)
     }
 
+    func testUnicodeAndPunycodeCannotCreateDuplicateDomainRules() throws {
+        let context = try makeContext()
+        _ = makeRule(in: context, type: .domain, value: "例子.测试")
+        try context.save()
+        XCTAssertThrowsError(try RuleStore.validateUniqueBrowserRule(
+            type: .domain, value: "xn--fsqu00a.xn--0zwm56d", in: context
+        ))
+        XCTAssertEqual(try context.count(for: BrowserRule.fetchRequest()), 1)
+    }
+
     func testFirstMatchUsesTheSameOrderAsPersistentFetch() throws {
         let context = try makeContext()
         let newer = makeRule(in: context, type: .domain, value: "app.example.com")
@@ -97,6 +107,89 @@ final class RuleStoreTests: XCTestCase {
         XCTAssertEqual(BrowserRule.ordered([newer, older]).map(\.objectID), try context.fetch(request).map(\.objectID))
         older.disabled = true
         XCTAssertTrue(BrowserRule.firstEnabledRule(matching: URL(string: "https://app.example.com")!, in: [older, newer]) === newer)
+    }
+
+    func testRuleScanStopsAtItsSharedBudget() throws {
+        let context = try makeContext()
+        let first = makeRule(in: context, type: .domain, value: "other.example")
+        let later = makeRule(in: context, type: .domain, value: "example.com")
+        var clockReads = 0
+        let result = BrowserRule.lookup(
+            matching: URL(string: "https://example.com")!, inPriorityOrder: [first, later],
+            now: {
+                clockReads += 1
+                return clockReads < 3 ? 0 : 0.06
+            }
+        )
+        XCTAssertFalse(result.isComplete)
+        XCTAssertNil(result.rule)
+        guard case .timedOut = result else { return XCTFail("Expected a timeout, not a completed no-match lookup") }
+        XCTAssertEqual(clockReads, 3)
+    }
+
+    func testTimedOutHigherPriorityRegexDoesNotApplyALowerPriorityRule() throws {
+        let context = try makeContext()
+        let slow = makeRule(in: context, type: .urlRegex, value: #"^https://example[.]com/(?:(a+)+b|a+!)$"#)
+        let later = makeRule(in: context, type: .domain, value: "example.com")
+        let url = URL(string: "https://example.com/" + String(repeating: "a", count: 18) + "!")!
+        var clockReads = 0
+        let result = BrowserRule.lookup(matching: url, inPriorityOrder: [slow, later], now: {
+            clockReads += 1
+            // Expire the individual 25 ms budget while the group's 50 ms
+            // budget still permits another rule, which must not be evaluated.
+            return clockReads < 7 ? 0 : 0.03
+        })
+        XCTAssertFalse(result.isComplete)
+        XCTAssertNil(result.rule)
+        guard case .timedOut = result else { return XCTFail("Expected a timeout, not a lower-priority match") }
+        XCTAssertGreaterThanOrEqual(clockReads, 7)
+    }
+
+    func testCompletedLookupDistinguishesMatchedRuleFromNoMatch() throws {
+        let context = try makeContext()
+        let rule = makeRule(in: context, type: .domain, value: "example.com")
+        let matched = BrowserRule.lookup(matching: URL(string: "https://example.com")!, inPriorityOrder: [rule])
+        XCTAssertTrue(matched.isComplete)
+        XCTAssertTrue(matched.rule === rule)
+
+        let unmatched = BrowserRule.lookup(matching: URL(string: "https://other.example")!, inPriorityOrder: [rule])
+        XCTAssertTrue(unmatched.isComplete)
+        XCTAssertNil(unmatched.rule)
+        guard case .noMatch = unmatched else { return XCTFail("Expected a completed no-match lookup") }
+    }
+
+    func testMenuTimeoutNeitherUpdatesALowerRuleNorInsertsANewRule() throws {
+        for includesLowerRule in [false, true] {
+            let context = try makeContext()
+            let slow = makeRule(in: context, type: .urlRegex, value: #"^https://example[.]com/(?:(a+)+b|a+!)$"#)
+            slow.createdAt = Date(timeIntervalSince1970: 1)
+            slow.inputSourceId = "original-high-priority"
+            if includesLowerRule {
+                let lower = makeRule(in: context, type: .domain, value: "example.com")
+                lower.createdAt = Date(timeIntervalSince1970: 2)
+                lower.inputSourceId = "original-lower-priority"
+            }
+            try context.save()
+            let original = try context.fetch(BrowserRule.fetchRequest()).map { ($0.objectID, $0.inputSourceId) }
+            let url = URL(string: "https://example.com/" + String(repeating: "a", count: 18) + "!")!
+            var clockReads = 0
+            XCTAssertThrowsError(try RuleStore.performChanges(in: context) {
+                try RuleStore.updateBrowserInputSource("must-not-be-saved", for: url, in: context, now: {
+                    clockReads += 1
+                    return clockReads < 7 ? 0 : 0.03
+                })
+            }) { error in
+                guard let error = error as? RuleValidationError, case .browserRuleMatchingTimedOut = error else {
+                    return XCTFail("Expected the explicit matching-timeout error")
+                }
+            }
+
+            XCTAssertFalse(context.hasChanges)
+            XCTAssertEqual(try context.count(for: BrowserRule.fetchRequest()), original.count)
+            for (id, sourceID) in original {
+                XCTAssertEqual((try context.existingObject(with: id) as? BrowserRule)?.inputSourceId, sourceID)
+            }
+        }
     }
 
     func testUnavailableInputSourceKeepsRawIdentifierUntilChanged() {

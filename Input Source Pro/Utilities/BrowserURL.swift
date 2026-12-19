@@ -67,7 +67,7 @@ enum Browser: String, CaseIterable {
 extension Browser {
     func getCurrentTabURL(focusedWindow: UIElement) -> URL? {
         guard let windowElement = Element.initialize(rawElement: focusedWindow.element),
-              let webArea = (try? QueryWebAreaService(windowElement: windowElement).perform()),
+              let webArea = QueryWebAreaService(windowElement: windowElement).perform(),
               let url = webArea.url
         else { return nil }
 

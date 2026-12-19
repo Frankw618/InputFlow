@@ -15,12 +15,11 @@ final class AppKindComparisonTests: XCTestCase {
             isFocusedOnAddressBar: true
         )
 
-        XCTAssertNotNil(browserInfo)
-        XCTAssertNil(browserInfo?.url)
-        XCTAssertEqual(browserInfo?.isFocusedOnAddressBar, true)
+        XCTAssertNil(browserInfo.url)
+        XCTAssertTrue(browserInfo.isFocusedOnAddressBar)
     }
 
-    func testMissingURLOutsideAddressBarDoesNotCreateBrowserInfo() {
+    func testMissingURLOutsideAddressBarPreservesBrowserContext() {
         let browserInfo = AppKind.makeBrowserInfo(
             focusedElement: nil,
             isFocusOnInputContainer: true,
@@ -29,7 +28,10 @@ final class AppKindComparisonTests: XCTestCase {
             isFocusedOnAddressBar: false
         )
 
-        XCTAssertNil(browserInfo)
+        let kind = AppKind.browser(app: app, info: browserInfo)
+        XCTAssertNotNil(kind.getBrowserInfo())
+        XCTAssertTrue(kind.isUnresolvedWebsite)
+        XCTAssertNil(kind.getId(), "Unknown websites must not use the app-wide restore cache")
     }
 
     func testFocusedAddressBarPreservesObservedPageURL() {
@@ -42,7 +44,7 @@ final class AppKindComparisonTests: XCTestCase {
             isFocusedOnAddressBar: true
         )
 
-        XCTAssertEqual(browserInfo?.url, url)
+        XCTAssertEqual(browserInfo.url, url)
     }
 
     func testAddressBarTextMutationDoesNotChangeContext() {
@@ -102,6 +104,26 @@ final class AppKindComparisonTests: XCTestCase {
         let newTab = browser(url: .newtab, addressBarFocused: false)
 
         XCTAssertNil(newTab.getId())
+        XCTAssertFalse(newTab.isUnresolvedWebsite, "Confirmed new tabs can use the configured default")
+    }
+
+    func testAddressBarWithoutURLStillAllowsAddressBarKeyboardRule() {
+        let addressBar = browser(url: nil, addressBarFocused: true)
+        XCTAssertFalse(addressBar.isUnresolvedWebsite)
+        XCTAssertNil(addressBar.getId())
+    }
+
+    func testUnfinishedRuleLookupDoesNotUseWebsiteOrApplicationCache() {
+        let kind = AppKind.browser(app: app, info: AppKind.makeBrowserInfo(
+            focusedElement: nil, isFocusOnInputContainer: true,
+            url: URL(string: "https://example.com"), rule: nil,
+            isFocusedOnAddressBar: false, isRuleLookupComplete: false
+        ))
+        XCTAssertTrue(kind.isUnresolvedWebsite)
+        XCTAssertNil(kind.getId())
+        let resolved = browser(url: URL(string: "https://example.com"), addressBarFocused: false)
+        XCTAssertFalse(resolved.isSameAppOrWebsite(with: kind, detectAddressBar: true),
+                       "A recovered lookup must reapply the website rule even when its URL is unchanged")
     }
 
     private func browser(url: URL?, addressBarFocused: Bool) -> AppKind {
@@ -112,7 +134,8 @@ final class AppKindComparisonTests: XCTestCase {
                 isFocusOnInputContainer: true,
                 url: url,
                 rule: nil,
-                isFocusedOnAddressBar: addressBarFocused
+                isFocusedOnAddressBar: addressBarFocused,
+                isRuleLookupComplete: true
             )
         )
     }

@@ -88,26 +88,35 @@ final class PreferencesVM: ObservableObject {
 
 extension PreferencesVM {
     func getBrowserURL(_ bundleIdentifier: String?, application: Application?) -> URL? {
+        Self.browserURL(
+            for: bundleIdentifier,
+            isAccessibilityEnabled: permissionsVM.isAccessibilityEnabled,
+            isEnabled: { $0.isEnabled(in: preferences) },
+            readURL: { browser in
+                guard let application,
+                      let focusedWindow: UIElement = try? application.attribute(.focusedWindow)
+                else { return nil }
+                return browser.getCurrentTabURL(focusedWindow: focusedWindow)
+            }
+        )
+    }
+
+    static func browserURL(
+        for bundleIdentifier: String?,
+        isAccessibilityEnabled: Bool,
+        isEnabled: (Browser) -> Bool,
+        readURL: (Browser) -> URL?
+    ) -> URL? {
         guard
-            permissionsVM.isAccessibilityEnabled,
-            let bundleIdentifier = bundleIdentifier,
-            let browser = Browser(rawValue: bundleIdentifier)
+            isAccessibilityEnabled,
+            let bundleIdentifier,
+            let browser = Browser(rawValue: bundleIdentifier),
+            isEnabled(browser)
         else { return nil }
 
-        guard browser.isEnabled(in: preferences) else { return nil }
-
-        if let application = application,
-           let focusedWindow: UIElement = try? application.attribute(.focusedWindow),
-           let url = browser.getCurrentTabURL(focusedWindow: focusedWindow)
-        {
-            return url
-        } else {
-            if browser == .Safari || browser == .SafariTechnologyPreview {
-                return .newtab
-            } else {
-                return nil
-            }
-        }
+        // Failure to read Safari is not evidence of a new tab. Only explicit
+        // internal URLs are normalized to .newtab by Browser.normalizedTabURL.
+        return readURL(browser)
     }
 
     func filterApps(_ apps: [NSRunningApplication]) -> [NSRunningApplication] {

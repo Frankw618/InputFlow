@@ -107,6 +107,7 @@
 "Enter a valid domain without a scheme, path, or port." = "请输入有效域名，不要包含协议、路径或端口。";
 "Enter a nonempty URL pattern." = "网址匹配内容不能为空。";
 "The URL regular expression is invalid." = "网址正则表达式无效。";
+"Website rule matching took too long. Simplify the URL regular expression and try again." = "网站规则匹配耗时过长。请简化网址正则表达式后重试。";
 "The backup contains an unsupported browser rule type." = "备份中包含不支持的网站规则类型。";
 "A browser rule with this match already exists. Edit the existing rule instead." = "相同匹配条件的规则已存在，请编辑现有规则。";
 "The backup contains duplicate rules for the same application." = "备份中包含同一应用的重复规则。";

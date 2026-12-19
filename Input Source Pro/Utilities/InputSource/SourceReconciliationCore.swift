@@ -1,4 +1,5 @@
 import Combine
+import Foundation
 
 /// Shared reconciliation implementation, exercised with immutable test values
 /// by the isolated XCTest target as well as by the running application.
@@ -14,7 +15,111 @@ enum SourceReconciliationCore {
     enum Action<Context, Source> {
         case start
         case appChanged(Context)
+        case contextObserved(Context)
         case inputSourceChanged(Source)
+    }
+
+    /// Tracks real system samples independently of optimistic selection state.
+    @MainActor
+    final class ActualSourceTracker<Source: Equatable> {
+        private var previous: Source
+
+        init(initial: Source) { previous = initial }
+
+        func observe(_ source: Source, onChange: () -> Void) -> Source {
+            if source != previous {
+                previous = source
+                onChange()
+            }
+            return source
+        }
+    }
+
+    /// Limits automatic rule application while keeping the observed context
+    /// current. Pending contexts replace one another; they never enter a FIFO.
+    @MainActor
+    final class AutomaticContextGate<Context> {
+        typealias Schedule = (TimeInterval, @escaping @MainActor () -> Void) -> AnyCancellable
+
+        private let minimumInterval: TimeInterval
+        private let now: () -> TimeInterval
+        private let schedule: Schedule
+        private let observeDeferred: (Context) -> Void
+        private let beforeApplyingPending: () -> Void
+        private let apply: (Context) -> Void
+        private var lastApplication: TimeInterval?
+        private var pending: Context?
+        private var scheduledWork: AnyCancellable?
+        private var generation: UInt = 0
+        private var isCancelled = false
+
+        var hasPendingContext: Bool { pending != nil }
+
+        init(
+            minimumInterval: TimeInterval = 0.12,
+            now: @escaping () -> TimeInterval,
+            schedule: @escaping Schedule,
+            observeDeferred: @escaping (Context) -> Void,
+            beforeApplyingPending: @escaping () -> Void = {},
+            apply: @escaping (Context) -> Void
+        ) {
+            precondition(minimumInterval > 0)
+            self.minimumInterval = minimumInterval
+            self.now = now
+            self.schedule = schedule
+            self.observeDeferred = observeDeferred
+            self.beforeApplyingPending = beforeApplyingPending
+            self.apply = apply
+        }
+
+        func submit(_ context: Context) {
+            guard !isCancelled else { return }
+            let time = now()
+            let remaining = lastApplication.map { minimumInterval - (time - $0) } ?? 0
+            if remaining <= 0 {
+                cancelPending()
+                lastApplication = time
+                apply(context)
+                return
+            }
+
+            pending = context
+            // Observations during the delay belong to the newest app/page,
+            // even though its automatic selection has not run yet.
+            observeDeferred(context)
+            guard !isCancelled, pending != nil, scheduledWork == nil else { return }
+            generation &+= 1
+            let scheduledGeneration = generation
+            scheduledWork = schedule(remaining) { [weak self] in
+                self?.applyPending(generation: scheduledGeneration)
+            }
+        }
+
+        func cancelPending() {
+            generation &+= 1
+            pending = nil
+            scheduledWork?.cancel()
+            scheduledWork = nil
+        }
+
+        func cancel() {
+            isCancelled = true
+            cancelPending()
+        }
+
+        private func applyPending(generation scheduledGeneration: UInt) {
+            guard !isCancelled, generation == scheduledGeneration, pending != nil else { return }
+            // Sample the actual source before retiring pending work. A source
+            // change can cancel it even when its TIS notification arrives late.
+            beforeApplyingPending()
+            guard !isCancelled, generation == scheduledGeneration, let context = pending else { return }
+            pending = nil
+            scheduledWork = nil
+            lastApplication = now()
+            apply(context)
+        }
+
+        deinit { scheduledWork?.cancel() }
     }
 
     /// Serializes synchronous Combine effects through the complete downstream
@@ -125,7 +230,9 @@ enum SourceReconciliationCore {
     struct Dependencies<Context, Source, Reason> {
         let readActual: () -> Source
         let rule: (Context) -> (inputSource: Source, reason: Reason)?
-        let select: (Source, Context?) -> Void
+        /// True means the system accepted the request, not that an asynchronous
+        /// input method has already finished switching.
+        let select: (Source, Context?) -> Bool
         let cache: (Context, Source) -> Void
         let noChanges: Reason
         let system: Reason
@@ -160,13 +267,26 @@ enum SourceReconciliationCore {
         switch action {
         case .start:
             return state
+        case let .contextObserved(app):
+            // Moving focus is not itself a new remembered keyboard choice.
+            // In particular, do not cache a deferred target before selection.
+            let actual = deps.readActual()
+            let reason = actual == state.inputSource ? deps.noChanges : deps.system
+            return Snapshot(appKind: app, inputSource: actual, inputSourceChangeReason: reason)
         case let .appChanged(app):
             if let rule = deps.rule(app) {
                 let actual = deps.readActual()
                 if actual == rule.inputSource {
                     return update(app, actual, deps.noChanges)
                 }
-                deps.select(rule.inputSource, app)
+                guard deps.select(rule.inputSource, app) else {
+                    // Preserve this context's restore target after rejection.
+                    // The actual source may still belong to the outgoing app;
+                    // neither it nor the requested source is a new user choice.
+                    let actual = deps.readActual()
+                    let reason = actual == state.inputSource ? deps.noChanges : deps.system
+                    return Snapshot(appKind: app, inputSource: actual, inputSourceChangeReason: reason)
+                }
                 return update(app, rule.inputSource, rule.reason)
             }
             let actual = deps.readActual()

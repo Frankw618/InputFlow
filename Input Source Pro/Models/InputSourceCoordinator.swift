@@ -19,11 +19,27 @@ final class InputSourceCoordinator {
     private let applicationVM: ApplicationVM
     private let preferencesVM: PreferencesVM
     private let inputSourceVM: InputSourceVM
+    private let actualSources: SourceReconciliationCore.ActualSourceTracker<InputSource>
     private let cancelBag = CancelBag()
     private let actions = SourceReconciliationCore.SerializedActionRelay<Action>(
         onFault: { fault in
             NSLog("InputFlow: input-source action relay TERMINAL FAULT %@; subsequent actions rejected until restart", String(describing: fault))
         }
+    )
+    private lazy var automaticChanges = SourceReconciliationCore.AutomaticContextGate<AppKind>(
+        now: { ProcessInfo.processInfo.systemUptime },
+        schedule: { delay, action in
+            let work = DispatchWorkItem { MainActor.assumeIsolated { action() } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+            return AnyCancellable { work.cancel() }
+        },
+        observeDeferred: { [weak self] in _ = self?.actions.send(.contextObserved($0)) },
+        beforeApplyingPending: { [weak self] in
+            guard let self else { return }
+            let actual = self.observeActual(InputSource.getCurrentInputSource())
+            self.actions.send(.inputSourceChanged(actual))
+        },
+        apply: { [weak self] in _ = self?.actions.send(.appChanged($0)) }
     )
 
     init(
@@ -34,9 +50,11 @@ final class InputSourceCoordinator {
         self.preferencesVM = preferencesVM
         self.applicationVM = applicationVM
         self.inputSourceVM = inputSourceVM
+        let initialSource = InputSource.getCurrentInputSource()
+        actualSources = .init(initial: initialSource)
         state = State(
             appKind: applicationVM.appKind,
-            inputSource: InputSource.getCurrentInputSource(),
+            inputSource: initialSource,
             inputSourceChangeReason: .system
         )
 
@@ -67,6 +85,11 @@ final class InputSourceCoordinator {
         values.removeDuplicates().dropFirst().eraseToAnyPublisher()
     }
 
+    @discardableResult
+    private func observeActual(_ source: InputSource) -> InputSource {
+        actualSources.observe(source) { automaticChanges.cancelPending() }
+    }
+
     private func watchState() {
         // Promote the weak owner only while processing one action so the
         // subscription does not retain its collaborators after teardown.
@@ -78,12 +101,18 @@ final class InputSourceCoordinator {
                 let preferencesVM = self.preferencesVM
                 let inputSourceVM = self.inputSourceVM
                 return SourceReconciliationCore.Dependencies(
-                    readActual: { InputSource.getCurrentInputSource() },
+                    readActual: { self.observeActual(InputSource.getCurrentInputSource()) },
                     rule: { app in
                         guard let status = preferencesVM.getAppAutoSwitchKeyboard(app) else { return nil }
                         return (status.inputSource, .appSpecified(status))
                     },
-                    select: { source, app in inputSourceVM.select(inputSource: source, app: app?.getApp()) },
+                    select: { source, app in
+                        let accepted = inputSourceVM.select(inputSource: source, app: app?.getApp())
+                        // Record what actually happened before another context
+                        // arrives. Never substitute the requested source here.
+                        self.observeActual(InputSource.getCurrentInputSource())
+                        return accepted
+                    },
                     cache: { app, source in preferencesVM.cacheKeyboardFor(app, keyboard: source) },
                     noChanges: .noChanges,
                     system: .system
@@ -94,12 +123,22 @@ final class InputSourceCoordinator {
         .assign(to: &$state)
 
         applicationVM.$appKind
-            .compactMap { $0 }
-            .sink { [weak self] in _ = self?.actions.send(.appChanged($0)) }
+            .sink { [weak self] context in
+                guard let self else { return }
+                guard let context else {
+                    self.automaticChanges.cancelPending()
+                    return
+                }
+                self.automaticChanges.submit(context)
+            }
             .store(in: cancelBag)
 
         inputSourceVM.inputSourceChangesPublisher
-            .sink { [weak self] in _ = self?.actions.send(.inputSourceChanged($0)) }
+            .sink { [weak self] source in
+                guard let self else { return }
+                self.observeActual(source)
+                self.actions.send(.inputSourceChanged(source))
+            }
             .store(in: cancelBag)
 
         actions.send(.start)

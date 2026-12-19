@@ -37,15 +37,31 @@ final class AppKeyboardCache {
 
     func sourceID(for key: String) -> String? { entries[key]?.inputSourceID }
 
-    func prune(keeping predicate: (String, Context) -> Bool) {
-        entries = entries.filter { predicate($0.key, $0.value.context) }
+    /// Incomplete lookups and a best-effort pass deadline defer remaining
+    /// decisions, preserving history without multiplying slow rule evaluations.
+    func prune(
+        maximumDuration: TimeInterval = 0.05,
+        now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
+        keeping predicate: (String, Context) -> Bool?
+    ) {
+        let deadline = now() + max(0, maximumDuration)
+        var canContinue = true
+        entries = entries.filter { key, entry in
+            guard canContinue, now() < deadline else {
+                canContinue = false
+                return true
+            }
+            guard let keep = predicate(key, entry.context) else {
+                canContinue = false
+                return true
+            }
+            return keep
+        }
     }
 
     func clear() { entries.removeAll() }
 
     func remove(byBundleId bundleID: String) {
-        entries = entries.filter {
-            $0.key != bundleID && !$0.key.hasPrefix(bundleID + "_")
-        }
+        entries = entries.filter { $0.value.context.bundleID != bundleID }
     }
 }

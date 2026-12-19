@@ -68,12 +68,16 @@ extension PreferencesVM {
     }
 
     func getBrowserRule(url: URL) -> BrowserRule? {
+        getBrowserRuleResult(url: url).rule
+    }
+
+    func getBrowserRuleResult(url: URL) -> BrowserRule.LookupResult {
         let request = BrowserRule.fetchRequest()
         request.sortDescriptors = BrowserRule.sortDescriptors
-        do { return BrowserRule.firstEnabledRule(matching: url, in: try container.viewContext.fetch(request)) }
+        do { return BrowserRule.lookup(matching: url, inPriorityOrder: try container.viewContext.fetch(request)) }
         catch {
             print("getBrowserRule(url) error: \(error.localizedDescription)")
-            return nil
+            return .unavailable
         }
     }
 }

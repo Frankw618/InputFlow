@@ -104,6 +104,7 @@
 "Enter a valid domain without a scheme, path, or port." = "スキーム、パス、ポートを含まない有効なドメインを入力してください。";
 "Enter a nonempty URL pattern." = "空ではないURLパターンを入力してください。";
 "The URL regular expression is invalid." = "URLの正規表現が無効です。";
+"Website rule matching took too long. Simplify the URL regular expression and try again." = "ウェブサイトのルールの照合に時間がかかりすぎました。URLの正規表現を簡略化して、もう一度お試しください。";
 "The backup contains an unsupported browser rule type." = "バックアップに未対応のブラウザルールがあります。";
 "A browser rule with this match already exists. Edit the existing rule instead." = "同じ条件のルールが既にあります。既存のルールを編集してください。";
 "The backup contains duplicate rules for the same application." = "バックアップに同じアプリの重複ルールがあります。";

@@ -64,8 +64,9 @@ class InputSource {
         self.tisInputSource = tisInputSource
     }
 
-    func select() {
-        InputSourceSwitcher.switchToInputSource(self)
+    @discardableResult
+    func select() -> Bool {
+        return InputSourceSwitcher.switchToInputSource(self)
     }
 
     private var normalizedInputModeID: String? {

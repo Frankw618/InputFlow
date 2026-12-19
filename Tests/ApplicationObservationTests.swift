@@ -22,9 +22,68 @@ final class ApplicationObservationTests: XCTestCase {
         defer { token.cancel() }
 
         tabs.send("second tab")
-        activations.send(())
         XCTAssertEqual(subscriptions, 1)
         XCTAssertEqual(values, ["browser", "second tab"])
+    }
+
+    func testSameApplicationWorkspaceEventRefreshesWindowAndCancelsOldObserver() {
+        let events = PassthroughSubject<Void, Never>()
+        let windowChanges = PassthroughSubject<String, Never>()
+        var currentWindow = "first window"
+        var values: [String] = []
+        var cancellations = 0
+        let token = ApplicationObservation.updates(
+            configurations: Just(true).eraseToAnyPublisher(),
+            events: { _ in events.eraseToAnyPublisher() },
+            currentApplication: { _ in "same browser process" },
+            observe: { _, _ in
+                windowChanges.prepend(currentWindow)
+                    .handleEvents(receiveCancel: { cancellations += 1 })
+                    .eraseToAnyPublisher()
+            }
+        ).sink { values.append($0) }
+        defer { token.cancel() }
+
+        currentWindow = "window on another Space"
+        events.send(())
+        XCTAssertEqual(values, ["first window", "window on another Space"])
+        XCTAssertEqual(cancellations, 1)
+        windowChanges.send("new tab after wake")
+        XCTAssertEqual(values.last, "new tab after wake")
+    }
+
+    func testBrowserNotificationBurstKeepsLatestWithoutQueryingEveryEvent() async {
+        let changes = PassthroughSubject<Int, Never>()
+        var values: [Int] = []
+        let latest = expectation(description: "latest browser snapshot")
+        let token = ApplicationObservation.coalescedChanges(changes.eraseToAnyPublisher())
+            .sink {
+                values.append($0)
+                if $0 == 99 { latest.fulfill() }
+            }
+        defer { token.cancel() }
+
+        for value in 0..<100 { changes.send(value) }
+        await fulfillment(of: [latest], timeout: 2)
+        XCTAssertEqual(values.last, 99)
+        XCTAssertLessThanOrEqual(values.count, 2)
+    }
+
+    func testLeavingBrowserCancelsPendingCoalescedSnapshot() async {
+        let changes = PassthroughSubject<Int, Never>()
+        var values: [Int] = []
+        let first = expectation(description: "first snapshot")
+        let token = ApplicationObservation.coalescedChanges(changes.eraseToAnyPublisher())
+            .sink { values.append($0); first.fulfill() }
+        changes.send(1)
+        await fulfillment(of: [first], timeout: 2)
+
+        changes.send(2)
+        token.cancel()
+        let drained = expectation(description: "pending timer drained")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { drained.fulfill() }
+        await fulfillment(of: [drained], timeout: 2)
+        XCTAssertEqual(values, [1])
     }
 
     func testConfigurationChangesCancelAndReseedObservers() {

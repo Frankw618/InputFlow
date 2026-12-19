@@ -23,8 +23,10 @@ extension PreferencesVM {
 
     func pruneKeyboardCache(globalRestore: Bool? = nil) {
         appKeyboardCache.prune { key, context in
+            let websiteLookup = context.websiteURL.map { getBrowserRuleResult(url: $0) } ?? .noMatch
+            guard websiteLookup.isComplete else { return nil }
             let appRule = getAppCustomization(bundleId: context.bundleID)
-            let websiteRule = context.websiteURL.flatMap { getBrowserRule(url: $0) }
+            let websiteRule = websiteLookup.rule
             let expectedKey: String
             if let url = context.websiteURL, let websiteID = websiteRule?.id() ?? url.host {
                 expectedKey = context.bundleID + "_" + websiteID
@@ -74,6 +76,10 @@ extension PreferencesVM {
     func getAppAutoSwitchKeyboard(
         _ appKind: AppKind
     ) -> AppAutoSwitchKeyboardStatus? {
+        // A transient AX read failure does not mean that navigation selected
+        // the browser's app-wide default or its unrelated app-level history.
+        guard !appKind.isUnresolvedWebsite else { return nil }
+
         if let cachedKeyboard = getAppCachedKeyboard(appKind) {
             return .cached(cachedKeyboard)
         }

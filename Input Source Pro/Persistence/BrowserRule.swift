@@ -48,6 +48,25 @@ extension BrowserRule {
 }
 
 extension BrowserRule {
+    enum LookupResult {
+        case matched(BrowserRule)
+        case noMatch
+        case timedOut
+        case unavailable
+
+        var rule: BrowserRule? {
+            guard case let .matched(rule) = self else { return nil }
+            return rule
+        }
+
+        var isComplete: Bool {
+            switch self {
+            case .matched, .noMatch: return true
+            case .timedOut, .unavailable: return false
+            }
+        }
+    }
+
     /// The same first-match order is used by the list, runtime and backups.
     static var sortDescriptors: [NSSortDescriptor] {
         [
@@ -73,7 +92,36 @@ extension BrowserRule {
     }
 
     static func firstEnabledRule(matching url: URL, in rules: [BrowserRule]) -> BrowserRule? {
-        return ordered(rules).first { !$0.disabled && $0.validate(url: url) }
+        firstEnabledRule(matching: url, inPriorityOrder: ordered(rules))
+    }
+
+    /// Use when the fetch already applies sortDescriptors.
+    static func firstEnabledRule(
+        matching url: URL,
+        inPriorityOrder rules: [BrowserRule],
+        now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    ) -> BrowserRule? {
+        lookup(matching: url, inPriorityOrder: rules, now: now).rule
+    }
+
+    static func lookup(
+        matching url: URL,
+        inPriorityOrder rules: [BrowserRule],
+        now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    ) -> LookupResult {
+        let deadline = now() + 0.05
+        for rule in rules where !rule.disabled {
+            guard now() < deadline else { return .timedOut }
+            guard let type = BrowserRuleType(rawValue: rule.typeValue) else { continue }
+            switch match(type: type, url: url, value: rule.value, deadline: deadline, now: now) {
+            case .matched: return .matched(rule)
+            case .notMatched: continue
+            // Do not jump past an unresolved higher-priority rule to a lower one.
+            case .timedOut: return .timedOut
+            case .failed: return .unavailable
+            }
+        }
+        return .noMatch
     }
 
     static func validatedValue(type: BrowserRuleType, value: String?) throws -> String {
@@ -92,33 +140,54 @@ extension BrowserRule {
             guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw RuleValidationError.emptyPattern
             }
-            do { _ = try NSRegularExpression(pattern: value, options: .caseInsensitive) }
+            do { _ = try regularExpression(for: value) }
             catch { throw RuleValidationError.invalidRegex }
             return value
         }
     }
 
     static func validate(type: BrowserRuleType, url: URL, value: String?) -> Bool {
-        guard let value = try? validatedValue(type: type, value: value) else { return false }
+        match(type: type, url: url, value: value, deadline: .infinity,
+              now: { ProcessInfo.processInfo.systemUptime }) == .matched
+    }
+
+    private static func match(
+        type: BrowserRuleType,
+        url: URL,
+        value: String?,
+        deadline: TimeInterval,
+        now: () -> TimeInterval
+    ) -> NSRegularExpression.BoundedMatchResult {
+        guard let value = try? validatedValue(type: type, value: value) else { return .notMatched }
         switch type {
         case .domainSuffix:
-            guard let suffix = normalizedDomain(value),
-                  let host = normalizedDomain(url.host)
-            else { return false }
-
-            return host == suffix || host.hasSuffix(".\(suffix)")
+            guard let host = normalizedDomain(url.host) else { return .notMatched }
+            return host == value || host.hasSuffix(".\(value)") ? .matched : .notMatched
         case .domain:
-            guard let domain = normalizedDomain(value),
-                  let host = normalizedDomain(url.host)
-            else { return false }
-
-            return host == domain
+            guard let host = normalizedDomain(url.host) else { return .notMatched }
+            return host == value ? .matched : .notMatched
         case .urlRegex:
-            if let regex = try? NSRegularExpression(pattern: value, options: .caseInsensitive) {
-                return regex.matches(url.absoluteString)
+            if let regex = try? regularExpression(for: value) {
+                return regex.boundedMatch(url.absoluteString, deadline: deadline, now: now)
             }
-            return false
+            return .notMatched
         }
+    }
+
+    // URL observations repeatedly evaluate the same rules. Keep compilation
+    // bounded and key by the complete pattern so edits take effect immediately.
+    private static let regularExpressions: NSCache<NSString, NSRegularExpression> = {
+        let cache = NSCache<NSString, NSRegularExpression>()
+        cache.countLimit = 128
+        return cache
+    }()
+
+    private static func regularExpression(for pattern: String) throws -> NSRegularExpression {
+        let key = pattern as NSString
+        if let cached = regularExpressions.object(forKey: key) { return cached }
+        let regex = try NSRegularExpression(pattern: pattern, options: .caseInsensitive)
+        regularExpressions.setObject(regex, forKey: key)
+        return regex
     }
 
     private static func normalizedDomain(_ value: String?) -> String? {
@@ -128,7 +197,13 @@ extension BrowserRule {
             .lowercased()
 
         guard let domain, !domain.isEmpty else { return nil }
-        return domain
+        if domain.utf8.allSatisfy({ $0 < 0x80 }) { return domain }
+        // Foundation exposes an internationalized URL host in ASCII (IDNA).
+        // Canonicalize saved Unicode matchers the same way without rewriting them.
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = domain
+        return components.url?.host?.lowercased()
     }
 }
 

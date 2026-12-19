@@ -36,39 +36,43 @@ enum InputSourceSwitcher {
         logger.debug { "Discovered input sources (\(sources.count)):\n\(description)" }
     }
 
-    static func switchToInputSource(sourceID: String) {
+    @discardableResult
+    static func switchToInputSource(sourceID: String) -> Bool {
         guard let target = resolveInputSourceBySourceID(sourceID) else {
             logger.debug { "No input source found for sourceID=\(sourceID)" }
-            return
+            return false
         }
-        selectInputSource(target)
+        return selectInputSource(target)
     }
 
-    static func switchToInputMode(modeID: String) {
+    @discardableResult
+    static func switchToInputMode(modeID: String) -> Bool {
         guard let target = inputSourceList().first(where: { $0.inputModeID == modeID && $0.isSelectable }) else {
             logger.debug { "No input source found for modeID=\(modeID)" }
-            return
+            return false
         }
-        selectInputSource(target)
+        return selectInputSource(target)
     }
 
-    static func switchToInputSource(_ inputSource: InputSource) {
+    @discardableResult
+    static func switchToInputSource(_ inputSource: InputSource) -> Bool {
         // Resolve a specific input mode freshly, preserving mode selection for
         // input methods whose modes share one input-source bundle identifier.
         if let modeID = inputSource.inputModeID {
-            switchToInputMode(modeID: modeID)
+            return switchToInputMode(modeID: modeID)
         } else {
-            selectInputSource(inputSource.tisInputSource)
+            return selectInputSource(inputSource.tisInputSource)
         }
     }
 
-    private static func selectInputSource(_ source: TISInputSource) {
+    private static func selectInputSource(_ source: TISInputSource) -> Bool {
         InputSourceDiagnostics.record("switch.target source=\(source.id) mode=\(source.inputModeID ?? "nil")")
         let status = TISSelectInputSource(source)
         InputSourceDiagnostics.record("switch.TISSelect source=\(source.id) status=\(status)")
         if status != noErr {
             logger.debug { "TISSelectInputSource failed with status \(status)" }
         }
+        return status == noErr
     }
 
     private static func resolveInputSourceBySourceID(_ sourceID: String) -> TISInputSource? {

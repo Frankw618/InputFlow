@@ -104,6 +104,7 @@
 "Enter a valid domain without a scheme, path, or port." = "프로토콜, 경로, 포트 없이 올바른 도메인을 입력하세요.";
 "Enter a nonempty URL pattern." = "비어 있지 않은 URL 패턴을 입력하세요.";
 "The URL regular expression is invalid." = "URL 정규식이 올바르지 않습니다.";
+"Website rule matching took too long. Simplify the URL regular expression and try again." = "웹사이트 규칙 일치 확인에 너무 오래 걸렸습니다. URL 정규식을 단순화한 후 다시 시도하세요.";
 "The backup contains an unsupported browser rule type." = "백업에 지원하지 않는 웹사이트 규칙 유형이 있습니다.";
 "A browser rule with this match already exists. Edit the existing rule instead." = "같은 조건의 규칙이 이미 있습니다. 기존 규칙을 수정하세요.";
 "The backup contains duplicate rules for the same application." = "백업에 같은 앱의 중복 규칙이 있습니다.";

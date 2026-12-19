@@ -2,6 +2,18 @@ import XCTest
 @testable import Input_Source_Pro
 
 final class BrowserRuleValidationTests: XCTestCase {
+    private final class InternalErrorRegex: NSRegularExpression, @unchecked Sendable {
+        override func enumerateMatches(
+            in string: String,
+            options: NSRegularExpression.MatchingOptions = [],
+            range: NSRange,
+            using block: (NSTextCheckingResult?, NSRegularExpression.MatchingFlags, UnsafeMutablePointer<ObjCBool>) -> Void
+        ) {
+            var stop = ObjCBool(false)
+            block(nil, .internalError, &stop)
+        }
+    }
+
     func testDomainSuffixMatchesExactDomain() {
         XCTAssertTrue(BrowserRule.validate(
             type: .domainSuffix,
@@ -61,5 +73,62 @@ final class BrowserRuleValidationTests: XCTestCase {
             url: URL(string: "https://example.com/projects/123")!,
             value: #"example\.com/projects/\d+"#
         ))
+    }
+
+    func testUnicodeAndPunycodeDomainsMatchTheSameWebsite() throws {
+        let unicode = "例子.测试"
+        let ascii = "xn--fsqu00a.xn--0zwm56d"
+        XCTAssertEqual(try BrowserRule.validatedValue(type: .domain, value: unicode), ascii)
+        for value in [unicode, ascii] {
+            XCTAssertTrue(BrowserRule.validate(type: .domain, url: URL(string: "https://\(unicode)/")!, value: value))
+            XCTAssertTrue(BrowserRule.validate(type: .domain, url: URL(string: "https://\(ascii)/")!, value: value))
+            XCTAssertTrue(BrowserRule.validate(type: .domainSuffix, url: URL(string: "https://mail.\(ascii)/")!, value: value))
+            XCTAssertFalse(BrowserRule.validate(type: .domainSuffix, url: URL(string: "https://not\(ascii)/")!, value: value))
+        }
+    }
+
+    func testRegexEditsUseTheCurrentPatternWithoutReusingAnotherMatch() {
+        let url = URL(string: "https://example.com/english")!
+        XCTAssertTrue(BrowserRule.validate(type: .urlRegex, url: url, value: "/english$"))
+        XCTAssertFalse(BrowserRule.validate(type: .urlRegex, url: url, value: "/chinese$"))
+        XCTAssertFalse(BrowserRule.validate(type: .urlRegex, url: url, value: "["))
+        XCTAssertTrue(BrowserRule.validate(type: .urlRegex, url: url, value: "/ENGLISH$"))
+    }
+
+    func testRegexProgressStopsWhenItsMatchingBudgetExpires() throws {
+        let regex = try NSRegularExpression(pattern: #"^https://example[.]com/(?:(a+)+b|a+!)$"#)
+        let string = "https://example.com/" + String(repeating: "a", count: 18) + "!"
+        var clockReads = 0
+        let outcome = regex.boundedMatch(string, now: {
+            clockReads += 1
+            return clockReads < 6 ? 0 : 0.03
+        })
+
+        XCTAssertEqual(outcome, .timedOut)
+        // More than an initial check and a completed-match callback: progress
+        // must interrupt the expensive branch before the later one can match.
+        XCTAssertGreaterThanOrEqual(clockReads, 6)
+        XCTAssertEqual(regex.boundedMatch("https://example.com/aaa!"), .matched)
+    }
+
+    func testPathologicalRegexStopsAtARealBestEffortDeadline() throws {
+        let regex = try NSRegularExpression(pattern: #"^https://example[.]com/(?:(a+)+b|a+!)$"#)
+        let string = "https://example.com/" + String(repeating: "a", count: 22) + "!"
+        XCTAssertEqual(regex.boundedMatch(
+            string, deadline: ProcessInfo.processInfo.systemUptime + 0.001
+        ), .timedOut)
+    }
+
+    func testExpiredRegexBudgetAndUTF16MatchingRemainWellDefined() throws {
+        let regex = try NSRegularExpression(pattern: "😊$")
+        XCTAssertEqual(regex.boundedMatch("text😊"), .matched)
+        XCTAssertEqual(regex.boundedMatch("text😊", deadline: 0, now: { 0 }), .timedOut)
+        XCTAssertEqual(regex.boundedMatch("other text"), .notMatched)
+    }
+
+    func testRegexInternalErrorIsAnIncompleteMatchInsteadOfNoMatch() throws {
+        let regex = try InternalErrorRegex(pattern: ".*")
+        XCTAssertEqual(regex.boundedMatch("https://example.com"), .failed)
+        XCTAssertFalse(BrowserRule.LookupResult.unavailable.isComplete)
     }
 }

@@ -5,6 +5,7 @@ enum RuleValidationError: LocalizedError {
     case invalidDomain
     case emptyPattern
     case invalidRegex
+    case browserRuleMatchingTimedOut
     case invalidRuleType
     case duplicateBrowserRule
     case duplicateApplicationRule
@@ -17,6 +18,7 @@ enum RuleValidationError: LocalizedError {
         case .invalidDomain: return "Enter a valid domain without a scheme, path, or port.".i18n()
         case .emptyPattern: return "Enter a nonempty URL pattern.".i18n()
         case .invalidRegex: return "The URL regular expression is invalid.".i18n()
+        case .browserRuleMatchingTimedOut: return "Website rule matching took too long. Simplify the URL regular expression and try again.".i18n()
         case .invalidRuleType: return "The backup contains an unsupported browser rule type.".i18n()
         case .duplicateBrowserRule: return "A browser rule with this match already exists. Edit the existing rule instead.".i18n()
         case .duplicateApplicationRule: return "The backup contains duplicate rules for the same application.".i18n()
@@ -35,14 +37,19 @@ enum RuleStore {
     static func updateBrowserInputSource(
         _ inputSourceID: String,
         for url: URL,
-        in context: NSManagedObjectContext
+        in context: NSManagedObjectContext,
+        now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) throws {
         let request = BrowserRule.fetchRequest()
         request.sortDescriptors = BrowserRule.sortDescriptors
         let rules = try context.fetch(request)
-        if let matched = BrowserRule.firstEnabledRule(matching: url, in: rules) {
+        switch BrowserRule.lookup(matching: url, inPriorityOrder: rules, now: now) {
+        case let .matched(matched):
             matched.inputSourceId = inputSourceID
             return
+        case .noMatch: break
+        case .timedOut: throw RuleValidationError.browserRuleMatchingTimedOut
+        case .unavailable: throw CocoaError(.fileReadUnknown)
         }
         let host = try BrowserRule.validatedValue(type: .domain, value: url.host)
         if let existing = rules.first(where: {

@@ -1,8 +1,36 @@
 import Foundation
 
 extension NSRegularExpression {
-    func matches(_ string: String) -> Bool {
+    enum BoundedMatchResult: Equatable {
+        case matched
+        case notMatched
+        case timedOut
+        case failed
+    }
+
+    /// Foundation reports progress during long matches. This is a best-effort
+    /// deadline between callbacks, not a hard real-time or compilation limit.
+    func boundedMatch(
+        _ string: String,
+        deadline: TimeInterval = .infinity,
+        now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    ) -> BoundedMatchResult {
+        let deadline = min(deadline, now() + 0.025)
+        guard now() < deadline else { return .timedOut }
         let range = NSRange(location: 0, length: string.utf16.count)
-        return firstMatch(in: string, options: [], range: range) != nil
+        var outcome = BoundedMatchResult.notMatched
+        enumerateMatches(in: string, options: .reportProgress, range: range) { result, flags, stop in
+            if flags.contains(.internalError) {
+                outcome = .failed
+                stop.pointee = true
+            } else if now() >= deadline {
+                outcome = .timedOut
+                stop.pointee = true
+            } else if result != nil {
+                outcome = .matched
+                stop.pointee = true
+            }
+        }
+        return outcome
     }
 }

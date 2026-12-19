@@ -18,12 +18,22 @@ enum ApplicationObservation {
                 events(configuration)
                     .prepend(())
                     .map { currentApplication(configuration) }
-                    .removeDuplicates()
+                    // Space changes, wake and reactivation can replace the
+                    // focused window without changing the application process.
                     .flatMapLatest { app -> AnyPublisher<Context, Never> in
                         guard let app else { return Empty().eraseToAnyPublisher() }
                         return observe(app, configuration)
                     }
             }
+            .eraseToAnyPublisher()
+    }
+
+    /// Keep the last event in a burst without delaying forever while a browser
+    /// continuously updates its title. Cancellation discards pending old tabs.
+    static func coalescedChanges<Event>(
+        _ events: AnyPublisher<Event, Never>
+    ) -> AnyPublisher<Event, Never> {
+        events.throttle(for: .milliseconds(40), scheduler: RunLoop.main, latest: true)
             .eraseToAnyPublisher()
     }
 }
@@ -41,6 +51,18 @@ final class ApplicationVM: ObservableObject {
         let enabledBrowserIDs: Set<String>
     }
 
+    struct SwitchingPreferences: Equatable {
+        let defaultKeyboardID: String
+        let addressKeyboardID: String
+        let restoresPreviousKeyboard: Bool
+
+        init(_ preferences: Preferences) {
+            defaultKeyboardID = preferences.systemWideDefaultKeyboardId
+            addressKeyboardID = preferences.browserAddressDefaultKeyboardId
+            restoresPreviousKeyboard = preferences.isRestorePreviouslyUsedInputSource
+        }
+    }
+
     init(preferencesVM: PreferencesVM) {
         self.preferencesVM = preferencesVM
         watchApplicationChange()
@@ -50,10 +72,14 @@ final class ApplicationVM: ObservableObject {
 
     private func watchApplicationChange() {
         let workspace = NSWorkspace.shared.notificationCenter
-        let activationEvents = Publishers.Merge(
-            workspace.publisher(for: NSWorkspace.didActivateApplicationNotification).map { _ in () },
-            workspace.publisher(for: NSWorkspace.activeSpaceDidChangeNotification).map { _ in () }
-        ).eraseToAnyPublisher()
+        let activationEvents = Publishers.MergeMany([
+            NSWorkspace.didActivateApplicationNotification,
+            NSWorkspace.activeSpaceDidChangeNotification,
+            NSWorkspace.didWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification,
+        ].map { workspace.publisher(for: $0).map { _ in () }.eraseToAnyPublisher() })
+            .receive(on: DispatchQueue.main)
+            .eraseToAnyPublisher()
         let configurations = Publishers.CombineLatest(
             preferencesVM.$preferences,
             preferencesVM.permissionsVM.$isAccessibilityEnabled
@@ -94,18 +120,15 @@ final class ApplicationVM: ObservableObject {
                       configuration.enabledBrowserIDs.contains(bundleID)
                 else { return Just(AppKind.from(app, preferencesVM: preferencesVM)).eraseToAnyPublisher() }
 
-                app.activateAccessibilities()
-                return Timer.interval(seconds: 1)
-                    .prepend(Date())
-                    .compactMap { _ in app.focusedUIElement(preferencesVM: preferencesVM) }
-                    .first()
-                    .flatMapLatest { _ in
-                        app.watchAX([
-                            .focusedUIElementChanged, .titleChanged, .windowCreated,
-                        ], [.application, .window])
-                            .filter { $0.notification != .windowCreated }
-                            .map { $0.runningApp }
-                    }
+                return ApplicationObservation.coalescedChanges(
+                    app.watchAX([
+                        .focusedUIElementChanged, .focusedWindowChanged,
+                        .mainWindowChanged, .titleChanged, .windowCreated,
+                        .uiElementDestroyed,
+                    ], [.application, .window], emitInitial: true)
+                    .map { $0.runningApp }
+                    .eraseToAnyPublisher()
+                )
                     .prepend(app)
                     .map { AppKind.from($0, preferencesVM: preferencesVM) }
                     .eraseToAnyPublisher()
@@ -117,7 +140,15 @@ final class ApplicationVM: ObservableObject {
     }
 
     private func watchRuntimeRuleChange() {
-        preferencesVM.runtimeRuleChanges
+        let preferenceChanges = preferencesVM.$preferences
+            .map(SwitchingPreferences.init)
+            .removeDuplicates()
+            .dropFirst()
+            // @Published is willSet; evaluate rules after the new values and
+            // restore-policy cache cleanup have been installed.
+            .receive(on: DispatchQueue.main)
+            .map { _ in () }
+        Publishers.Merge(preferencesVM.runtimeRuleChanges, preferenceChanges)
             .compactMap { [weak self] _ -> AppKind? in
                 guard let self else { return nil }
                 return AppKind.from(self.appKind?.getApp() ?? NSWorkspace.shared.frontmostApplication,

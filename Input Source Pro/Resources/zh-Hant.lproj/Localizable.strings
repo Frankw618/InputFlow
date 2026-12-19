@@ -107,6 +107,7 @@
 "Enter a valid domain without a scheme, path, or port." = "請輸入有效網域，不要包含協定、路徑或連接埠。";
 "Enter a nonempty URL pattern." = "網址比對內容不能為空。";
 "The URL regular expression is invalid." = "網址正規表示式無效。";
+"Website rule matching took too long. Simplify the URL regular expression and try again." = "網站規則比對耗時過長。請簡化網址正規表示式後重試。";
 "The backup contains an unsupported browser rule type." = "備份中包含不支援的網站規則類型。";
 "A browser rule with this match already exists. Edit the existing rule instead." = "相同比對條件的規則已存在，請編輯現有規則。";
 "The backup contains duplicate rules for the same application." = "備份中包含同一應用程式的重複規則。";

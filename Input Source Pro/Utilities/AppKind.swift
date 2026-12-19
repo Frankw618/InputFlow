@@ -10,7 +10,8 @@ enum AppKind {
 
         url: URL?,
         rule: BrowserRule?,
-        isFocusedOnAddressBar: Bool
+        isFocusedOnAddressBar: Bool,
+        isRuleLookupComplete: Bool
     )
 
     typealias NormalInfo = (
@@ -21,12 +22,17 @@ enum AppKind {
     case normal(app: NSRunningApplication, info: NormalInfo)
     case browser(app: NSRunningApplication, info: BrowserInfo)
 
+    var isUnresolvedWebsite: Bool {
+        guard let info = getBrowserInfo() else { return false }
+        return !info.isFocusedOnAddressBar && (info.url == nil || !info.isRuleLookupComplete)
+    }
+
     func getId() -> String? {
         switch self {
         case let .normal(app, _):
             return app.bundleId()
         case let .browser(app, info):
-            if !info.isFocusedOnAddressBar,
+            if !info.isFocusedOnAddressBar, info.isRuleLookupComplete,
                let url = info.url,
                url != .newtab,
                let bundleId = app.bundleId(),
@@ -81,6 +87,7 @@ enum AppKind {
             }
 
             return current.url == previous.url
+                && current.isRuleLookupComplete == previous.isRuleLookupComplete
         default:
             return false
         }
@@ -95,18 +102,18 @@ extension AppKind {
         isFocusOnInputContainer: Bool,
         url: URL?,
         rule: BrowserRule?,
-        isFocusedOnAddressBar: Bool
-    ) -> BrowserInfo? {
-        // An empty omnibox can expose no web-area URL, so address-bar focus
-        // alone constitutes a browser context (issue #99).
-        guard url != nil || isFocusedOnAddressBar else { return nil }
-
+        isFocusedOnAddressBar: Bool,
+        isRuleLookupComplete: Bool = true
+    ) -> BrowserInfo {
+        // A temporary URL read failure is still a browser context. Falling back
+        // to normal would read/write the app-wide cache for an unknown website.
         return (
             focusedElement: focusedElement,
             isFocusOnInputContainer: isFocusOnInputContainer,
             url: url,
             rule: rule,
-            isFocusedOnAddressBar: isFocusedOnAddressBar
+            isFocusedOnAddressBar: isFocusedOnAddressBar,
+            isRuleLookupComplete: isRuleLookupComplete
         )
     }
 
@@ -133,20 +140,17 @@ extension AppKind {
             )
             let browserURL = preferencesVM
                 .getBrowserURL(app.bundleIdentifier, application: application)
-            let rule = browserURL.flatMap { preferencesVM.getBrowserRule(url: $0) }
+            let ruleLookup = browserURL.map { preferencesVM.getBrowserRuleResult(url: $0) }
 
-            if let browserInfo = makeBrowserInfo(
+            let browserInfo = makeBrowserInfo(
                 focusedElement: focusedElement,
                 isFocusOnInputContainer: isFocusOnInputContainer,
                 url: browserURL,
-                rule: rule,
-                isFocusedOnAddressBar: isFocusOnBrowserAddress
-            ) {
-                return .browser(
-                    app: app,
-                    info: browserInfo
-                )
-            }
+                rule: ruleLookup?.rule,
+                isFocusedOnAddressBar: isFocusOnBrowserAddress,
+                isRuleLookupComplete: ruleLookup?.isComplete ?? false
+            )
+            return .browser(app: app, info: browserInfo)
         }
 
         return .normal(

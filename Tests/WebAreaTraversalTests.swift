@@ -2,6 +2,102 @@ import XCTest
 @testable import Input_Source_Pro
 
 final class WebAreaTraversalTests: XCTestCase {
+    private enum Failure: Error { case illegalArgument, unavailable }
+
+    private struct Node: Equatable {
+        let id: String
+        let role: String
+        let url: URL?
+    }
+
+    func testSafariEmptyStaticTextDoesNotAbortFindingWebPage() {
+        let url = URL(string: "https://www.bilibili.com/video/example")!
+        let window = Node(id: "window", role: "AXWindow", url: nil)
+        let web = Node(id: "web", role: "AXWebArea", url: url)
+        let leaf = Node(id: "leaf", role: "AXStaticText", url: nil)
+        var rangeReads: [String] = []
+
+        let result = BoundedWebAreaTraversal.first(
+            root: window, now: { 0 }, read: { $0 },
+            matches: { QueryWebAreaService.isWebArea(role: $0.role, url: $0.url) },
+            children: { node, _, maximum in
+                let children = node == window ? [web, leaf] : []
+                return try QueryWebAreaService.readChildren(
+                    role: node.role, maximum: maximum, count: { children.count },
+                    values: { requested in
+                        rangeReads.append(node.id)
+                        // Safari returns illegalArgument for index 0 on an empty AXChildren array.
+                        guard !children.isEmpty else { throw Failure.illegalArgument }
+                        return Array(children.prefix(requested))
+                    }
+                )
+            }
+        )
+
+        XCTAssertEqual(result?.url, url)
+        XCTAssertEqual(rangeReads, ["window"])
+    }
+
+    func testUnavailableChildDoesNotDiscardPendingWebPage() {
+        let result = BoundedWebAreaTraversal.first(
+            root: "window", now: { 0 }, read: { $0 }, matches: { $0 == "web" },
+            children: { node, _, _ in
+                if node == "unavailable" { throw Failure.unavailable }
+                return node == "window" ? ["web", "unavailable"] : []
+            }
+        )
+
+        XCTAssertEqual(result, "web")
+    }
+
+    func testURLLessWebAreaSkipsEmbeddedFrameAndFindsValidSibling() {
+        let url = URL(string: "https://www.reddit.com/")!
+        let window = Node(id: "window", role: "AXWindow", url: nil)
+        let web = Node(id: "web", role: "AXWebArea", url: url)
+        let empty = Node(id: "empty", role: "AXWebArea", url: nil)
+        let iframe = Node(id: "iframe", role: "AXWebArea", url: URL(string: "https://ads.example.com/"))
+        var countReads: [String] = []
+
+        let result = BoundedWebAreaTraversal.first(
+            root: window, now: { 0 }, read: { $0 },
+            matches: { QueryWebAreaService.isWebArea(role: $0.role, url: $0.url) },
+            children: { node, _, maximum in
+                let children = node == window ? [web, empty] : [iframe]
+                return QueryWebAreaService.readChildren(
+                    role: node.role, maximum: maximum,
+                    count: { countReads.append(node.id); return children.count },
+                    values: { Array(children.prefix($0)) }
+                )
+            }
+        )
+
+        XCTAssertEqual(result?.url, url)
+        XCTAssertEqual(countReads, ["window"])
+    }
+
+    func testChildReadsRespectAvailableCountAndRemainingBudget() {
+        var requestedCounts: [Int] = []
+        for (available, maximum) in [(2, 255), (500, 3)] {
+            let children: [Int] = QueryWebAreaService.readChildren(
+                role: "AXGroup", maximum: maximum, count: { available },
+                values: { requestedCounts.append($0); return Array(0..<$0) }
+            )
+            XCTAssertEqual(children.count, min(available, maximum))
+        }
+        XCTAssertEqual(requestedCounts, [2, 3])
+    }
+
+    func testUnavailableChildCountStillAttemptsBoundedRead() {
+        var requestedCount: Int?
+        let children: [Int] = QueryWebAreaService.readChildren(
+            role: "AXGroup", maximum: 4, count: { nil },
+            values: { requestedCount = $0; return [1, 2] }
+        )
+
+        XCTAssertEqual(children, [1, 2])
+        XCTAssertEqual(requestedCount, 4)
+    }
+
     func testFindsMatchingNodeAndStopsReadingSiblings() {
         var reads: [String] = []
         let result = BoundedWebAreaTraversal.first(
