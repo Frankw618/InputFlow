@@ -7,7 +7,7 @@ final class InputSourceCoordinator {
     enum ChangeReason {
         case noChanges
         case system
-        case appSpecified(PreferencesVM.AppAutoSwitchKeyboardStatus)
+        case appSpecified
     }
 
     typealias State = SourceReconciliationCore.Snapshot<AppKind, InputSource, ChangeReason>
@@ -44,7 +44,6 @@ final class InputSourceCoordinator {
         self.preferencesVM = preferencesVM
         self.applicationVM = applicationVM
         self.inputSourceVM = inputSourceVM
-        watchCacheLifetime()
         // At launch the keyboard service may not yet have a usable identity.
         // The first valid notification or heartbeat starts with the live context.
         if let initial = InputSource.getCurrentInputSource() { watchState(initial) }
@@ -55,46 +54,6 @@ final class InputSourceCoordinator {
                 else { self.actions.send(.inputSourceChanged(source)) }
             }
             .store(in: &subscriptions)
-    }
-
-    private func watchCacheLifetime() {
-        Self.connectHistoryLifetime(
-            changes: applicationVM.$appsDiff.eraseToAnyPublisher(),
-            bundleIdentifier: { $0.bundleIdentifier },
-            removeHistory: { [weak self] in self?.preferencesVM.removeKeyboardCacheFor(bundleId: $0) }
-        ).store(in: &subscriptions)
-
-        Self.restorePolicyChanges(preferencesVM.$preferences
-            .map(\.isRestorePreviouslyUsedInputSource).eraseToAnyPublisher())
-            .sink { [weak self] restore in self?.preferencesVM.pruneKeyboardCache(globalRestore: restore) }
-            .store(in: &subscriptions)
-
-    }
-
-    static func restorePolicyChanges(_ values: AnyPublisher<Bool, Never>) -> AnyPublisher<Bool, Never> {
-        values.removeDuplicates().dropFirst().eraseToAnyPublisher()
-    }
-
-    static func connectHistoryLifetime<Application: Hashable>(
-        changes: AnyPublisher<AppsDiff<Application>, Never>,
-        bundleIdentifier: @escaping (Application) -> String?,
-        removeHistory: @escaping (String) -> Void
-    ) -> AnyCancellable {
-        changes.sink { diff in
-            diff.exitedBundleIDs(bundleIdentifier: bundleIdentifier).forEach(removeHistory)
-        }
-    }
-
-    static func cacheObservedSource<Context, Source>(
-        context: Context, source: Source,
-        isTerminated: (Context) -> Bool,
-        write: (Context, Source) -> Void
-    ) {
-        // Lifecycle cleanup can precede a queued source/context observation.
-        // Skip the whole policy: it may remove history as well as save it, and
-        // an old instance must not alter a surviving/restarted instance's data.
-        guard !isTerminated(context) else { return }
-        write(context, source)
     }
 
     private func watchState(_ source: InputSource) {
@@ -113,8 +72,7 @@ final class InputSourceCoordinator {
                     readActual: { InputSource.getCurrentInputSource() },
                     sourcesReady: { decision.sourcesReady },
                     rule: { app in
-                        guard let status = decision.selection(for: app) else { return nil }
-                        return (status.inputSource, .appSpecified(status))
+                        decision.selection(for: app).map { ($0, .appSpecified) }
                     },
                     select: { source, expected, app, authorize in
                         inputSourceVM.select(
@@ -123,29 +81,20 @@ final class InputSourceCoordinator {
                             onSelectionAttempt: { self.automaticChanges.recordSelectionAttempt() }
                         )
                     },
-                    cache: { app, source in
-                        // The previous tab can be stale while AX is reading.
-                        guard app.getBrowserInfo() == nil || !self.applicationVM.awaitingBrowserPage,
-                              self.applicationVM.allowsHistory(for: app.getApp()) else { return }
-                        Self.cacheObservedSource(
-                            context: app, source: source,
-                            isTerminated: { $0.getApp().isTerminated },
-                            write: { decision.remember($1, for: $0) }
-                        )
-                    },
                     noChanges: .noChanges,
                     system: .system,
                     gate: self.automaticChanges,
-                    didObserveExternalChange: { source, owner in
+                    didObserveExternalChange: { _, owner in
                         self.applicationVM.observedExternalSourceChange()
                         self.contexts.externalChange(
-                            source, in: owner, reading: self.applicationVM.awaitingBrowserPage,
+                            in: owner, reading: self.applicationVM.awaitingBrowserPage,
                             focusRevision: self.applicationVM.browserFocusRevision,
                             confirmedPageFocus: self.applicationVM.confirmedBrowserPageFocus
                         )
                     },
                     enqueueLateCorrection: { self.actions.send(.resume($0)) },
-                    selectionFocus: { self.applicationVM.selectionFocus($0) }
+                    selectionFocus: { self.applicationVM.selectionFocus($0) },
+                    observedOwner: { self.applicationVM.observedSourceOwner($0) }
                 )
             },
             sameContext: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) }
@@ -189,7 +138,7 @@ final class ContextSelection<Source: Equatable> {
     private let gate: SourceReconciliationCore.AutomaticContextGate<Action>
     private let actions: SourceReconciliationCore.SerializedActionRelay<Action>
     private var current: AppKind?
-    private var choice = BrowserChoice<Source>()
+    private var choice = BrowserChoice()
 
     init(gate: SourceReconciliationCore.AutomaticContextGate<Action>,
          actions: SourceReconciliationCore.SerializedActionRelay<Action>) {
@@ -202,10 +151,10 @@ final class ContextSelection<Source: Equatable> {
         choice.invalidate()
     }
 
-    func externalChange(_ source: Source, in owner: AppKind?, reading: Bool, focusRevision: UInt,
+    func externalChange(in owner: AppKind?, reading: Bool, focusRevision: UInt,
                         confirmedPageFocus: Bool = false) {
         guard let owner, owner.isSameAppOrWebsite(with: current, detectAddressBar: true) else { return }
-        choice.externalChange(source, in: owner, reading: reading, focusRevision: focusRevision,
+        choice.externalChange(in: owner, reading: reading, focusRevision: focusRevision,
                               confirmedPageFocus: confirmedPageFocus)
     }
 
@@ -214,8 +163,6 @@ final class ContextSelection<Source: Equatable> {
         case .publishing:
             if let source = read() { actions.send(.inputSourceChanged(source)) }
         case .leaving:
-            // The reducer samples once with no history owner. If TIS fails,
-            // the next valid reading still cannot be assigned to the old tab.
             clearContext()
         }
     }
@@ -240,9 +187,7 @@ final class ContextSelection<Source: Equatable> {
     }
 
     func pageVerified() {
-        if let current, let source = choice.verified(current) {
-            actions.send(.verifiedManualChoice(current, source))
-        }
+        if let current { choice.verified(current) }
         gate.pageVerified()
     }
 }
@@ -250,10 +195,9 @@ final class ContextSelection<Source: Equatable> {
 /// An unreadable page is not a new visit. Keep only the last verified context
 /// across a gap and never reapply defaults over a choice made during that gap.
 @MainActor
-struct BrowserChoice<Source> {
+struct BrowserChoice {
     private struct Manual {
         let context: AppKind
-        let source: Source
         let focusRevision: UInt
         let confirmedPageFocus: Bool
     }
@@ -267,10 +211,10 @@ struct BrowserChoice<Source> {
         needsRefresh = true
     }
 
-    mutating func externalChange(_ source: Source, in context: AppKind?, reading: Bool, focusRevision: UInt,
+    mutating func externalChange(in context: AppKind?, reading: Bool, focusRevision: UInt,
                                  confirmedPageFocus: Bool = false) {
         guard let context, context.getBrowserInfo() != nil, reading || context.isUnresolvedWebsite else { return }
-        manual = Manual(context: context, source: source, focusRevision: focusRevision,
+        manual = Manual(context: context, focusRevision: focusRevision,
                         confirmedPageFocus: confirmedPageFocus)
     }
 
@@ -298,14 +242,8 @@ struct BrowserChoice<Source> {
         return needsRefresh || !context.isSameAppOrWebsite(with: beforeGap, detectAddressBar: true)
     }
 
-    /// Only save history if both sides identify the same page. An ambiguous
-    /// choice can suppress a delayed switch without becoming another site's history.
-    mutating func verified(_ context: AppKind) -> Source? {
-        guard !context.isUnresolvedWebsite else { return nil }
-        defer { self = .init() }
-        guard let manual, context.getId() != nil, context.getApp() == manual.context.getApp(),
-              let previous = manual.context.getBrowserInfo(), !previous.isFocusedOnAddressBar,
-              let url = previous.url, url == context.getBrowserInfo()?.url else { return nil }
-        return manual.source
+    /// Suppress a delayed default only until the page has been identified.
+    mutating func verified(_ context: AppKind) {
+        if !context.isUnresolvedWebsite { self = .init() }
     }
 }

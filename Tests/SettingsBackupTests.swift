@@ -20,10 +20,9 @@ final class SettingsBackupTests: XCTestCase {
     private func boundaryBackup(bytes: Int, login: Bool, compact: Bool) throws -> SettingsBackup {
         var preferences = SettingsBackupPreferences()
         preferences.isLaunchAtLogin = login
-        preferences.isRestorePreviouslyUsedInputSource = true
         preferences.systemWideDefaultKeyboardId = "US"
         preferences.browserAddressDefaultKeyboardId = "US"
-        preferences.enabledBrowsers = [.Safari]
+        preferences.enabledBrowsers = [.safari]
         func make(_ count: Int) throws -> SettingsBackup {
             let rule = try JSONDecoder().decode(SettingsBackupBrowserRule.self, from:
                 JSONSerialization.data(withJSONObject: [
@@ -237,7 +236,7 @@ final class SettingsBackupTests: XCTestCase {
         let preferences = try XCTUnwrap(json["preferences"] as? [String: Any])
         XCTAssertNil(preferences["isEnhancedModeEnabled"])
         XCTAssertNil(preferences["isMenuBarIconHidden"])
-        XCTAssertEqual(preferences["enabledBrowsers"] as? [String], [Browser.Safari.rawValue])
+        XCTAssertEqual(preferences["enabledBrowsers"] as? [String], [Browser.safari.rawValue])
         let app = try XCTUnwrap((json["appRules"] as? [[String: Any]])?.first)
         for key in ["hideIndicator", "forceEnglishPunctuation", "functionKeyModeRaw", "keyboardRestoreStrategy", "removed"] {
             XCTAssertNil(app[key])
@@ -263,16 +262,16 @@ final class SettingsBackupTests: XCTestCase {
         isolated.set(false, forKey: "isDetectSpotlightLikeApp")
         var preferences = Preferences(defaults: isolated)
         preferences.isMenuBarIconHidden = true
-        preferences[.Chrome] = true
+        preferences[.chrome] = true
         let current = SettingsBackupPreferences(preferences, launchAtLogin: false)
         let prepared = try PreparedSettingsImport(decode(Self.fixture), over: current)
         prepared.backup.preferences.apply(to: &preferences)
         let exported = SettingsBackupPreferences(preferences, launchAtLogin: false)
-        XCTAssertEqual(exported.enabledBrowsers, [.Safari])
+        XCTAssertEqual(exported.enabledBrowsers, [.safari])
         XCTAssertEqual(exported.systemWideDefaultKeyboardId, "com.apple.keylayout.ABC")
         XCTAssertFalse(isolated.bool(forKey: "isDetectSpotlightLikeApp"))
         XCTAssertTrue(preferences.isMenuBarIconHidden)
-        XCTAssertFalse(preferences[.Chrome])
+        XCTAssertFalse(preferences[.chrome])
         XCTAssertNil(isolated.object(forKey: "isLaunchAtLogin"))
     }
 
@@ -289,11 +288,10 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertNil(vm.startupError)
         vm.update {
             $0.isMenuBarIconHidden = true
-            $0.isRestorePreviouslyUsedInputSource = true
             $0.systemWideDefaultKeyboardId = "com.apple.keylayout.US"
             $0.browserAddressDefaultKeyboardId = "com.apple.keylayout.US"
-            $0[.Safari] = true
-            $0[.Chrome] = false
+            $0[.safari] = true
+            $0[.chrome] = false
         }
         let context = vm.container.viewContext
         let pinyin = "com.apple.inputmethod.SCIM.ITABC"
@@ -316,7 +314,7 @@ final class SettingsBackupTests: XCTestCase {
             web.sample = i < 2 ? "chrome://page-\(i).example.com" : "https://page-\(i).example.com"
             web.inputSourceId = sources[i % sources.count]
             web.disabled = i.isMultiple(of: 4)
-            web.keyboardRestoreStrategyRaw = i.isMultiple(of: 3) ? KeyboardRestoreStrategy.UseDefaultKeyboardInstead.rawValue : nil
+            web.keyboardRestoreStrategyRaw = i.isMultiple(of: 3) ? "UseDefaultKeyboardInstead" : nil
         }
         try context.save()
         XCTAssertThrowsError(try vm.makeSettingsBackup(loginStatus: .unavailable))
@@ -326,7 +324,7 @@ final class SettingsBackupTests: XCTestCase {
         for cycle in 1...3 {
             let file = try vm.makeSettingsBackup(loginStatus: .enabled).verifiedExport()
             let decoded = try SettingsBackup.decode(from: file.data)
-            vm.update { $0[.Chrome] = true; $0[.Safari] = false }
+            vm.update { $0[.chrome] = true; $0[.safari] = false }
             let current = SettingsBackupPreferences(vm.preferences, launchAtLogin: false)
             try vm.importSettingsBackup(PreparedSettingsImport(decoded, over: current))
             let reexport = try vm.makeSettingsBackup(loginStatus: .enabled)
@@ -334,8 +332,8 @@ final class SettingsBackupTests: XCTestCase {
             XCTAssertEqual(reexport.appRules, original.appRules)
             XCTAssertEqual(reexport.browserRules, original.browserRules)
             XCTAssertTrue(vm.preferences.isMenuBarIconHidden)
-            XCTAssertFalse(vm.preferences[.Chrome])
-            XCTAssertTrue(vm.preferences[.Safari])
+            XCTAssertFalse(vm.preferences[.chrome])
+            XCTAssertTrue(vm.preferences[.safari])
             XCTAssertEqual(vm.runtimeRuleChangeNotifier.version, cycle)
             XCTAssertFalse(context.hasChanges)
         }

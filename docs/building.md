@@ -12,7 +12,7 @@ For an update to an existing installation, see the [verification checklist](rele
 - [Build and verification](#build-and-verification)
 - [Identity and storage](#identity-and-storage)
 - [Permissions and app presentation](#permissions-and-app-presentation)
-- [Switching and restore behavior](#switching-and-restore-behavior)
+- [Switching behavior](#switching-behavior)
 - [Import and matching limits](#import-and-matching-limits)
 - [System cursor feature-flag workaround](#system-cursor-feature-flag-workaround)
 - [Cursor service recovery](#cursor-service-recovery)
@@ -37,7 +37,9 @@ bash Tests/BuildPersonalTests.sh
    `/Applications` unchanged.
 
 [Package.resolved](../Input%20Source%20Pro.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved)
-pins AXSwift and CombineExt. A first build may download the pinned revisions.
+pins AXSwift, CombineExt and [WindowFocusKit 1.1.0](https://github.com/Frankw618/WindowFocusKit/tree/1.1.0).
+A first build may download these revisions. Xcode compiles the package into
+InputFlow. Each app manages its own Accessibility access and runs independently.
 The [build script](../scripts/build-personal.sh) skips package updates.
 `INPUTFLOW_DERIVED_DATA_PATH` overrides the derived data location. Swift packages
 remain under `build/packages/`.
@@ -107,11 +109,10 @@ the service. An unavailable status blocks both settings import and export.
   setting off to restore the icon. Closing Settings releases the SwiftUI
   content while the background services continue.
 
-## Switching and restore behavior
+## Switching behavior
 
-InputFlow selects enabled sources through `TISSelectInputSource`. When the
-focused context is known, eligible Restore history takes precedence. Otherwise
-InputFlow checks these defaults in order.
+InputFlow selects enabled input sources through `TISSelectInputSource`.
+Once focus is verified, it checks these defaults in order.
 
 1. The address-bar setting while the address bar has focus.
 2. The first matching enabled website rule.
@@ -121,16 +122,23 @@ InputFlow checks these defaults in order.
 A blank choice lets InputFlow check the next applicable default. If none is
 available, the current input source stays active. When the page is unresolved,
 InputFlow defers automatic page switching. A configured address-bar source can
-still take effect. Typing in the address bar leaves website history intact.
+still take effect.
 
-A website Restore override takes priority over an application exception and
-the global setting. History lives in memory and holds up to 512 recently used
-entries, with a 16 KiB UTF-8 budget per entry. Oversized URLs still participate
-in rule matching within the [matching limits](#import-and-matching-limits).
-Exiting the last observed instance of an app clears its history. Restarting
-InputFlow or importing settings clears the full history.
+Since build 28, InputFlow has no last-used input source cache. Existing app
+and website defaults remain in place. To use macOS document switching for
+an app, leave any applicable InputFlow defaults blank, including the global
+default. For example, a global U.S. default can override the source macOS
+selected for a document. InputFlow never changes the macOS preference.
+
+Version 2 imports still accept the legacy Restore fields. They cannot enable
+history or change the order above. See [compatibility](architecture.md#upstream-compatibility-versus-active-functionality).
 
 ### Focus and timing
+
+If both system focus attributes return `noValue`, InputFlow can check the
+foreground app’s main and focused windows against the visible window list.
+A conflicting floating panel or an ambiguous match blocks this path. See
+[ordinary window verification](architecture.md#ordinary-window-verification).
 
 Automatic selections are spaced at least 120 ms apart. Pending work rechecks
 focus and the current source. A change of owner, rule, verified window or
@@ -144,7 +152,7 @@ an identical manual choice in the same way, so the correction can override
 that choice once. See [input-source reconciliation](architecture.md#input-source-observation-and-reconciliation).
 
 When a panel fades before Accessibility reports its departure, InputFlow can
-return to the previous source after verifying the host and observing the
+apply the host rule after verifying the host and observing the
 same panel fade twice. If the window evidence is inconclusive, it waits for
 normal focus confirmation. This check neither activates a window nor captures
 a screenshot. See [early panel exit](architecture.md#early-panel-exit).
@@ -244,5 +252,5 @@ subsystem and `CursorRecovery` category. It records transitions, structured
 errors and recovery attempts independently of the file logging preference.
 Unchanged healthy polls emit no messages.
 
-Ordinary switching and heartbeat checks keep history in memory. Rule edits
+Ordinary switching and heartbeat checks do not save keyboard history. Rule edits
 and confirmed imports save to Core Data. SQLite manages the write-ahead log.

@@ -1,6 +1,7 @@
 import AppKit
 import AXSwift
 import Foundation
+import WindowFocusKit
 
 /// Only window identity, bounds and opacity for the verified panel process
 /// leave the worker. No image capture, window title or hard-coded window layer.
@@ -28,14 +29,14 @@ struct PanelWindowSnapshot: Sendable {
             guard let owner = entry[kCGWindowOwnerPID as String] as? pid_t else { return nil }
             guard pid == owner else { continue }
             guard windows.count < maximumWindows,
-                  let id = entry[kCGWindowNumber as String] as? CGWindowID, id != kCGNullWindowID,
-                  ids.insert(id).inserted,
+                  let identity = WindowIdentity(record: entry as NSDictionary),
+                  identity.pid == pid, identity.id != kCGNullWindowID, ids.insert(identity.id).inserted,
                   let alpha = entry[kCGWindowAlpha as String] as? Double, alpha.isFinite, alpha >= 0,
                   let bounds = entry[kCGWindowBounds as String] as? [String: Double],
                   let x = bounds["X"], let y = bounds["Y"], let width = bounds["Width"], let height = bounds["Height"],
                   x.isFinite, y.isFinite, width.isFinite, height.isFinite, width > 0, height > 0
             else { return nil }
-            windows.append(Window(id: id, frame: CGRect(x: x, y: y, width: width, height: height), alpha: alpha))
+            windows.append(Window(id: identity.id, frame: CGRect(x: x, y: y, width: width, height: height), alpha: alpha))
         }
         return Self(windows: windows)
     }

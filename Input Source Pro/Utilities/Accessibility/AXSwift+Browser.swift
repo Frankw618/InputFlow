@@ -1,5 +1,6 @@
 import AXSwift
 import Cocoa
+import WindowFocusKit
 
 extension UIElement {
     /// AXSwift maps both an unsupported attribute and a temporarily empty
@@ -17,17 +18,14 @@ extension UIElement {
     /// for a missing value, under a separate short budget on the page worker.
     func isInsideWebArea() -> Bool {
         let deadline = ProcessInfo.processInfo.systemUptime + 0.05
-        var node = self
-        for _ in 0..<12 {
-            guard ProcessInfo.processInfo.systemUptime < deadline else { return false }
-            AXUIElementSetMessagingTimeout(node.element, 0.03)
-            guard let role: String = try? node.attribute(.role) else { return false }
-            if role == "AXWebArea" { return true }
-            guard role != "AXWindow", role != "AXToolbar",
-                  ProcessInfo.processInfo.systemUptime < deadline,
-                  let parent: UIElement = try? node.attribute(.parent), parent != node else { return false }
-            node = parent
-        }
-        return false
+        return WebAreaSearch.containing(
+            element, maxHops: 12,
+            isCurrent: { ProcessInfo.processInfo.systemUptime < deadline },
+            role: { node in
+                AXUIElementSetMessagingTimeout(node, 0.03)
+                return AXWindowReader.attribute(node, kAXRoleAttribute).string
+            },
+            parent: { AXWindowReader.attribute($0, kAXParentAttribute).element }
+        ) != nil
     }
 }

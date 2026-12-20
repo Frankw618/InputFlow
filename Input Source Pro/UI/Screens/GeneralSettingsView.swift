@@ -15,17 +15,6 @@ struct GeneralSettingsView: View {
             selectedID,
             in: PickerItem.sourceChoices(sources)
         )
-        let keyboardRestoreStrategyBinding = Binding(
-            get: { preferencesVM.preferences.isRestorePreviouslyUsedInputSource ?
-                KeyboardRestoreStrategy.RestorePreviouslyUsedOne :
-                KeyboardRestoreStrategy.UseDefaultKeyboardInstead
-            },
-            set: { newValue in
-                preferencesVM.update {
-                    $0.isRestorePreviouslyUsedInputSource = newValue == .RestorePreviouslyUsedOne
-                }
-            }
-        )
 
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -40,21 +29,6 @@ struct GeneralSettingsView: View {
                             getToolTip: { $0.toolTip },
                             onSelect: handleSystemWideDefaultKeyboardSelect
                         )
-                    }
-                    .padding()
-                }
-
-                SettingsSection(title: "Keyboard Restore Strategy") {
-                    VStack(alignment: .leading) {
-                        Text("When Switching Back to the App or Website".i18n() + ":")
-
-                        Picker("Keyboard Restore Strategy", selection: keyboardRestoreStrategyBinding) {
-                            ForEach(KeyboardRestoreStrategy.allCases) { item in
-                                Text(item.name).tag(item)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .buttonSizing(.flexible)
                     }
                     .padding()
                 }

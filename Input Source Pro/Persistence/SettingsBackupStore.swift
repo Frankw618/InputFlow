@@ -57,7 +57,6 @@ extension PreferencesVM {
     func importSettingsBackup(_ prepared: PreparedSettingsImport) throws {
         try prepared.replaceRules(in: container.viewContext)
         update { prepared.backup.preferences.apply(to: &$0) }
-        clearKeyboardCache()
         notifyRuntimeRulesChanged()
     }
 

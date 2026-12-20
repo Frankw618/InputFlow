@@ -9,20 +9,20 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         var preferences = Preferences(defaults: defaults)
-        preferences[.Safari] = true
+        preferences[.safari] = true
         let original = ApplicationVM.SwitchingPreferences(preferences)
-        preferences[.Chrome] = true
+        preferences[.chrome] = true
         let chrome = ApplicationVM.SwitchingPreferences(preferences)
-        XCTAssertFalse(chrome.affectsFocus(comparedWith: original, browser: .Safari, addressBar: true))
+        XCTAssertFalse(chrome.affectsFocus(comparedWith: original, browser: .safari, addressBar: true))
         XCTAssertFalse(chrome.affectsFocus(comparedWith: original, browser: nil, addressBar: false))
-        XCTAssertTrue(chrome.affectsFocus(comparedWith: original, browser: .Chrome, addressBar: false))
+        XCTAssertTrue(chrome.affectsFocus(comparedWith: original, browser: .chrome, addressBar: false))
         preferences.browserAddressDefaultKeyboardId = "Pinyin"
         let address = ApplicationVM.SwitchingPreferences(preferences)
-        XCTAssertFalse(address.affectsFocus(comparedWith: chrome, browser: .Safari, addressBar: false))
-        XCTAssertTrue(address.affectsFocus(comparedWith: chrome, browser: .Safari, addressBar: true))
-        preferences.isRestorePreviouslyUsedInputSource = true
-        let restore = ApplicationVM.SwitchingPreferences(preferences)
-        XCTAssertTrue(restore.affectsFocus(comparedWith: address, browser: nil, addressBar: false))
+        XCTAssertFalse(address.affectsFocus(comparedWith: chrome, browser: .safari, addressBar: false))
+        XCTAssertTrue(address.affectsFocus(comparedWith: chrome, browser: .safari, addressBar: true))
+        preferences.systemWideDefaultKeyboardId = "US"
+        let global = ApplicationVM.SwitchingPreferences(preferences)
+        XCTAssertTrue(global.affectsFocus(comparedWith: address, browser: nil, addressBar: false))
     }
 
     func testChangesDoesNotEmitInitialVersion() {
@@ -49,28 +49,12 @@ final class RuntimeRuleChangeNotifierTests: XCTestCase {
         XCTAssertEqual(emissionCount, 2)
     }
 
-    func testRevisionCleanupFinishesBeforeObserversCanValidateHistory() {
-        let cache = AppKeyboardCache()
-        cache.save(key: "site", context: .init(bundleID: "browser", websiteURL: URL(string: "https://example.com")), inputSourceID: "ZH")
-        cache.prune { _, _ in nil }
-        XCTAssertNil(cache.sourceID(for: "site"))
-
+    func testRuleLookupInvalidationPrecedesPublication() {
         let notifier = RuntimeRuleChangeNotifier()
-        var observedSource: String?
-        var receivedChange = false
-        let token = notifier.changes.sink {
-            receivedChange = true
-            // A current context is allowed to revalidate same-revision data,
-            // but never history unresolved by the preceding revision.
-            observedSource = cache.sourceID(for: "site", validatedForCurrentPolicy: true)
-        }
+        var events: [String] = []
+        let token = notifier.changes.sink { events.append("published") }
         defer { token.cancel() }
-        notifier.notify(beforePublishing: {
-            cache.prune { _, _ in true }
-        })
-
-        XCTAssertTrue(receivedChange)
-        XCTAssertNil(observedSource)
-        XCTAssertNil(cache.sourceID(for: "site", validatedForCurrentPolicy: true))
+        notifier.notify(beforePublishing: { events.append("invalidated") })
+        XCTAssertEqual(events, ["invalidated", "published"])
     }
 }

@@ -1,22 +1,32 @@
 {
-  "pins": [
+  "originHash" : "49a41e4d8c8ded44cb142b25052cfe5d54e227296a6dd4ccec3a280bf7ec9ee8",
+  "pins" : [
     {
-      "identity": "axswift",
-      "kind": "remoteSourceControl",
-      "location": "https://github.com/runjuu/AXSwift.git",
-      "state": {
-        "revision": "833860d988d836479c7dc6ba34c22b70ba549775"
+      "identity" : "axswift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/runjuu/AXSwift.git",
+      "state" : {
+        "revision" : "833860d988d836479c7dc6ba34c22b70ba549775"
       }
     },
     {
-      "identity": "combineext",
-      "kind": "remoteSourceControl",
-      "location": "https://github.com/CombineCommunity/CombineExt.git",
-      "state": {
-        "revision": "96a7610ca165e027b24710fc2f04c9ba8d2ce0e6",
-        "version": "1.9.0"
+      "identity" : "combineext",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/CombineCommunity/CombineExt.git",
+      "state" : {
+        "revision" : "96a7610ca165e027b24710fc2f04c9ba8d2ce0e6",
+        "version" : "1.9.0"
+      }
+    },
+    {
+      "identity" : "windowfocuskit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Frankw618/WindowFocusKit.git",
+      "state" : {
+        "revision" : "0e03b649edc6ef16dfce532a77bd4169c6ee7292",
+        "version" : "1.1.0"
       }
     }
   ],
-  "version": 2
+  "version" : 3
 }

@@ -16,7 +16,7 @@
 "Preferences" = "设置";
 "Quit" = "退出";
 "Default Keyboard for %@" = "为「%@」设置默认输入法";
-"Default Keyboard Tooltip" = "留空表示此规则不指定默认输入法；其他适用的默认设置和恢复策略仍然生效。";
+"Default Keyboard Tooltip" = "留空后，InputFlow 会继续查找其他适用的默认输入法。没有匹配项时，保留当前输入法。";
 "Mixed" = "多种设置";
 "Default" = "默认";
 
@@ -34,15 +34,11 @@
 "Open Accessibility Preferences" = "打开「辅助功能」设置";
 
 "For All Apps and Websites" = "适用于所有应用和网站";
-"When Switching Back to the App or Website" = "切换回应用或网站时";
 
 "Troubleshooting" = "故障排除";
 
 "%@ App(s) Selected" = "已选中 %@ 个应用";
 "Default Keyboard" = "默认输入法";
-"Keyboard Restore Strategy" = "输入法恢复策略";
-"Use Default Keyboard Instead" = "总是切换至默认输入法";
-"Restore Previously Used One" = "恢复上次使用的输入法";
 "Add Running Apps" = "添加运行中的应用";
 "(unknown)" = "（未知）";
 
@@ -54,7 +50,6 @@
 "Sample URL" = "测试链接";
 "Rule Type" = "类型";
 "Domain" = "域名";
-"Restore Strategy" = "恢复策略";
 "Keyboard" = "输入法";
 "Cancel" = "取消";
 "Add" = "添加";

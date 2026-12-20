@@ -26,8 +26,6 @@ final class PreferencesVM: ObservableObject {
 
     let permissionsVM: PermissionsVM
 
-    let appKeyboardCache = AppKeyboardCache()
-
     let runtimeRuleChangeNotifier = RuntimeRuleChangeNotifier()
 
     var runtimeRuleChanges: AnyPublisher<Void, Never> {
@@ -68,10 +66,7 @@ final class PreferencesVM: ObservableObject {
 
     func notifyRuntimeRulesChanged() {
         runtimeRuleChangeNotifier.notify {
-            // Complete revision cleanup before any subscriber can revalidate
-            // old history against the new rules. Import also uses this boundary.
             browserRuleLookupCache.invalidate()
-            pruneKeyboardCache()
         }
     }
 
@@ -115,7 +110,6 @@ struct Preferences {
     private enum Key {
         static let prevInstalledBuildVersion = "prevInstalledBuildVersion"
         static let isMenuBarIconHidden = "isMenuBarIconHidden"
-        static let isRestorePreviouslyUsedInputSource = "isRestorePreviouslyUsedInputSource"
         static let systemWideDefaultKeyboardId = "systemWideDefaultKeyboardId"
         static let browserAddressDefaultKeyboardId = "browserAddressDefaultKeyboardId"
     }
@@ -125,7 +119,6 @@ struct Preferences {
     @UserDefault var prevInstalledBuildVersion: Int
     // Local presentation only. Importing settings must not hide the app.
     @UserDefault var isMenuBarIconHidden: Bool
-    @UserDefault var isRestorePreviouslyUsedInputSource: Bool
     @UserDefault var systemWideDefaultKeyboardId: String
     @UserDefault var browserAddressDefaultKeyboardId: String
 
@@ -136,7 +129,6 @@ struct Preferences {
         }
         _prevInstalledBuildVersion = preference(Key.prevInstalledBuildVersion, 0)
         _isMenuBarIconHidden = preference(Key.isMenuBarIconHidden, false)
-        _isRestorePreviouslyUsedInputSource = preference(Key.isRestorePreviouslyUsedInputSource, false)
         _systemWideDefaultKeyboardId = preference(Key.systemWideDefaultKeyboardId, "")
         _browserAddressDefaultKeyboardId = preference(Key.browserAddressDefaultKeyboardId, "")
     }

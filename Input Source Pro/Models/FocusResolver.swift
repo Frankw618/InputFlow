@@ -1,8 +1,9 @@
 import AppKit
 import AXSwift
+import WindowFocusKit
 
-/// Treat an unanswered AX request as uncertainty, never as confirmation that a
-/// nonactivating panel closed. Only system-wide focus can establish ownership.
+/// Timeouts never establish ownership. Two explicit noValue replies allow
+/// a separate window proof without weakening nonactivating panel checks.
 enum FocusResolver {
     @MainActor
     private static let systemElement: UIElement = {
@@ -32,6 +33,22 @@ enum FocusResolver {
         return .allowed
     }
 
+    /// An activation notification can arrive while the workspace still shows
+    /// the previously published process. Wait for a fresh read of that edge.
+    static func needsActivationCheck<Owner: Equatable>(
+        announced: Owner?, previous: Owner?, current: Owner?
+    ) -> Bool {
+        guard let announced, announced != current else { return false }
+        return previous == current || current == nil
+    }
+
+    static func revalidated<Owner: Equatable>(
+        _ decision: Decision<Owner>, initial: Owner?, current: Owner?
+    ) -> Decision<Owner> {
+        if case .confirmed = decision, initial != current { return .pending }
+        return decision
+    }
+
     static func resolve<Owner: Equatable>(
         frontmost: Owner?,
         usesAccessibility: Bool,
@@ -39,10 +56,16 @@ enum FocusResolver {
         readElement: () -> Reading<Owner>,
         isPanel: (Owner) -> Bool,
         checkingPanel: Bool,
-        confirmsExit: () -> Bool = { false }
+        confirmsExit: () -> Bool = { false },
+        confirmsOrdinaryWindow: (Owner) -> Bool = { _ in false }
     ) -> Decision<Owner> {
         guard usesAccessibility else { return .confirmed(frontmost) }
         let focused = readApplication()
+        func confirm(_ app: Owner) -> Decision<Owner> {
+            // A nonactivating panel can own the keyboard above another app.
+            // Stale AX answers from an ordinary background app cannot.
+            isPanel(app) || app == frontmost ? .confirmed(app) : .pending
+        }
         switch focused {
         case .denied: return .permissionLost
         case let .focused(app) where !checkingPanel && !isPanel(app) && app == frontmost:
@@ -56,11 +79,11 @@ enum FocusResolver {
                 // During a regular activation, the element and the workspace
                 // can agree on a new owner before AXFocusedApplication catches up.
                 if isPanel(app) || isPanel(element) || element == frontmost { return .pending }
-                return .confirmed(app)
+                return confirm(app)
             }
-            // A remote UI helper must not steal ordinary application history.
+            // A remote UI helper alone cannot replace its ordinary host.
             if isPanel(element) || frontmost == element { return .confirmed(element) }
-            if case let .focused(app) = focused { return .confirmed(app) }
+            if case let .focused(app) = focused { return confirm(app) }
             return .pending
         case .unreachable:
             // A timeout while AXFocusedApplication temporarily reports the
@@ -68,8 +91,11 @@ enum FocusResolver {
             if case let .focused(app) = focused, isPanel(app) { return .confirmed(app) }
             return .pending
         case .missing:
-            if case let .focused(app) = focused { return .confirmed(app) }
-            if case .missing = focused, frontmost != nil, confirmsExit() { return .confirmed(frontmost) }
+            if case let .focused(app) = focused { return confirm(app) }
+            guard case .missing = focused, let frontmost else { return .pending }
+            if confirmsExit() || (!isPanel(frontmost) && confirmsOrdinaryWindow(frontmost)) {
+                return .confirmed(frontmost)
+            }
             return .pending
         }
     }
@@ -80,28 +106,36 @@ enum FocusResolver {
         let host = NSWorkspace.shared.frontmostApplication
         var window: UIElement?
         func read(_ attribute: Attribute) -> Reading<NSRunningApplication> {
-            do {
-                guard let element: UIElement = try systemElement.attribute(attribute),
-                      let app = NSRunningApplication(processIdentifier: try element.pid()),
-                      !app.isTerminated else { return .missing }
-                if attribute == .focusedUIElement, NSApplication.isSpotlightApp(app.bundleIdentifier) {
-                    // Use only the window containing the system-focused element.
-                    // A process-local focusedWindow can outlive the search panel.
-                    if let candidate: UIElement = try? element.attribute(.window),
-                       (try? candidate.pid()) == app.processIdentifier {
-                        window = candidate
-                    }
-                }
-                return .focused(app)
-            } catch {
-                let code = error as? AXError
-                InputSourceDiagnostics.record("focus.read attribute=\(attribute.rawValue) error=\(code?.rawValue ?? 0)")
-                switch code {
-                case .apiDisabled: return .denied
+            func failure(_ reason: WindowReadFailure) -> Reading<NSRunningApplication> {
+                InputSourceDiagnostics.record("focus.read attribute=\(attribute.rawValue) error=\(reason)")
+                switch reason {
+                case .axError(AXError.apiDisabled.rawValue): return .denied
                 case .noValue: return .missing
                 default: return .unreachable
                 }
             }
+            let result = attribute == .focusedUIElement
+                ? AXWindowReader.focusedElement(in: systemElement.element)
+                : AXWindowReader.attribute(systemElement.element, attribute.rawValue).element
+            let element: AXUIElement
+            switch result {
+            case .value(let value): element = value
+            case .unavailable(let reason): return failure(reason)
+            }
+            let owner: pid_t
+            switch AXWindowReader.owner(of: element) {
+            case .value(let pid): owner = pid
+            case .unavailable(.noValue): return .unreachable
+            case .unavailable(let reason): return failure(reason)
+            }
+            guard let app = NSRunningApplication(processIdentifier: owner), !app.isTerminated else { return .unreachable }
+            // A process-local focusedWindow can outlive the search panel.
+            if attribute == .focusedUIElement, NSApplication.isSpotlightApp(app.bundleIdentifier),
+               case .value(let candidate) = AXWindowReader.attribute(element, kAXWindowAttribute).element,
+               case .value(owner) = AXWindowReader.owner(of: candidate) {
+                window = UIElement(candidate)
+            }
+            return .focused(app)
         }
         let result = resolve(
             frontmost: host, usesAccessibility: true,
@@ -130,9 +164,14 @@ enum FocusResolver {
                 onEmptyExit()
                 InputSourceDiagnostics.record("focus.exit emptyPanel pid=\(previous.processIdentifier)")
                 return true
+            },
+            confirmsOrdinaryWindow: { current in
+                window = OrdinaryWindowFocus.read(host: current, previous: previous, system: systemElement.element)
+                return window != nil
             }
         )
-        return (result, window)
+        let verified = revalidated(result, initial: host, current: NSWorkspace.shared.frontmostApplication)
+        return (verified, window)
     }
 }
 
@@ -182,7 +221,7 @@ struct PanelDeparture<Owner: Equatable> {
         return interrupted.host
     }
 
-    /// A browser or history read can be the first direct host confirmation.
+    /// A browser or selection read can be the first direct host confirmation.
     /// Recheck the original deadline after the potentially blocking AX calls.
     mutating func validate(_ decision: FocusResolver.Decision<Owner>, for owner: Owner?,
                            witness panel: Owner?, emptyExit: Bool,

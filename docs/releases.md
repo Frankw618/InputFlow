@@ -5,6 +5,15 @@ Use this checklist to evaluate a local build before installing it. The
 in place. The repository contains no automated publishing or notarization
 workflow.
 
+## Build 29 verification
+
+On December 20, 2026, the signing-script checks and all 625 hosted tests passed on
+Apple Silicon with macOS 27.3 and Xcode 27.3. The arm64 Release app passed strict
+signature verification. Its GPL license and the WindowFocusKit 1.1.0 MIT notice
+matched their source files. The documentation screens use example domains and
+an in-memory store. These checks did not install the app or operate a live chat
+window.
+
 ## Check the candidate
 
 1. Record the commit, any local changes, the macOS and Xcode versions, and the
@@ -16,6 +25,8 @@ workflow.
    app=build/Build/Products/Release/InputFlow.app
    plutil -p "$app/Contents/Info.plist"
    lipo -archs "$app/Contents/MacOS/InputFlow"
+   cmp LICENSE "$app/Contents/Resources/LICENSE"
+   cmp build/packages/checkouts/WindowFocusKit/LICENSE "$app/Contents/Resources/WindowFocusKit/LICENSE"
    codesign --verify --deep --strict --verbose=2 "$app"
    codesign -d --verbose=4 --entitlements - "$app"
    ls -d "$app"/Contents/Resources/*.lproj
@@ -88,11 +99,16 @@ tab's menu should no longer show the previous site. On the original page
 the menu should still identify the site while the address field is focused.
 Close only the test tabs. Check Safari and Google Chrome independently.
 
-### Restore and recovery
+### Default rules and recovery
 
-- Verify a blank rule default still allows inherited defaults and Restore.
-  Check that exiting the last instance clears application history and that
-  changing visibility alone preserves it.
+- Check that a blank website rule permits the app default, then the global
+  default. With no applicable rule, verify that InputFlow makes no selection.
+  Distinguish any change made by macOS document switching from an InputFlow
+  request. Importing a legacy backup must leave last-used switching disabled.
+- With authorized test windows, verify a fixed rule on entry and after rapid
+  switches. Include an ordinary app that reports empty AX focus when available.
+  A dialog, a changed owner or a timeout must block the fallback.
+
 - Leave automatic cursor recovery off for routine build checks. Tests with
   injected observations cover the policy. A healthy service or a simulated
   signal cannot demonstrate recovery from an actual stall.

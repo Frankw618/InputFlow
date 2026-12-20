@@ -19,7 +19,6 @@ struct ApplicationPicker: View {
                 ApplicationPickerRow(
                     app: app,
                     sources: sources,
-                    isSelected: selectedApp.contains(app),
                     appIconSize: appIconSize,
                     keyboardIconSize: keyboardIconSize
                 )
@@ -38,10 +37,8 @@ private struct ApplicationPickerRow: View {
     @ObservedObject var app: AppRule
 
     @EnvironmentObject var permissionsVM: PermissionsVM
-    @EnvironmentObject var preferencesVM: PreferencesVM
 
     let sources: [InputSource]
-    let isSelected: Bool
     let appIconSize: CGFloat
     let keyboardIconSize: CGFloat
 
@@ -68,18 +65,6 @@ private struct ApplicationPickerRow: View {
                     systemName: "exclamationmark.triangle.fill",
                     color: Color(red: 1.0, green: 0.84, blue: 0.0)
                 )
-            }
-
-            if preferencesVM.preferences.isRestorePreviouslyUsedInputSource {
-                if app.doNotRestoreKeyboard {
-                    RuleSettingIcon(systemName: "d.circle.fill", color: isSelected ? .primary : .green)
-                        .opacity(isSelected ? 0.7 : 1.0)
-                }
-            } else {
-                if app.doRestoreKeyboard {
-                    RuleSettingIcon(systemName: "arrow.uturn.left.circle.fill", color: isSelected ? .primary : .blue)
-                        .opacity(isSelected ? 0.7 : 1.0)
-                }
             }
 
             if let icon = InputSource.resolvePersistedIdentifier(app.inputSourceId ?? "", in: sources)?.icon {

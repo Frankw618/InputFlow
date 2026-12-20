@@ -16,7 +16,7 @@
 "Preferences" = "Settings";
 "Quit" = "Quit";
 "Default Keyboard for %@" = "Default Keyboard for %@";
-"Default Keyboard Tooltip" = "Leave blank to set no default input source for this rule. Other applicable defaults and the restore policy still apply.";
+"Default Keyboard Tooltip" = "Leave this blank to use the next applicable default. If none is set, InputFlow leaves the current input source unchanged.";
 "Mixed" = "Mixed";
 "Default" = "Default";
 
@@ -34,15 +34,11 @@
 "Open Accessibility Preferences" = "Open Accessibility Preferences";
 
 "For All Apps and Websites" = "For All Apps and Websites";
-"When Switching Back to the App or Website" = "When Switching Back to the App or Website";
 
 "Troubleshooting" = "Troubleshooting";
 
 "%@ App(s) Selected" = "%@ App(s) Selected";
 "Default Keyboard" = "Default Input Source";
-"Keyboard Restore Strategy" = "Input Source Restore Strategy";
-"Use Default Keyboard Instead" = "Use Default Input Source";
-"Restore Previously Used One" = "Restore Previously Used One";
 "Add Running Apps" = "Add Running Apps";
 "(unknown)" = "(unknown)";
 
@@ -54,7 +50,6 @@
 "Sample URL" = "Sample URL";
 "Rule Type" = "Rule Type";
 "Domain" = "Domain";
-"Restore Strategy" = "Restore Strategy";
 "Keyboard" = "Keyboard";
 "Cancel" = "Cancel";
 "Add" = "Add";

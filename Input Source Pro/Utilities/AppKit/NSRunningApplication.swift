@@ -10,7 +10,7 @@ extension NSRunningApplication {
     /// Chrome may defer its web AX tree until an accessibility client attaches.
     /// Called only after the user enabled this browser and granted permission.
     func enableChromeAccessibilityIfNeeded() {
-        guard bundleIdentifier == Browser.Chrome.rawValue, let application = Application(self) else { return }
+        guard bundleIdentifier == Browser.chrome.rawValue, let application = Application(self) else { return }
         AXUIElementSetMessagingTimeout(application.element, 0.1)
         let attribute = "AXEnhancedUserInterface"
         guard (try? application.attributeIsSettable(attribute)) == true else { return }

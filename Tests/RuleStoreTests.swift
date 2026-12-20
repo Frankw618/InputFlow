@@ -47,7 +47,7 @@ final class RuleStoreTests: XCTestCase {
             return AXObservationRetry.scheduleOnMain(after: 0, action: work)
         })
         let token = reader.pages(
-            for: .init(pid: owner.processIdentifier, browser: .Safari), events: events.eraseToAnyPublisher(),
+            for: .init(pid: owner.processIdentifier, browser: .safari), events: events.eraseToAnyPublisher(),
             retaining: owner, eligible: { true }, verifyOwner: { .allowed }, hasAddressDefault: { true },
             lookup: { url in
                 XCTAssertTrue(reader.isReading)
@@ -318,7 +318,7 @@ final class RuleStoreTests: XCTestCase {
             let rule = makeRule(in: context, type: type, value: value)
             rule.inputSourceId = "before"
             rule.sample = "original sample"
-            rule.keyboardRestoreStrategyRaw = KeyboardRestoreStrategy.RestorePreviouslyUsedOne.rawValue
+            rule.keyboardRestoreStrategyRaw = "RestorePreviouslyUsedOne"
             try context.save()
             let identifier = rule.objectID
 
@@ -332,7 +332,7 @@ final class RuleStoreTests: XCTestCase {
             XCTAssertEqual(rule.value, value)
             XCTAssertEqual(rule.inputSourceId, "after")
             XCTAssertEqual(rule.sample, "original sample")
-            XCTAssertEqual(rule.keyboardRestoreStrategy, .RestorePreviouslyUsedOne)
+            XCTAssertEqual(rule.keyboardRestoreStrategyRaw, "RestorePreviouslyUsedOne")
             XCTAssertTrue(BrowserRule.validate(type: rule.type, url: URL(string: "https://other.example.com/page")!,
                                                    value: rule.value ?? ""))
         }

@@ -98,6 +98,8 @@ struct SettingsBackupApp: Codable, Sendable, Equatable {
 
 struct SettingsBackupPreferences: Codable, Sendable, Equatable {
     var isLaunchAtLogin: Bool?
+    // Version 2 may contain this retired setting. Decode it for compatibility,
+    // omit it from new exports and never apply it to live preferences.
     var isRestorePreviouslyUsedInputSource: Bool?
     var systemWideDefaultKeyboardId: String?
     var browserAddressDefaultKeyboardId: String?
@@ -107,7 +109,6 @@ struct SettingsBackupPreferences: Codable, Sendable, Equatable {
 
     init(_ preferences: Preferences, launchAtLogin: Bool) {
         isLaunchAtLogin = launchAtLogin
-        isRestorePreviouslyUsedInputSource = preferences.isRestorePreviouslyUsedInputSource
         systemWideDefaultKeyboardId = preferences.systemWideDefaultKeyboardId
         browserAddressDefaultKeyboardId = preferences.browserAddressDefaultKeyboardId
         enabledBrowsers = Browser.allCases.filter { preferences[$0] }
@@ -115,9 +116,6 @@ struct SettingsBackupPreferences: Codable, Sendable, Equatable {
 
     func apply(to preferences: inout Preferences) {
         // Login registration has a separate, fallible post-commit step.
-        if let isRestorePreviouslyUsedInputSource {
-            preferences.isRestorePreviouslyUsedInputSource = isRestorePreviouslyUsedInputSource
-        }
         if let systemWideDefaultKeyboardId { preferences.systemWideDefaultKeyboardId = systemWideDefaultKeyboardId }
         if let browserAddressDefaultKeyboardId {
             preferences.browserAddressDefaultKeyboardId = browserAddressDefaultKeyboardId

@@ -38,9 +38,6 @@ extension BrowserRule {
         }
     }
 
-    func id() -> String {
-        return "\(type.name)_\(value ?? "")_\(createdAt?.timeIntervalSince1970 ?? 0)"
-    }
 }
 
 extension BrowserRule {
@@ -126,14 +123,5 @@ extension BrowserRule {
             }
         }
         return .noMatch
-    }
-}
-
-extension BrowserRule {
-    var keyboardRestoreStrategy: KeyboardRestoreStrategy? {
-        guard let rawValue = keyboardRestoreStrategyRaw
-        else { return nil }
-
-        return KeyboardRestoreStrategy(rawValue: rawValue)
     }
 }

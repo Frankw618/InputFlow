@@ -3,10 +3,10 @@
 InputFlow observes the focused app, panel or browser tab and selects an input
 source from the applicable rules. Focus and input-source notifications can
 arrive in either order. The coordinator reconciles both streams so that a
-delayed completion in one app does not become another app's manual preference.
+delayed completion in one app cannot create a rule for another app.
 
 To follow one switch through the code, start with [focus detection](#context-observation-and-permissions),
-then [rule selection](#rules-defaults-and-restore-history) and
+then [rule selection](#rule-precedence-and-default-input-sources) and
 [system selection and readback](#input-source-observation-and-reconciliation).
 See the [source and test index](#where-to-change-and-verify-a-feature) for other
 features. The [build guide](building.md) covers signing, storage and operational
@@ -43,14 +43,14 @@ for the application lifetime.
 ```mermaid
 flowchart TD
     A[AppDelegate lifetime] --> U[StatusItemController and Settings]
-    A --> P[PreferencesVM: preferences, rules, restore cache]
+    A --> P[PreferencesVM: preferences and rules]
     A --> V[ApplicationVM: focused context]
     A --> I[InputSourceVM: actual-source observations]
     A --> C[InputSourceCoordinator]
     U -->|validated edits| P
     P -->|rule and preference changes| V
     V -->|AppKind| C
-    P -->|restore and default lookup| C
+    P -->|default lookup| C
     I -->|notification and heartbeat samples| C
     C --> R[SourceReconciliationCore: gate, relay, reducer]
     R -->|selection request through InputSourceVM| S[InputSourceSwitcher]
@@ -110,6 +110,11 @@ on panel handoffs and before an automatic write. The element can identify a
 panel while the application has no value. When the workspace and focused
 element agree on a different ordinary app, the previous app must wait for
 confirmation. A remote helper alone cannot replace its host's identity.
+Two AX answers can agree on an ordinary app that has already lost the
+foreground. A workspace activation can also arrive before the frontmost app
+changes. The resolver samples the foreground app before and after its AX
+query and rechecks an outdated owner on a bounded schedule.
+
 The panel process's existence and its own window list never prove keyboard focus.
 After menu dismissal both AX attributes can remain empty. In that case, a
 successful zero-window count on the previous panel and a verified focused
@@ -130,8 +135,7 @@ preserve the user's manual choice.
 [PermissionsVM](../Input%20Source%20Pro/Models/PermissionsVM.swift) checks trust
 without prompting on a timer, on activation and after wake. When trust is
 missing, Settings shows a user-directed setup action. A grant starts observation
-automatically and revocation cancels it. Global Restore and the individual
-browser switches default to off. Default input-source IDs start empty.
+automatically and revocation cancels it. The individual browser switches default to off. Default input-source IDs start empty.
 
 [FloatingApplicationObserver](../Input%20Source%20Pro/Models/FloatingApplicationObserver.swift)
 diffs the supported running instances. Registration, cancellation and pending
@@ -147,6 +151,32 @@ The alias list lives in [NSApplication](../Input%20Source%20Pro/Utilities/AppKit
 [AppRule](../Input%20Source%20Pro/Persistence/AppRule.swift) prefers an exact
 Spotlight rule, then the other known alias.
 
+### Ordinary window verification
+
+In applications such as WeChat, both system-wide `AXFocusedApplication` and
+`AXFocusedUIElement` can return `noValue` while the app reports a focused
+window. A frontmost process alone cannot distinguish a window from a panel.
+
+[FocusResolver](../Input%20Source%20Pro/Models/FocusResolver.swift) calls
+[OrdinaryWindowFocus](../Input%20Source%20Pro/Models/OrdinaryWindowFocus.swift)
+at activation and again before selecting an input source. This fallback
+requires both empty replies and current Accessibility permission.
+
+1. Check that the same regular app is visible, active and in front. Supported
+   browsers and floating panels use their own paths.
+2. [WindowApplicationFocus](https://github.com/Frankw618/WindowFocusKit/blob/1.1.0/Sources/WindowFocusKit/WindowFocus.swift)
+   checks that the app also reports no focused element and rechecks the
+   foreground and key window. InputFlow requires a standard, nonmodal,
+   unminimized window that is also the main window.
+3. Match the owner and unique bounds to the frontmost normal window in two
+   on-screen window lists. Require the same window number. A conflicting panel,
+   a floating window, a modal dialog or a popup in front blocks confirmation.
+4. Read both system attributes again. A new owner, permission failure, recovered
+   focus or expiration of the 60 ms budget invalidates this fallback.
+
+The checks read window metadata only. [FocusRecoveryTests](../Tests/FocusRecoveryTests.swift)
+cover conflicting replies, window replacement and cancellation before a write.
+
 ### Early panel exit
 
 Some nonactivating panels finish fading before the two system AX focus
@@ -154,7 +184,7 @@ attributes change. [PanelExitObserver](../Input%20Source%20Pro/Models/PanelExitO
 handles this transition for any already supported panel with the required
 evidence. It cannot select a keyboard. It offers a host change to
 [ApplicationVM](../Input%20Source%20Pro/Models/ApplicationVM.swift), which
-uses its normal rule, browser, Restore, throttle and final authorization paths.
+uses its normal rule, browser, throttle and final authorization paths.
 
 - Entry requires a transition from the previously active host to a different
   panel process while the host remains the workspace foreground app. The
@@ -184,21 +214,16 @@ uses its normal rule, browser, Restore, throttle and final authorization paths.
   the confirming read. An intervening resize, rule update, session or
   permission change, process replacement or manual input invalidates stale
   work. A pending new rule can still apply once ordinary focus is verified.
-- The short-lived return state protects history against TIS arriving before
-  reentry notifications. Once the host is confirmed or 850 ms have elapsed,
-  the observer drops AX window references and write authority. It keeps
-  the process pair and original numeric window ID to filter late reports.
+- Once the host is confirmed or 850 ms have elapsed, the observer drops
+  AX window references and write authority. It keeps the process pair and
+  original numeric window ID to filter late reports from the old panel.
   After 850 ms, only a verified fade of that same window can suppress a
   positive AX owner. Missing visibility data or a new translucent panel
-  leave ordinary focus handling in charge. Neither can authorize an early write.
-- An empty-window check can reuse evidence only from the current return,
-  never a direct application transition. Every direct host confirmation,
-  including a browser or history check, retires that evidence. The original
-  one-second deadline is checked again after AX returns. If the panel reopens
-  before the host was confirmed, its first source sample cannot be assigned
-  to the provisional host. The next ordinary activation still captures the
-  outgoing application's unreported manual selection. The existing normal
-  focus checks and bounded retries remain in effect. No host window is activated programmatically.
+  leaves ordinary focus handling in charge.
+- An empty-window check can reuse evidence only from the current return.
+  Every direct host confirmation retires that evidence. After AX returns,
+  InputFlow checks the original one-second deadline again. Reopening the
+  panel or a manual source change can cancel the pending selection.
 
 See [PanelExitTests](../Tests/PanelExitTests.swift) for the production subscription,
 verification and selection sequence with injected system inputs.
@@ -238,28 +263,19 @@ A blocked title read yields to a newer sample. Two agreeing samples allow progre
 Transient rule lookup errors get two further AX and matcher checks. A verified
 different URL reached by a title event starts its own lookup budget. A timer
 alone cannot renew that budget. Resource-limit failures stop the lookup.
-The outgoing site's history remains protected throughout rule matching.
-When two reads agree but a newer read is already queued, the stable sample
-can supply a default. History attribution, menu writes and release of held
-page work wait for that newer read. A known page field with a missing URL
-can still make a verified transition to the address bar. A failed field
-read alone supplies no evidence of such a transition.
-A final source sample under that protection precedes publication, including
-for duplicate results. If that sample lacks an ID, the handoff also guards
-the first valid reading against attribution to the old tab. A later match can
-save a manual choice when the same URL is confirmed on both sides.
-A verified new window and a rule change invalidate the previous request.
-The last verified window identity survives a missing sample. A newly created
-window can be registered without becoming a focus claim. Leaving while a
-read remains unverified revokes the old history owner. The reducer samples
-once without a page owner, so an unavailable ID at cancellation cannot send
-the next valid reading to the previous tab.
+A stable sample may supply a default while another read is queued. Menu
+writes and release of deferred page work wait for that newer read. A known
+page field can transition to the address bar even while its URL is absent.
+A failed field read alone is inconclusive. An independent manual change
+during a read vetoes a delayed selection for the same field. Verification
+clears that veto. A different window, rule edit or departure invalidates
+outstanding work. No source is saved for a future visit.
 See [browser observer lifetime tests](../CONTRIBUTING.md#browser-observation-lifetime).
 
 [AppKind](../Input%20Source%20Pro/Utilities/AppKind.swift) represents either an
 ordinary app or a browser context with URL, matched rule, address-bar focus and
 lookup completeness. Unknown URL or lookup state remains a browser context. An
-unresolved page must not fall through to unrelated app-level history/defaults.
+unresolved page must not fall through to unrelated app defaults.
 The menu and newly attached subscribers receive the latest context before
 deduplication. Continuous address editing produces one selection event. Only
 an available explicit address-bar default can authorize a deferred request
@@ -267,7 +283,7 @@ across different URL metadata. A menu write checks the application instance
 again and a website write also requires the same verified URL.
 
 [BrowserURL](../Input%20Source%20Pro/Utilities/BrowserURL.swift) reads the top-level
-web area through [QueryWebAreaService](../Input%20Source%20Pro/Utilities/Accessibility/QueryWebAreaService.swift),
+web area through [WindowFocusKit](https://github.com/Frankw618/WindowFocusKit/blob/1.1.0/Sources/WindowFocusKit/BrowserApplication.swift),
 whose traversal bounds nodes, depth, pending children and elapsed work.
 Only `com.apple.Safari` and `com.google.Chrome` are eligible. Safari uses
 the bounded web-area search. Chrome uses the focused window's `AXDocument`
@@ -301,14 +317,12 @@ resolves an enabled, selectable source with that identity and calls
 request. An asynchronous input method may complete the switch later.
 
 [InputSourceCoordinator](../Input%20Source%20Pro/Models/InputSourceCoordinator.swift)
-connects context observations, rule lookup, input-source observations and history.
-A [decision](../Input%20Source%20Pro/Models/PreferencesVM+AppKeyboardCache.swift)
-shares application policies and a lazy input-source snapshot for one reducer
-action. The final write always resolves the live target again. Startup waits
-for a usable current ID. Neither a missing ID nor an incomplete enumeration can
-overwrite history or establish a default. A valid sample after startup uses
-the most recent app and tab. Rules containing either identity form display a
-single resolved source in multi-selection. Unknown IDs remain distinct.
+connects context observations, rule lookup and input-source observations.
+A [decision](../Input%20Source%20Pro/Models/PreferencesVM+KeyboardDecision.swift)
+reads one lazy source-list snapshot per reducer action. The final write
+resolves the live target again. Startup waits for a usable current ID and
+uses the latest app and tab. Multi-selection shows the same resolved
+keyboard for equivalent bare and complete IDs. Unavailable IDs stay distinct.
 
 - [AutomaticContextGate](../Input%20Source%20Pro/Utilities/InputSource/AutomaticContextGate.swift)
   spaces automatic writes by at least 120 ms. Only a real TIS attempt consumes
@@ -323,13 +337,19 @@ single resolved source in multi-selection. Unknown IDs remain distinct.
   targets retain their individual one-second attribution windows. Completion
   removes matching intents. A new external choice clears prior attribution.
   Context loss revokes action authority while retaining passive attribution up
-  to expiry. An old completion must never become the next app's manual history.
+  to expiry. A late completion cannot create an input-source rule.
 - [SerializedActionRelay](../Input%20Source%20Pro/Utilities/InputSource/SerializedActionRelay.swift)
   delivers reentrant feedback only after publication of the prior decision.
 
+A user selection can precede activation. InputFlow checks the owner before
+treating a source change as manual during a browser read. Missing source IDs
+or an incomplete source list can delay an eligible request within its
+original deadline. An accepted request with an unchanged immediate readback
+may still complete asynchronously and does not by itself justify another write.
+
 A late completion can justify one corrective selection under the current rule
-inside the original window. Pending newer work wins. Each correction is limited
-to one attempt. A separate single retry after 180 ms applies only to an
+inside the original window. Pending newer work wins. A correction cannot
+start a second correction. A separate single retry after 180 ms applies only to an
 explicit busy or try-again rejection, with the original deadline and fresh
 checks of the owner, applicability, target and actual source. A nonselectable
 target, expired authorization, unknown error or accepted request does not
@@ -342,8 +362,7 @@ The complete action survives gate deferral, including the original deadline.
 An immediate request and a resumed request both check the focus owner after
 resolving the native target. The final source read and deadline check precede
 recording an attempt and calling TIS. Timer delivery checks ownership before
-attributing a changed source. A revoked owner cannot receive another app's
-manual history through the final readback. A physical key event can still race
+attributing a changed source. A revoked owner cannot issue a write. A physical key event can still race
 the native call, and the call itself can finish after its deadline.
 
 TIS reports actual source state without a reliable physical-key origin. A manual
@@ -353,37 +372,28 @@ override that manual choice once in favor of the current context's rule. Outside
 the window, the old request cannot authorize a correction. Tests cover observable
 ordering cases. Physical input needs separate verification.
 The reducer's scan accumulator tracks active intents. A deduplicated snapshot
-for the UI can omit an update to this state. An acknowledgement updates history
-only for its original context when that context's current rule still expects the
-acknowledged source.
+for the UI can omit an update to this state.
 
 If the relay exceeds a queue or drain limit, it logs the fault and rejects
 further actions until InputFlow restarts. Earlier effects remain in place. Deduplication compares both context and source only after observations
 reach reconciliation. This pipeline runs on the main actor, including the TIS
 call. The cursor monitor uses separate background queues.
 
-## Rules, defaults and restore history
+## Rule precedence and default input sources
 
-[PreferencesVM+AppKeyboardCache](../Input%20Source%20Pro/Models/PreferencesVM+AppKeyboardCache.swift)
-defines the runtime choice. For a resolved context, eligible restore history
-takes priority. Otherwise the coordinator checks these defaults in order.
+[KeyboardDecision](../Input%20Source%20Pro/Models/PreferencesVM+KeyboardDecision.swift)
+uses the first available default in the following order.
 
 1. Explicit browser address-bar default while the address bar has focus.
 2. The selected website rule's available input source.
 3. The application's available input source.
 4. InputFlow's available global default input source.
 
-Without a usable choice, the current input source stays active. An empty
-address-bar default does not imply English. Leaving the input source empty in
-an application or website rule allows other defaults and Restore to apply.
-Address bars, new tabs and unresolved websites have no website-history key,
-so typing there does not replace a site's history. An unresolved website
-suppresses automatic selection unless the address bar has focus.
-
-A website override takes precedence when evaluating Restore. Otherwise, the
-application can override global Restore. With global Restore on,
-`doNotRestoreKeyboard` disables it for that app. With global Restore off,
-`doRestoreKeyboard` enables it. History equal to the effective default is removed.
+If none applies, InputFlow leaves the current source unchanged. Blank
+defaults permit inheritance. Outside the address bar, an unresolved page
+blocks selection until verification. Build 28 removed the last-used input
+source cache and its app and website overrides. The macOS document
+preference operates independently of these defaults.
 
 [BrowserRule](../Input%20Source%20Pro/Persistence/BrowserRule.swift) evaluates the
 first enabled match in creation-time order, with stable tie-break fields shared
@@ -398,39 +408,15 @@ import and context invalidation clear the snapshot. Matching resolves a managed
 object only after finding its ID. Domain normalization supports IDNA and canonical
 IPv6 literals. IP-address suffix rules match only the same address.
 
-[AppKeyboardCache](../Input%20Source%20Pro/Utilities/AppKeyboardCache.swift) is
-a bounded, session-only LRU cache. Application keys use bundle identity.
-Website keys combine the browser identity with the matching
-rule identity or host. [AppsDiff](../Input%20Source%20Pro/Utilities/AppsDiff.swift)
-tracks the unfiltered `NSWorkspace.runningApplications` lifecycle independently
-of picker visibility, activation policy and Accessibility permission. Those presentation or
-configuration changes are not process exits. History is removed when the last
-previously observed process instance for its bundle exits. One of several
-same-bundle instances exiting leaves history intact while another old instance survives. If
-the last old instance disappears and a new instance appears in the same snapshot,
-that restart still clears history. The coordinator shares its lifecycle subscription with isolated tests and
-checks the context's process instance for termination on every history update.
-An exited instance skips the entire cache policy, so a late source/context event
-cannot recreate cleared history or remove/overwrite a surviving or restarted
-instance's history. Restore-policy/rule changes prune entries against current policy and keys.
-Global Restore toggles use the last validated website override in each entry, allowing a cheap complete pass
-that preserves explicit overrides without repeating regex matching. Rule-change
-pruning has a time limit. Unresolved or unchecked entries retain their payload but are
-ineligible until a fresh resolved context validates them in that same revision.
-Another policy/rule revision discards still-unvalidated entries instead of reviving
-them under a different policy. No retry queue is retained. Import clears all
-history, and process restart naturally starts empty. Capacity/payload limits are documented in
-[Switching and restore behavior](building.md#switching-and-restore-behavior).
-
 ## Persistence, edits and import boundaries
 
 [PreferencesVM](../Input%20Source%20Pro/Models/PreferencesVM.swift) owns `Preferences`,
-the `Main` persistent container, history and a runtime-rule-change publisher.
+the `Main` persistent container and a runtime-rule-change publisher.
 Global preferences use `UserDefaults`. App and browser rules use Core Data. A
 `UserDefault` setter writes immediately while `PreferencesVM.update` changes its
 draft, then the model publishes the new preferences value. A successful rule write
-with actual persistent differences invalidates its matcher snapshot and prunes
-history before notifying runtime consumers to reevaluate the current context.
+with actual persistent differences invalidates its matcher snapshot
+before notifying runtime consumers to reevaluate the current context.
 No-op edits still clear Core Data dirty state but do not publish a new rule revision.
 
 Editors and menu actions use
@@ -466,7 +452,7 @@ longer login Boolean even if the requested system change fails.
 
 | Included in settings exports | Kept outside the backup |
 | --- | --- |
-| Application and browser rules, login request, global Restore, global and address-bar defaults, browser enable switches | Menu visibility, diagnostics, cursor flag and restoration/reboot metadata, cursor recovery mode/history, restore cache, OS permissions, previous-build marker |
+| Application and browser rules, login request, global and address-bar defaults, browser enable switches | Menu visibility, diagnostics, cursor flag and restoration/reboot metadata, cursor recovery mode/history, OS permissions, previous-build marker |
 
 [SettingsImportCoordinator](../Input%20Source%20Pro/Models/SettingsImportCoordinator.swift)
 is the single user-facing import path for both Settings and
@@ -487,7 +473,7 @@ from earlier committed recovery points, even after a relaunch. Only a committed
 replacement may rotate earlier entries. Cleanup isolates eligible entries by
 exclusive rename and verifies them again before unlinking a single file.
 Rule replacement is one Core Data transaction. After saving, InputFlow applies
-preferences, clears history and refreshes runtime rules. Login registration follows the database commit.
+preferences and refreshes runtime rules. Login registration follows the database commit.
 If registration fails, InputFlow reports a partial import and the recovery file
 location. Committed rules remain in place because Core Data, `UserDefaults` and
 Service Management do not share a transaction. Only the documented
@@ -552,7 +538,7 @@ are centralized in [Cursor service recovery](building.md#cursor-service-recovery
 
 ### Cursor recovery tests
 
-Build 24 includes 106 tests for the new service recovery path. The suites
+Build 24 introduced 106 tests for the service recovery path. The suites
 inject process observations, signal results and time. They do not stall or
 terminate a running macOS service.
 
@@ -587,9 +573,14 @@ builds 7–9 and 18–24. The build 18 commit includes the intervening work sinc
 build 9. These commits record when the snapshots were assembled. Each pairs the
 app, Xcode project, build scripts and tests from the same build.
 
+Build 29 includes the changes since build 24. It moves shared window and
+browser checks into [WindowFocusKit 1.1.0](https://github.com/Frankw618/WindowFocusKit/tree/1.1.0),
+uses explicit defaults, and rechecks missing focus before applying an app
+rule. InputFlow owns its switches, permissions and rule policy.
+
 ## Upstream compatibility versus active functionality
 
-InputFlow retains application/website rules, restore policy, input-source choice,
+InputFlow retains application and website rules, default input sources,
 login integration and settings backup. It has no runtime for upstream indicators,
 caret helpers, global custom hotkeys, punctuation conversion, function-key mode
 switching, advertising, launch analytics or the official updater. Selection uses
@@ -601,6 +592,12 @@ still contains `KeyboardConfig`, `HotKeyGroup` and retired fields such as
 `hideIndicator`, `forceEnglishPunctuation` and `functionKeyModeRaw`. They preserve
 store compatibility and do not authorize restoring those features. Rule imports
 replace only active rule entities and leave retired entities untouched.
+The pre-28 fields `doRestoreKeyboard`, `doNotRestoreKeyboard` and
+`keyboardRestoreStrategyRaw` remain part of Core Data and version 2 rule
+records for compatibility. Editing an input source leaves those values intact.
+The optional `isRestorePreviouslyUsedInputSource` preference in older backups
+is decoded but never applied or included in new exports.
+
 `AppRule.removed` stays in the database model. Current rule deletion
 deletes the object, and the active backup format omits that unused flag. Any existing `isDetectSpotlightLikeApp` preference is ignored and
 left untouched for rollback.
@@ -611,12 +608,11 @@ left untouched for rollback.
 | --- | --- | --- |
 | Startup, reopen or URL handling | [AppDelegate](../Input%20Source%20Pro/System/AppDelegate.swift), [AppURLAction](../Input%20Source%20Pro/System/AppURLAction.swift) | [TestHarnessTests](../Tests/TestHarnessTests.swift), [URLActivationSuppressionTests](../Tests/URLActivationSuppressionTests.swift), [AppURLActionTests](../Tests/AppURLActionTests.swift) |
 | Settings lifetime, selections and picker menus | [PreferencesWindowController](../Input%20Source%20Pro/Controllers/PreferencesWindowController.swift), [NavigationVM](../Input%20Source%20Pro/Models/NavigationVM.swift), [PopUpButtonPicker](../Input%20Source%20Pro/UI/Components/PopUpButtonPicker.swift) | [PreferencesWindowLifecycleTests](../Tests/PreferencesWindowLifecycleTests.swift), [PopUpButtonPickerTests](../Tests/PopUpButtonPickerTests.swift) |
-| Application/floating focus | [ApplicationVM](../Input%20Source%20Pro/Models/ApplicationVM.swift), [AX notification pipeline](../Input%20Source%20Pro/Models/FloatingApplicationObserver.swift), [AX registration](../Input%20Source%20Pro/Utilities/Accessibility/NSRunningApplication+AXObservation.swift) | [FocusRecoveryTests](../Tests/FocusRecoveryTests.swift), [ApplicationObservationTests](../Tests/ApplicationObservationTests.swift), [AXObservationTests](../Tests/AXObservationTests.swift), [SpotlightCompatibilityTests](../Tests/SpotlightCompatibilityTests.swift) |
+| Application/floating focus | [OrdinaryWindowFocus](../Input%20Source%20Pro/Models/OrdinaryWindowFocus.swift), [ApplicationVM](../Input%20Source%20Pro/Models/ApplicationVM.swift), [AX notification pipeline](../Input%20Source%20Pro/Models/FloatingApplicationObserver.swift), [AX registration](../Input%20Source%20Pro/Utilities/Accessibility/NSRunningApplication+AXObservation.swift) | [FocusRecoveryTests](../Tests/FocusRecoveryTests.swift), [ApplicationObservationTests](../Tests/ApplicationObservationTests.swift), [AXObservationTests](../Tests/AXObservationTests.swift), [SpotlightCompatibilityTests](../Tests/SpotlightCompatibilityTests.swift) |
 | Early exit from floating panels | [PanelExitObserver](../Input%20Source%20Pro/Models/PanelExitObserver.swift), [PanelWindowSnapshot](../Input%20Source%20Pro/Models/PanelWindowSnapshot.swift), [FocusResolver](../Input%20Source%20Pro/Models/FocusResolver.swift) | [PanelExitTests](../Tests/PanelExitTests.swift), [FocusRecoveryTests](../Tests/FocusRecoveryTests.swift) |
-| Application exit and restore-history lifetime | [AppsDiff](../Input%20Source%20Pro/Utilities/AppsDiff.swift), [Coordinator](../Input%20Source%20Pro/Models/InputSourceCoordinator.swift), [AppKeyboardCache](../Input%20Source%20Pro/Utilities/AppKeyboardCache.swift) | [AppsDiffTests](../Tests/AppsDiffTests.swift), [AppKeyboardCacheTests](../Tests/AppKeyboardCacheTests.swift), [lifecycle regression checks](../CONTRIBUTING.md#switching-policy-and-process-lifetime) |
-| Browser support or address focus | [BrowserObservation](../Input%20Source%20Pro/Models/BrowserObservation.swift), [BrowserURL](../Input%20Source%20Pro/Utilities/BrowserURL.swift), [AppKind](../Input%20Source%20Pro/Utilities/AppKind.swift), [browser address detection](../Input%20Source%20Pro/Utilities/Accessibility/Browser+AddressBar.swift), [web-area traversal](../Input%20Source%20Pro/Utilities/Accessibility/QueryWebAreaService.swift) | [BrowserURLTests](../Tests/BrowserURLTests.swift), [AppKindComparisonTests](../Tests/AppKindComparisonTests.swift), [WebAreaTraversalTests](../Tests/WebAreaTraversalTests.swift) |
+| Browser support or address focus | [BrowserObservation](../Input%20Source%20Pro/Models/BrowserObservation.swift), [BrowserURL](../Input%20Source%20Pro/Utilities/BrowserURL.swift), [AppKind](../Input%20Source%20Pro/Utilities/AppKind.swift), [browser address detection](../Input%20Source%20Pro/Utilities/Accessibility/Browser+AddressBar.swift), [web-area traversal](https://github.com/Frankw618/WindowFocusKit/blob/1.1.0/Sources/WindowFocusKit/BrowserApplication.swift) | [BrowserURLTests](../Tests/BrowserURLTests.swift), [AppKindComparisonTests](../Tests/AppKindComparisonTests.swift), [WebAreaTraversalTests](../Tests/WebAreaTraversalTests.swift) |
 | Switching timing or source identity | [Coordinator](../Input%20Source%20Pro/Models/InputSourceCoordinator.swift), [reconciliation core](../Input%20Source%20Pro/Utilities/InputSource/SourceReconciliationCore.swift), [InputSourceVM](../Input%20Source%20Pro/Models/InputSourceVM.swift), [InputSource](../Input%20Source%20Pro/Utilities/InputSource/InputSource.swift) | [SourceReconciliationTests](../Tests/SourceReconciliationTests.swift), [InputSourceDeduplicationTests](../Tests/InputSourceDeduplicationTests.swift) |
-| Rule precedence, writes or history | [BrowserRule](../Input%20Source%20Pro/Persistence/BrowserRule.swift), [RuleStore](../Input%20Source%20Pro/Persistence/RuleStore.swift), [restore/default policy](../Input%20Source%20Pro/Models/PreferencesVM+AppKeyboardCache.swift), [AppKeyboardCache](../Input%20Source%20Pro/Utilities/AppKeyboardCache.swift) | [BrowserRuleSelectionTests](../Tests/BrowserRuleSelectionTests.swift), [BrowserRuleValidationTests](../Tests/BrowserRuleValidationTests.swift), [RuleStoreTests](../Tests/RuleStoreTests.swift), [AppKeyboardCacheTests](../Tests/AppKeyboardCacheTests.swift), [RuntimeRuleChangeNotifierTests](../Tests/RuntimeRuleChangeNotifierTests.swift) |
+| Default precedence and writes | [BrowserRule](../Input%20Source%20Pro/Persistence/BrowserRule.swift), [RuleStore](../Input%20Source%20Pro/Persistence/RuleStore.swift), [KeyboardDecision](../Input%20Source%20Pro/Models/PreferencesVM+KeyboardDecision.swift) | [BrowserRuleSelectionTests](../Tests/BrowserRuleSelectionTests.swift), [BrowserRuleValidationTests](../Tests/BrowserRuleValidationTests.swift), [RuleStoreTests](../Tests/RuleStoreTests.swift), [KeyboardDecisionTests](../Tests/KeyboardDecisionTests.swift), [RuntimeRuleChangeNotifierTests](../Tests/RuntimeRuleChangeNotifierTests.swift) |
 | Persistence or import/export | [RecoveryBackupStore](../Input%20Source%20Pro/Persistence/RecoveryBackupStore.swift), [InputFlowStorage](../Input%20Source%20Pro/Persistence/InputFlowStorage.swift), [SettingsBackup](../Input%20Source%20Pro/Persistence/SettingsBackup.swift), [SettingsImportCoordinator](../Input%20Source%20Pro/Models/SettingsImportCoordinator.swift) | [InputFlowStorageTests](../Tests/InputFlowStorageTests.swift), [SettingsBackupTests](../Tests/SettingsBackupTests.swift), [SettingsImportCoordinatorTests](../Tests/SettingsImportCoordinatorTests.swift) |
 | Permission, login or local settings | [PermissionsVM](../Input%20Source%20Pro/Models/PermissionsVM.swift), [LoginItemModel](../Input%20Source%20Pro/Models/LoginItemModel.swift), [UserDefault](../Input%20Source%20Pro/Utilities/UserDefault.swift), [StatusItemController](../Input%20Source%20Pro/Controllers/StatusItemController.swift) | [PermissionsVMTests](../Tests/PermissionsVMTests.swift), [LoginItemModelTests](../Tests/LoginItemModelTests.swift), [UserDefaultTests](../Tests/UserDefaultTests.swift) plus UI observation for visibility and reopen behavior |
 | Cursor flag | [CursorLagFixModel](../Input%20Source%20Pro/Models/CursorLagFixModel.swift) | [CursorLagFixTests](../Tests/CursorLagFixTests.swift) plus separate authorization and reboot checks |

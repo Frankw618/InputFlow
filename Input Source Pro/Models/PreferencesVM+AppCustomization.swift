@@ -51,16 +51,6 @@ extension PreferencesVM {
         }
     }
 
-    @discardableResult
-    func setDoRestoreKeyboard(_ rules: Set<AppRule>, _ value: Bool) -> Bool {
-        saveContext { rules.forEach { $0.doRestoreKeyboard = value } }
-    }
-
-    @discardableResult
-    func setDoNotRestoreKeyboard(_ rules: Set<AppRule>, _ value: Bool) -> Bool {
-        saveContext { rules.forEach { $0.doNotRestoreKeyboard = value } }
-    }
-
     func getAppCustomization(app: NSRunningApplication) -> AppRule? {
         getAppCustomization(bundleId: app.bundleIdentifier)
     }

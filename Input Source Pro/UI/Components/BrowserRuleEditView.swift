@@ -5,7 +5,6 @@ struct BrowserRuleEditView: View {
     @State private var sampleValue: String = ""
     @State private var ruleType = BrowserRuleType.domainSuffix
     @State private var inputSourceItem = PickerItem.empty
-    @State private var restoreStrategyItem = PickerItem.empty
 
     @State private var isPopover = false
 
@@ -24,11 +23,6 @@ struct BrowserRuleEditView: View {
     var inputSourceItems: [PickerItem] {
         let available = PickerItem.sourceChoices(InputSource.sources)
         return available.contains(where: { $0.id == inputSourceItem.id }) ? available : available + [inputSourceItem]
-    }
-
-    var restoreStrategyItems: [PickerItem] {
-        [PickerItem.empty]
-            + KeyboardRestoreStrategy.allCases.map { PickerItem(id: $0.rawValue, title: $0.name, toolTip: nil) }
     }
 
     var sampleURL: URL? { BrowserRuleSample.testURL(sampleValue) }
@@ -111,30 +105,16 @@ struct BrowserRuleEditView: View {
                     .fontWeight(.medium)
                     .opacity(0.5)
 
-                VStack {
-                    HStack {
-                        Text("Default Keyboard".i18n() + ":")
-                            .alignedView(width: $width, alignment: .trailing)
-                        PopUpButtonPicker<PickerItem>(
-                            items: inputSourceItems,
-                            isItemSelected: { $0.id == inputSourceItem.id },
-                            getTitle: { $0.title },
-                            getToolTip: { $0.toolTip },
-                            onSelect: handleSelectInputSource
-                        )
-                    }
-
-                    HStack {
-                        Text("Restore Strategy".i18n() + ":")
-                            .alignedView(width: $width, alignment: .trailing)
-                        PopUpButtonPicker<PickerItem>(
-                            items: restoreStrategyItems,
-                            isItemSelected: { $0 == restoreStrategyItem },
-                            getTitle: { $0.title },
-                            getToolTip: { $0.toolTip },
-                            onSelect: handleRestoreStrategy
-                        )
-                    }
+                HStack {
+                    Text("Default Keyboard".i18n() + ":")
+                        .alignedView(width: $width, alignment: .trailing)
+                    PopUpButtonPicker<PickerItem>(
+                        items: inputSourceItems,
+                        isItemSelected: { $0.id == inputSourceItem.id },
+                        getTitle: { $0.title },
+                        getToolTip: { $0.toolTip },
+                        onSelect: handleSelectInputSource
+                    )
                 }
                 .padding()
                 .background(Color.gray.opacity(0.1))
@@ -170,23 +150,11 @@ struct BrowserRuleEditView: View {
             } else {
                 inputSourceItem = .inputSourceSelection(rawID: rule?.inputSourceId, available: [])
             }
-
-            if let keyboardRestoreStrategy = rule?.keyboardRestoreStrategy {
-                restoreStrategyItem = PickerItem(
-                    id: keyboardRestoreStrategy.rawValue,
-                    title: keyboardRestoreStrategy.name,
-                    toolTip: nil
-                )
-            }
         }
     }
 
     func handleSelectInputSource(_ item: PickerItem) {
         inputSourceItem = item
-    }
-
-    func handleRestoreStrategy(_ item: PickerItem) {
-        restoreStrategyItem = item
     }
 
     func handleSelectRule(_ type: BrowserRuleType) {
@@ -200,8 +168,6 @@ struct BrowserRuleEditView: View {
     func save() {
         guard !value.isEmpty else { return }
 
-        let keyboardRestoreStrategy = restoreStrategyItem == .empty ? nil : KeyboardRestoreStrategy(rawValue: restoreStrategyItem.id)
-
         let saved: Bool
         if let rule = rule {
             saved = preferencesVM.updateBrowserRule(
@@ -209,16 +175,14 @@ struct BrowserRuleEditView: View {
                 type: ruleType,
                 value: value,
                 sample: sampleValue,
-                inputSourceId: inputSourceItem.id,
-                keyboardRestoreStrategy: keyboardRestoreStrategy
+                inputSourceId: inputSourceItem.id
             )
         } else {
             saved = preferencesVM.addBrowserRule(
                 type: ruleType,
                 value: value,
                 sample: sampleValue,
-                inputSourceId: inputSourceItem.id,
-                keyboardRestoreStrategy: keyboardRestoreStrategy
+                inputSourceId: inputSourceItem.id
             )
         }
 

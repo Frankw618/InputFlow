@@ -7,8 +7,6 @@ struct ApplicationDetail: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
 
     @State private var forceKeyboard: PickerItem?
-    @State private var doRestoreKeyboardState = NSToggleViewState.off
-    @State private var doNotRestoreKeyboardState = NSToggleViewState.off
 
     /// Compare the actual provider and mode, keeping unknown identifiers
     /// distinct so opening a multi-selection never rewrites an unavailable IME.
@@ -46,40 +44,6 @@ struct ApplicationDetail: View {
                 )
             }
 
-            Divider()
-                .padding(.vertical, 4)
-
-            VStack(alignment: .leading) {
-                Text("Keyboard Restore Strategy".i18n())
-                    .fontWeight(.medium)
-
-                HStack {
-                    RuleSettingIcon(systemName: "d.circle.fill", color: .green)
-                    NSToggleView(
-                        label: restoreStrategyName(strategy: .UseDefaultKeyboardInstead),
-                        state: preferencesVM.preferences.isRestorePreviouslyUsedInputSource
-                            ? doNotRestoreKeyboardState
-                            : .on,
-                        onStateUpdate: handleToggleDoNotRestoreKeyboard
-                    )
-                    .fixedSize()
-                    .disabled(!preferencesVM.preferences.isRestorePreviouslyUsedInputSource)
-                }
-
-                HStack {
-                    RuleSettingIcon(systemName: "arrow.uturn.left.circle.fill", color: .blue)
-                    NSToggleView(
-                        label: restoreStrategyName(strategy: .RestorePreviouslyUsedOne),
-                        state: preferencesVM.preferences.isRestorePreviouslyUsedInputSource
-                            ? .on
-                            : doRestoreKeyboardState,
-                        onStateUpdate: handleToggleDoRestoreKeyboard
-                    )
-                    .fixedSize()
-                    .disabled(preferencesVM.preferences.isRestorePreviouslyUsedInputSource)
-                }
-            }
-
             if selectedApp.contains(where: {
                 PermissionsVM.needsAccessibilityPrompt(bundleIdentifier: $0.bundleId, trusted: permissionsVM.isAccessibilityEnabled)
             }) {
@@ -110,64 +74,13 @@ struct ApplicationDetail: View {
     }
 
     private func refreshSelection() {
-        updateForceKeyboardId()
-        updateDoRestoreKeyboardState()
-        updateDoNotRestoreKeyboardState()
-    }
-
-    func updateForceKeyboardId() {
         let sources = InputSource.sources
         forceKeyboard = Self.keyboardSelection(for: selectedApp, available: PickerItem.sourceChoices(sources),
                                                resolve: InputSource.sourceResolver(in: sources))
     }
 
-    func updateDoRestoreKeyboardState() {
-        let stateSet = Set(selectedApp.map { $0.doRestoreKeyboard })
-
-        if stateSet.count > 1 {
-            doRestoreKeyboardState = .mixed
-        } else {
-            doRestoreKeyboardState = stateSet.first == true ? .on : .off
-        }
-    }
-
-    func updateDoNotRestoreKeyboardState() {
-        let stateSet = Set(selectedApp.map { $0.doNotRestoreKeyboard })
-
-        if stateSet.count > 1 {
-            doNotRestoreKeyboardState = .mixed
-        } else {
-            doNotRestoreKeyboardState = stateSet.first == true ? .on : .off
-        }
-    }
-
     func handleSelect(_ item: PickerItem) {
         preferencesVM.setForceKeyboard(selectedApp, item.id)
         refreshSelection()
-    }
-
-    func handleToggleDoNotRestoreKeyboard() -> NSControl.StateValue {
-        preferencesVM.setDoNotRestoreKeyboard(selectedApp, doNotRestoreKeyboardState != .on)
-        refreshSelection()
-        return doNotRestoreKeyboardState.controlState
-    }
-
-    func handleToggleDoRestoreKeyboard() -> NSControl.StateValue {
-        preferencesVM.setDoRestoreKeyboard(selectedApp, doRestoreKeyboardState != .on)
-        refreshSelection()
-        return doRestoreKeyboardState.controlState
-    }
-
-    func restoreStrategyName(strategy: KeyboardRestoreStrategy) -> String {
-        strategy.name + restoreStrategyTips(strategy: strategy)
-    }
-
-    func restoreStrategyTips(strategy: KeyboardRestoreStrategy) -> String {
-        switch strategy {
-        case .RestorePreviouslyUsedOne:
-            return preferencesVM.preferences.isRestorePreviouslyUsedInputSource ? " (\("Default".i18n()))" : ""
-        case .UseDefaultKeyboardInstead:
-            return !preferencesVM.preferences.isRestorePreviouslyUsedInputSource ? " (\("Default".i18n()))" : ""
-        }
     }
 }

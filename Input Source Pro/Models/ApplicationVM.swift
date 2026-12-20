@@ -11,7 +11,6 @@ final class ApplicationVM: ObservableObject {
         // Late subscribers need current metadata, never a previous edge's protection.
         switching.prepend((appKind, nil)).eraseToAnyPublisher()
     }
-    @Published private(set) var appsDiff: AppsDiff<NSRunningApplication> = .empty
 
     private var subscriptions = Set<AnyCancellable>()
     let preferencesVM: PreferencesVM
@@ -19,19 +18,16 @@ final class ApplicationVM: ObservableObject {
     struct SwitchingPreferences: Equatable {
         let defaultKeyboardID: String
         let addressKeyboardID: String
-        let restoresPreviousKeyboard: Bool
         let browsers: Set<Browser>
 
         init(_ preferences: Preferences) {
             defaultKeyboardID = preferences.systemWideDefaultKeyboardId
             addressKeyboardID = preferences.browserAddressDefaultKeyboardId
-            restoresPreviousKeyboard = preferences.isRestorePreviouslyUsedInputSource
             browsers = Set(Browser.allCases.filter { preferences[$0] })
         }
 
         func affectsFocus(comparedWith previous: Self, browser: Browser?, addressBar: Bool) -> Bool {
-            if defaultKeyboardID != previous.defaultKeyboardID ||
-                restoresPreviousKeyboard != previous.restoresPreviousKeyboard { return true }
+            if defaultKeyboardID != previous.defaultKeyboardID { return true }
             guard let browser else { return false }
             let enabled = browsers.contains(browser)
             if enabled != previous.browsers.contains(browser) { return true }
@@ -52,7 +48,7 @@ final class ApplicationVM: ObservableObject {
     }
 
     private enum Trigger {
-        case workspace, rules, independent(InputSourceVM.Trigger), retry(Int)
+        case workspace(NSRunningApplication?), rules, independent(InputSourceVM.Trigger), retry(Int)
         case panel(Panel.Change)
         case panelExit
     }
@@ -100,7 +96,6 @@ final class ApplicationVM: ObservableObject {
 
     init(preferencesVM: PreferencesVM, triggers: AnyPublisher<InputSourceVM.Trigger, Never>) {
         self.preferencesVM = preferencesVM
-        AppsDiff<NSRunningApplication>.publisher().assign(to: &$appsDiff)
         watchSession()
         watchContextChanges(triggers)
     }
@@ -109,11 +104,19 @@ final class ApplicationVM: ObservableObject {
         panelExit.sourceChanged()
     }
 
-    func allowsHistory(for app: NSRunningApplication) -> Bool {
-        panelExit.allowsHistory(for: app) {
-            guard suspensions.isEmpty, preferencesVM.permissionsVM.isAccessibilityEnabled else { return .pending }
-            return systemFocus(checkingPanel: true).decision
-        }
+    /// A TIS notification may arrive before the workspace event. A different
+    /// frontmost application is only a candidate until its own focus is verified.
+    /// Never manufacture a site or transfer a nonactivating panel's choice.
+    func observedSourceOwner(_ published: AppKind) -> AppKind? {
+        let previous = published.getApp()
+        guard suspensions.isEmpty else { return nil }
+        if NSApplication.isFloatingApp(previous.bundleIdentifier) { return published }
+        guard let front = NSWorkspace.shared.frontmostApplication, !front.isTerminated else { return nil }
+        guard previous != front else { return published }
+        guard !NSApplication.isFloatingApp(front.bundleIdentifier),
+              target(front, usesAX: preferencesVM.permissionsVM.isAccessibilityEnabled).browser == nil
+        else { return nil }
+        return .normal(app: front)
     }
 
     private func watchSession() {
@@ -219,7 +222,9 @@ final class ApplicationVM: ObservableObject {
         let workspace = NSWorkspace.shared.notificationCenter
         let activation = workspace.publisher(for: NSWorkspace.didActivateApplicationNotification)
             .merge(with: workspace.publisher(for: NSWorkspace.activeSpaceDidChangeNotification))
-            .receive(on: DispatchQueue.main).map { _ in Trigger.workspace }
+            .receive(on: DispatchQueue.main).map { notification in
+                Trigger.workspace(notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
+            }
         var previous: SwitchingPreferences?
         let preferences = preferencesVM.$preferences
             .map(SwitchingPreferences.init)
@@ -241,9 +246,11 @@ final class ApplicationVM: ObservableObject {
         let rules = preferencesVM.runtimeRuleChanges.map { Trigger.rules }
         let common = activation.merge(with: rules, preferences, retries).eraseToAnyPublisher()
         guard config.usesAX else { return common }
-        let panels = $appsDiff.map { diff in
-            diff.all.filter { NSApplication.isFloatingApp($0.bundleIdentifier) }
-        }.removeDuplicates()
+        let panels = NSWorkspace.shared.publisher(for: \.runningApplications)
+            .map { applications in
+                Set(applications.filter { NSApplication.isFloatingApp($0.bundleIdentifier) })
+            }
+            .removeDuplicates()
         let changes = ApplicationObservation.floatingWindowChanges(
             applications: panels.handleEvents(receiveOutput: { [weak self] in
                 self?.panelExit.keepRunning($0)
@@ -329,7 +336,14 @@ final class ApplicationVM: ObservableObject {
         let (raw, window, emptyExit) = usesAX
             ? systemFocus(checkingPanel: checkingPanel, reuseDeparture: panelExit.returningHost != nil)
             : (.confirmed(ordinaryFrontmost()), nil, false)
-        let decision = panelExit.resolve(raw, accepting: acceptingExit)
+        var decision = panelExit.resolve(raw, accepting: acceptingExit)
+        if case .workspace(let announced?) = event, !announced.isTerminated,
+           !wasPanel, !NSApplication.isFloatingApp(announced.bundleIdentifier),
+           case .confirmed(let resolved) = decision, resolved == previous,
+           FocusResolver.needsActivationCheck(announced: announced, previous: previous,
+                                              current: NSWorkspace.shared.frontmostApplication) {
+            decision = .pending
+        }
         let owner: NSRunningApplication?
         var earlyReturn = false
         switch decision {

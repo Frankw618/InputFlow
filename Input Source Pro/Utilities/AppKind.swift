@@ -35,24 +35,6 @@ enum AppKind {
             || hasAddressDefault()
     }
 
-    func getId() -> String? {
-        switch self {
-        case let .normal(app):
-            return app.bundleIdentifier
-        case let .browser(app, info):
-            if !info.isFocusedOnAddressBar, info.isRuleLookupComplete,
-               let url = info.url,
-               url != .newtab,
-               let bundleId = app.bundleIdentifier,
-               let addressId = info.rule?.id() ?? url.host
-            {
-                return "\(bundleId)_\(addressId)"
-            } else {
-                return nil
-            }
-        }
-    }
-
     func getApp() -> NSRunningApplication {
         switch self {
         case let .normal(app):
@@ -112,7 +94,7 @@ extension AppKind {
         isRuleLookupComplete: Bool = true
     ) -> BrowserInfo {
         // A temporary URL read failure is still a browser context. Falling back
-        // to normal would read/write the app-wide cache for an unknown website.
+        // to normal would apply app defaults to an unknown website.
         return (
             url: url,
             rule: rule,

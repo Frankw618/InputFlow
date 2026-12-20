@@ -9,8 +9,7 @@ extension PreferencesVM {
         type: BrowserRuleType,
         value: String,
         sample: String,
-        inputSourceId: String,
-        keyboardRestoreStrategy: KeyboardRestoreStrategy?
+        inputSourceId: String
     ) -> Bool {
         saveContext {
             let normalized = try RuleStore.validateUniqueBrowserRule(type: type, value: value, in: self.container.viewContext)
@@ -20,7 +19,6 @@ extension PreferencesVM {
             rule.value = normalized
             rule.sample = sample
             rule.inputSourceId = inputSourceId
-            rule.keyboardRestoreStrategyRaw = keyboardRestoreStrategy?.rawValue
             rule.disabled = false
         }
     }
@@ -36,8 +34,7 @@ extension PreferencesVM {
         type: BrowserRuleType,
         value: String,
         sample: String,
-        inputSourceId: String,
-        keyboardRestoreStrategy: KeyboardRestoreStrategy?
+        inputSourceId: String
     ) -> Bool {
         saveContext {
             let normalized = try RuleStore.validateUniqueBrowserRule(type: type, value: value, excluding: rule, in: self.container.viewContext)
@@ -45,7 +42,6 @@ extension PreferencesVM {
             rule.value = normalized
             rule.sample = sample
             rule.inputSourceId = inputSourceId
-            rule.keyboardRestoreStrategyRaw = keyboardRestoreStrategy?.rawValue
         }
     }
 

@@ -59,7 +59,7 @@ For a visual change, also inspect the UI in an authorized environment.
 | Focus and floating windows | [FocusRecoveryTests](Tests/FocusRecoveryTests.swift), [PanelExitTests](Tests/PanelExitTests.swift), [ApplicationObservationTests](Tests/ApplicationObservationTests.swift), [SpotlightCompatibilityTests](Tests/SpotlightCompatibilityTests.swift) |
 | Accessibility and browser observation | [AXObservationTests](Tests/AXObservationTests.swift), [WebAreaTraversalTests](Tests/WebAreaTraversalTests.swift), [AppKindComparisonTests](Tests/AppKindComparisonTests.swift), [BrowserURLTests](Tests/BrowserURLTests.swift) |
 | Browser rules | [BrowserRuleSelectionTests](Tests/BrowserRuleSelectionTests.swift), [BrowserRuleValidationTests](Tests/BrowserRuleValidationTests.swift) |
-| Restore history and process lifetime | [AppKeyboardCacheTests](Tests/AppKeyboardCacheTests.swift), [AppsDiffTests](Tests/AppsDiffTests.swift) |
+| Default precedence and legacy backup fields | [KeyboardDecisionTests](Tests/KeyboardDecisionTests.swift), [SettingsBackupTests](Tests/SettingsBackupTests.swift) |
 | Persistence | [RuleStoreTests](Tests/RuleStoreTests.swift), [InputFlowStorageTests](Tests/InputFlowStorageTests.swift) |
 | Backup and replacement | [SettingsBackupTests](Tests/SettingsBackupTests.swift), [SettingsImportCoordinatorTests](Tests/SettingsImportCoordinatorTests.swift) |
 | URL actions and app callbacks | [AppURLActionTests](Tests/AppURLActionTests.swift), [URLActivationSuppressionTests](Tests/URLActivationSuppressionTests.swift) |
@@ -70,12 +70,21 @@ For a visual change, also inspect the UI in an authorized environment.
 | Cursor service recovery | [CursorServiceRecoveryPolicyTests](Tests/CursorServiceRecoveryPolicyTests.swift), [CursorServiceSystemTests](Tests/CursorServiceSystemTests.swift), [CursorServiceMonitorTests](Tests/CursorServiceMonitorTests.swift), [CursorServiceRecoveryModelTests](Tests/CursorServiceRecoveryModelTests.swift) |
 | Test-host isolation and diagnostics | [TestHarnessTests](Tests/TestHarnessTests.swift) |
 
+The app consumes [WindowFocusKit](https://github.com/Frankw618/WindowFocusKit) through Xcode. When updating it,
+review the package requirement and `Package.resolved` together. Compare
+[the bundled notice](ThirdParty/WindowFocusKit/LICENSE) with that revision.
+Verify a fresh clone without a sibling package directory.
+
 ### Floating applications and browser reads
 
 Exercise the complete path from observation through focus resolution to
 selection. Use injected Accessibility (AX) and Text Input Sources (TIS) events
 to cover the following cases.
 
+- Verify [ordinary window recovery](docs/architecture.md#ordinary-window-verification)
+  on activation and immediately before a write. Cover a missing AX element,
+  an obscured or replaced window, two windows with identical frames and a
+  late change of foreground app. Preserve positive and conflicting answers.
 - Simulate registration failure and recovery without a new AX event. Exercise
   unchanged source IDs, heartbeat-only transitions, temporary AX errors, a
   reordered workspace list and a missed departure followed by a new window.
@@ -128,26 +137,18 @@ bounded worker. Report authorized Safari observations separately from these test
 
 ### Switching policy and process lifetime
 
-An empty default inherits any applicable fallback. Check the actual selection,
-the history entry and the UI description. A late automatic completion can be
-correctly attributed yet still leave the wrong input source active.
-
-- Verify the original one-second correction deadline, the single-attempt limit,
-  precedence of newer requests and revocation after another source change.
-  During that interval a manual selection of the exact pending target can look
-  like the old completion. Document this ambiguity when changing the policy.
-- Change the source during rule lookup and let the deadline expire during
-  target resolution. Recheck eligibility immediately before the native write.
-  Rejected requests must not count as selection attempts.
-- Use unfiltered process membership for exit detection. Include permission
-  revocation, multiple instances and a restart in one snapshot. A disappearing
-  entry in a UI picker does not establish a process exit.
-- Use the production coordinator, reducer and cache together. Check termination
-  at each cache write or removal. A source change or delayed acknowledgement
-  after exit cleanup must neither recreate cleared history nor erase a surviving
-  or replacement instance's history.
-- Exercise unresolved rule revisions. Confirm that cache cleanup finishes
-  before subscribers receive a committed rule change.
+- Check address-bar, website, app and global defaults, including blank values,
+  a temporarily incomplete source list and a website whose rule lookup is
+  unfinished. Confirm that a manual choice during the lookup cancels stale work.
+- Verify the one-second correction deadline and the single-attempt limit.
+  A late automatic selection can match a manual choice of the same target.
+  Cover newer requests, a change of owner and expiration during resolution.
+- A busy response can permit one retry. An accepted request with a delayed
+  readback must not start another selection. A terminated owner, cancellation
+  or an edited rule invalidates the old request.
+- Import older version 2 backups with per-rule Restore fields. Verify that
+  valid rules round-trip, defaults still apply and the retired preference
+  stays out of new exports. Invalidate browser lookups before publishing edits.
 
 ## Keep system effects outside tests
 
@@ -205,7 +206,7 @@ repeated updates. Injected recovery services omit the production logger.
 Identify the owner, growth limits and cleanup path of each cache, queue,
 observer, timer and retained selection. Bound both item counts and payload sizes.
 Log rotation alone leaves pending writes unbounded. Keep durable rules separate
-from transient, evictable restore history.
+from transient source observations and pending selection attempts.
 
 Keep blocking work off the UI thread where the framework allows it. TIS
 selection stays on the main thread. The recovery monitor runs independently.

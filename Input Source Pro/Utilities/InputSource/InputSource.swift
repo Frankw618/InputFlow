@@ -121,7 +121,7 @@ extension InputSource {
 }
 
 extension InputSource {
-    /// UI callers can display an empty picker. Selection and Restore must
+    /// UI callers can display an empty picker. Automatic selection must
     /// distinguish an incomplete enumeration from a genuinely absent target.
     static var sources: [InputSource] { selectableSources() ?? [] }
 

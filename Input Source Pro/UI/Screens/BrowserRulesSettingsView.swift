@@ -57,7 +57,7 @@ struct BrowserRulesSettingsView: View {
             .border(width: 1, edges: [.bottom], color: NSColor.border.color)
 
             List(browserRules, id: \.self, selection: $ruleSelection.browsers) { rule in
-                BrowserRuleRow(isSelected: ruleSelection.browsers.contains(rule), rule: rule, sources: sources)
+                BrowserRuleRow(rule: rule, sources: sources)
             }
             .scrollContentBackground(.hidden)
 

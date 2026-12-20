@@ -91,7 +91,7 @@ final class BrowserObservation {
     private(set) var confirmedPageFocus = false
 
     // Two agreeing reads can deliver a default under continuous AX activity.
-    // Do not commit history or expose a menu URL until the newest read lands.
+    // Keep the menu URL unavailable until the newest read lands.
     var hasUnverifiedPage: Bool { isReading || waitingForUpdate || reader.hasReplacement }
 
     init(read: @escaping @Sendable (Request) -> Snapshot = { $0.read() },
@@ -241,7 +241,7 @@ final class BrowserObservation {
             let result = authorization == .allowed ? snapshot : .unknown
             self.confirmedPageFocus = result.hasKnownField && !result.addressBar
 
-            // Resolve the rule under the same history barrier as the AX read.
+            // Resolve the rule under the same verification barrier as the AX read.
             // Re-read the actual tab for transient failures. Resource limits
             // never justify repeatedly running the same expensive pattern.
             if let url = result.url { self.retries.matching(url) }

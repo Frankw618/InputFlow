@@ -35,7 +35,7 @@ extension SettingsBackup {
                 throw RuleValidationError.duplicateBrowserRule
             }
             if let strategy = rule.keyboardRestoreStrategyRaw, !strategy.isEmpty,
-               KeyboardRestoreStrategy(rawValue: strategy) == nil {
+               !["UseDefaultKeyboardInstead", "RestorePreviouslyUsedOne"].contains(strategy) {
                 throw RuleValidationError.invalidRestoreStrategy
             }
         }
@@ -72,9 +72,8 @@ struct PreparedSettingsImport: Sendable {
         // space for either outcome without changing the requested login value.
         var projected = backup.preferences
         projected.isLaunchAtLogin = projected.isLaunchAtLogin ?? current.isLaunchAtLogin ?? false
-        if projected.isRestorePreviouslyUsedInputSource == nil {
-            projected.isRestorePreviouslyUsedInputSource = current.isRestorePreviouslyUsedInputSource
-        }
+        // The retired optional key takes no space in a fresh export.
+        projected.isRestorePreviouslyUsedInputSource = nil
         if projected.systemWideDefaultKeyboardId == nil {
             projected.systemWideDefaultKeyboardId = current.systemWideDefaultKeyboardId
         }

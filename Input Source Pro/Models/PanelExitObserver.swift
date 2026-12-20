@@ -34,13 +34,10 @@ final class PanelExitObserver<Owner: Equatable, Window: Equatable> {
         }
     }
 
-    /// After settlement, keep only the original window number and two
-    /// independent clocks. A read-only probe can protect history without
-    /// restarting the interval that filters ambiguous focus reports.
+    /// Keep the window identity and the original grace period for late AX reports.
     private struct Echo {
         let windowID: CGWindowID
         let returnedAt: TimeInterval
-        var protectHistoryFrom: TimeInterval
     }
 
     private enum Phase {
@@ -221,8 +218,7 @@ final class PanelExitObserver<Owner: Equatable, Window: Equatable> {
             guard let current = focus(visit.panel, visit.host) else { return .pending }
             if current.frontmost || current.panelWindow != proof.anchor.focus.panelWindow {
                 // An authorization check does not publish a new owner.
-                // Keep protecting history until the session actually changes.
-                settle(visit, proof, reentry: true)
+                settle(visit, proof)
                 return raw
             }
             guard proof.matches(current) else { return .pending }
@@ -236,7 +232,7 @@ final class PanelExitObserver<Owner: Equatable, Window: Equatable> {
                 guard expected == actual else { return raw }
             }
             return .confirmed(visit.host)
-        case .settled(var echo):
+        case .settled(let echo):
             let recent = now() - echo.returnedAt < 0.85
             if let current = focus(visit.panel, visit.host) {
                 if !current.frontmost {
@@ -250,29 +246,13 @@ final class PanelExitObserver<Owner: Equatable, Window: Equatable> {
                     }
                 }
             } else if recent { return .pending }
-            echo.protectHistoryFrom = now()
-            visit.phase = .settled(echo)
             return raw
         default: return raw
         }
     }
 
-    private func settle(_ visit: Visit, _ proof: Proof, reentry: Bool = false) {
-        visit.phase = .settled(Echo(windowID: proof.anchor.id, returnedAt: proof.time,
-                                    protectHistoryFrom: reentry ? now() : proof.time))
-    }
-
-    /// During the early handoff a TIS notification can beat a quick re-open's
-    /// AX notification. No automatic or manual sample may edit an uncertain host.
-    func allowsHistory(for owner: Owner, actualOwner: () -> Decision) -> Bool {
-        guard let visit, owner == visit.host else { return true }
-        switch visit.phase {
-        case .returned: break
-        case let .settled(echo) where now() - echo.protectHistoryFrom < 0.85: break
-        default: return true
-        }
-        guard case .confirmed(owner) = actualOwner() else { return false }
-        return true
+    private func settle(_ visit: Visit, _ proof: Proof) {
+        visit.phase = .settled(Echo(windowID: proof.anchor.id, returnedAt: proof.time))
     }
 
     func invalidate() {

@@ -40,7 +40,7 @@ final class InputSourceDeduplicationTests: XCTestCase {
         }
     }
 
-    func testIncompleteSelectableListCannotInvalidateRestoreHistory() throws {
+    func testIncompleteSelectableListWaitsForConfiguredDefault() throws {
         let suite = "InputFlow.SourceEnumeration." + UUID().uuidString
         let isolated = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { isolated.removePersistentDomain(forName: suite) }
@@ -51,27 +51,18 @@ final class InputSourceDeduplicationTests: XCTestCase {
         }
         XCTAssertNil(vm.startupError)
         let app = AppKind.normal(app: .current)
-        let key = try XCTUnwrap(app.getId())
         let available = try XCTUnwrap(InputSource.selectableSources())
         let actual = try XCTUnwrap(available.first)
-        let remembered = try XCTUnwrap(available.last)
-        XCTAssertNotEqual(actual, remembered)
-        vm.update {
-            $0.isRestorePreviouslyUsedInputSource = true
-            $0.systemWideDefaultKeyboardId = actual.persistentIdentifier
-        }
-        vm.appKeyboardCache.save(app, keyboard: remembered)
+        vm.update { $0.systemWideDefaultKeyboardId = actual.persistentIdentifier }
         for incomplete: [InputSource]? in [nil, []] {
             var reads = 0
             let decision = PreferencesVM.KeyboardDecision(vm) { reads += 1; return incomplete }
             XCTAssertFalse(decision.sourcesReady)
             XCTAssertNil(decision.selection(for: app))
-            decision.remember(actual, for: app)
             XCTAssertEqual(reads, 1)
-            XCTAssertEqual(vm.appKeyboardCache.sourceID(for: key), remembered.persistentIdentifier)
         }
         let resumed = PreferencesVM.KeyboardDecision(vm) { available }
-        XCTAssertEqual(resumed.selection(for: app)?.inputSource, remembered)
+        XCTAssertEqual(resumed.selection(for: app), actual)
     }
 
     func testMissingSourceIdentityNeverPermitsNativeWrites() {

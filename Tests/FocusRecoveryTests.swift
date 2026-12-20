@@ -2,11 +2,203 @@ import AppKit
 import AXSwift
 import Combine
 import XCTest
+import WindowFocusKit
 @testable import Input_Source_Pro
 
 @MainActor
 final class FocusRecoveryTests: XCTestCase {
     private typealias Observer = FloatingApplicationObserver<String>
+
+    func testTwoMissingSystemAttributesNeedWindowEvidenceOnActivationAndBeforeWriting() {
+        var session = FocusSession<String, Int>()
+        _ = session.accept("editor", window: nil)
+        func decision(hasWindow: Bool) -> FocusResolver.Decision<String> {
+            FocusResolver.resolve(frontmost: "messenger", usesAccessibility: true,
+                readApplication: { .missing }, readElement: { .missing }, isPanel: { _ in false },
+                checkingPanel: true, confirmsOrdinaryWindow: { $0 == "messenger" && hasWindow })
+        }
+        // The old pending-owner fallback could publish an app but never authorize its source.
+        XCTAssertEqual(session.pendingOwner(frontmost: "messenger", checkingPanel: false, refreshingRules: false,
+                                            step: 3, isPanel: false, exited: false), "messenger")
+        XCTAssertEqual(session.authorization(for: "messenger", decision: decision(hasWindow: false),
+                                             window: nil), .pendingFocus)
+        guard case .confirmed(let owner) = decision(hasWindow: true) else { return XCTFail("Missing window proof") }
+        _ = session.accept(owner, window: 40)
+        XCTAssertEqual(session.authorization(for: "messenger", decision: decision(hasWindow: true), window: 40), .allowed)
+        XCTAssertEqual(session.authorization(for: "messenger", decision: decision(hasWindow: true), window: 41), .revoked)
+        XCTAssertEqual(session.authorization(for: "messenger", decision: decision(hasWindow: false),
+                                             window: nil), .pendingFocus)
+    }
+
+    func testOrdinaryWindowCannotResolveAnAXFailureOrPanelConflict() {
+        typealias Read = FocusResolver.Reading<String>
+        for pair: (Read, Read) in [(.denied, .missing), (.missing, .denied), (.unreachable, .missing),
+                                   (.missing, .unreachable), (.missing, .focused("remote")),
+                                   (.focused("old"), .missing), (.focused("host"), .focused("panel"))] {
+            let answer = FocusResolver.resolve(frontmost: "host", usesAccessibility: true,
+                readApplication: { pair.0 }, readElement: { pair.1 }, isPanel: { $0 == "panel" },
+                checkingPanel: true, confirmsOrdinaryWindow: { _ in XCTFail("A failure is not noValue"); return true })
+            if case .confirmed = answer { XCTFail("Conflicting focus must block the host") }
+        }
+        let panel = FocusResolver.resolve(frontmost: "panel", usesAccessibility: true,
+            readApplication: { .missing }, readElement: { .missing }, isPanel: { $0 == "panel" },
+            checkingPanel: true, confirmsOrdinaryWindow: { _ in XCTFail("Unexpected panel fallback"); return true })
+        guard case .pending = panel else { return XCTFail() }
+        let exit = FocusResolver.resolve(frontmost: "host", usesAccessibility: true,
+            readApplication: { .missing }, readElement: { .missing }, isPanel: { _ in false },
+            checkingPanel: true, confirmsExit: { true },
+            confirmsOrdinaryWindow: { _ in XCTFail("Existing panel proof takes precedence"); return false })
+        guard case .confirmed("host") = exit else { return XCTFail() }
+    }
+
+    func testNoValueRecoveryIsLimitedToOrdinaryApplications() {
+        for id: String? in [nil, "", "com.apple.campo", "com.apple.Spotlight", "com.eusoft.eudic",
+                            "com.hezongyidev.Bob", "com.apple.Safari", "com.google.Chrome"] {
+            XCTAssertFalse(OrdinaryWindowFocus.eligible(bundleID: id, regular: true, previousWasPanel: false))
+        }
+        for id in ["test.chat", "test.desktop"] {
+            XCTAssertTrue(OrdinaryWindowFocus.eligible(bundleID: id, regular: true, previousWasPanel: false))
+            XCTAssertFalse(OrdinaryWindowFocus.eligible(bundleID: id, regular: false, previousWasPanel: false))
+            XCTAssertFalse(OrdinaryWindowFocus.eligible(bundleID: id, regular: true, previousWasPanel: true))
+        }
+    }
+
+    func testOrdinaryWindowRequiresAStableVisibleKeyWindowAndStillEmptySystemFocus() {
+        func proof(_ failure: String) -> Int? {
+            var reads = 0, matches = 0, fronts = 0
+            var current = true
+            let app = WindowApplicationFocus<Int>(
+                frontmost: {
+                    fronts += 1
+                    return .value(failure != "background" && !(failure == "lateBackground" && fronts == 2))
+                },
+                focusedElement: {
+                    if failure == "field" { return .value(99) }
+                    if failure == "timeout" { return .unavailable(.timedOut) }
+                    return .unavailable(.noValue)
+                },
+                focusedWindow: {
+                    reads += 1
+                    if failure == "noKey" { return .unavailable(.noValue) }
+                    return .value(failure == "different" || failure == "replacement" && reads == 2 ? 9 : 7)
+                },
+                role: { _ in .value(failure == "sheet" ? "AXSheet" : "AXWindow") },
+                subrole: { _ in .value(failure == "floating" ? "AXFloatingWindow" : "AXStandardWindow") },
+                modal: { _ in .value(failure == "modal") },
+                minimized: { _ in .value(failure == "minimized") }
+            )
+            return OrdinaryWindowFocus.confirm(
+                application: app, mainWindow: { failure == "noMain" ? nil : 7 },
+                visibleIdentity: { element in
+                    XCTAssertEqual(element, 7)
+                    matches += 1
+                    if failure == "offscreen" { return nil }
+                    let id: CGWindowID = failure == "changedNumber" && matches > 1 ? 31 : 30
+                    return WindowIdentity(id: id, pid: 7)
+                },
+                stillMissing: {
+                    if failure == "ended" { current = false }
+                    return failure != "systemRecovered"
+                },
+                isCurrent: { current }
+            )
+        }
+        XCTAssertEqual(proof("ok"), 7)
+        for cause in ["noMain", "noKey", "background", "lateBackground", "field", "timeout", "different",
+                      "replacement", "sheet", "floating", "modal", "minimized", "offscreen", "changedNumber",
+                      "systemRecovered", "ended"] {
+            XCTAssertNil(proof(cause), cause)
+        }
+    }
+
+    func testOrdinaryWindowNeedsUniqueGeometryTheFrontLayerAndNoPanel() {
+        let frame = CGRect(x: -142, y: 50, width: 540, height: 650)
+        func row(_ id: Int, pid: pid_t = 8, layer: Int = 0, alpha: Double = 1,
+                 visible: Bool = true) -> [String: Any] {
+            [kCGWindowNumber as String: CGWindowID(id), kCGWindowOwnerPID as String: pid,
+             kCGWindowLayer as String: layer, kCGWindowAlpha as String: alpha,
+             kCGWindowIsOnscreen as String: visible, kCGWindowBounds as String: frame.dictionaryRepresentation]
+        }
+        func identify(_ rows: [[String: Any]]) -> WindowIdentity? {
+            OrdinaryWindowFocus.frontWindow(pid: 8, frame: frame, panelPIDs: [44], entries: rows)
+        }
+        XCTAssertEqual(identify([row(9, pid: 19, layer: 30), row(1), row(2, pid: 22)]), .init(id: 1, pid: 8))
+        XCTAssertNil(identify([row(1), row(2)]))
+        XCTAssertNil(identify([row(1), row(1)]))
+        XCTAssertNil(identify([row(1, visible: false)]))
+        XCTAssertNil(identify([row(1, alpha: 0.1)]))
+        XCTAssertNil(identify([row(1, layer: 5)]))
+        XCTAssertNil(identify([row(9, pid: 19), row(1)]))
+        XCTAssertNil(identify([row(1), row(9, pid: 44, layer: 30)]))
+        for level in [NSWindow.Level.floating, .modalPanel, .popUpMenu] {
+            XCTAssertNil(identify([row(5, pid: 19, layer: level.rawValue), row(1)]))
+        }
+        XCTAssertNil(identify([row(1), [:]]))
+        XCTAssertNil(identify([]))
+    }
+
+    func testOrdinaryWindowMustStillAuthorizeTheConfiguredSourceAtTheWriteBoundary() {
+        typealias Core = SourceReconciliationCore
+        for fault in ["none", "missing", "timeout", "newPanel", "newWindow", "inputChanged", "late"] {
+            var session = FocusSession<String, Int>()
+            _ = session.accept("editor", window: nil)
+            var checks = 0
+            func focus(_ writing: Bool) -> FocusResolver.Decision<String> {
+                FocusResolver.resolve(
+                    frontmost: "chat", usesAccessibility: true,
+                    readApplication: { writing && fault == "timeout" ? .unreachable : .missing },
+                    readElement: { writing && fault == "newPanel" ? .focused("panel") : .missing },
+                    isPanel: { $0 == "panel" }, checkingPanel: writing,
+                    confirmsOrdinaryWindow: { app in
+                        checks += 1
+                        return app == "chat" && !(writing && fault == "missing")
+                    })
+            }
+            guard case .confirmed(let incoming) = focus(false) else { return XCTFail("Activation was not resolved") }
+            XCTAssertTrue(session.accept(incoming, window: 8))
+            var actual = "US"
+            var writes: [String] = []
+            var now: TimeInterval = 0
+            let deps = Core.Dependencies<String, String, Bool>(
+                readActual: { actual },
+                rule: { $0 == "chat" ? ("Pinyin", true) : nil },
+                select: { source, _, _, authorize in
+                    InputSourceSwitcher.selectResolvedInputSource(resolve: {
+                        if fault == "inputChanged" { actual = "user" }
+                        if fault == "late" { now = 1.1 }
+                        return source
+                    }, authorizeSelection: authorize, select: {
+                        writes.append($0)
+                        actual = $0
+                        return .accepted
+                    })
+                },
+                noChanges: false, system: false, now: { now },
+                selectionFocus: { owner in
+                    session.authorization(for: owner, decision: focus(true), window: fault == "newWindow" ? 9 : 8)
+                })
+            let initial = Core.Snapshot(appKind: "editor", inputSource: "US", inputSourceChangeReason: false)
+            let result = Core.reduce(initial, .appChanged("chat"), deps: deps, sameContext: ==)
+            XCTAssertEqual(result.appKind, "chat")
+            XCTAssertEqual(actual, fault == "none" ? "Pinyin" : fault == "inputChanged" ? "user" : "US", fault)
+            XCTAssertEqual(writes, fault == "none" ? ["Pinyin"] : [], fault)
+            XCTAssertEqual(checks, ["timeout", "newPanel", "late"].contains(fault) ? 1 : 2, fault)
+        }
+    }
+
+    func testOrdinaryWindowProofNeverRunsForANormalPositiveReadOrUnknownForeground() {
+        for checking in [false, true] {
+            let result = FocusResolver.resolve(frontmost: "editor", usesAccessibility: true,
+                readApplication: { .focused("editor") }, readElement: { .focused("editor") },
+                isPanel: { _ in false }, checkingPanel: checking,
+                confirmsOrdinaryWindow: { _ in XCTFail("No extra AX work for positive focus"); return true })
+            guard case .confirmed("editor") = result else { return XCTFail() }
+        }
+        let unknown = FocusResolver.resolve(frontmost: nil as String?, usesAccessibility: true,
+            readApplication: { .missing }, readElement: { .missing }, isPanel: { _ in false }, checkingPanel: true,
+            confirmsOrdinaryWindow: { _ in XCTFail("No foreground owner"); return true })
+        guard case .pending = unknown else { return XCTFail() }
+    }
 
     func testRuleRefreshCanClearPublicationWithoutForgettingThePanel() {
         for conflict in [false, true] {
@@ -84,6 +276,32 @@ final class FocusRecoveryTests: XCTestCase {
             readApplication: { .focused("previous") }, readElement: { .focused("helper") },
             isPanel: { _ in false }, checkingPanel: true)
         XCTAssertEqual(session.authorization(for: "previous", decision: remote, window: nil), .allowed)
+    }
+
+    func testTwoStaleAXAnswersCannotAuthorizeTheOldOrdinaryApp() {
+        var session = FocusSession<String, Int>()
+        _ = session.accept("A", window: nil)
+        for checking in [true, false] {
+            for element: FocusResolver.Reading<String> in [.focused("A"), .missing, .focused("helper")] {
+                let decision = FocusResolver.resolve(
+                    frontmost: "B", usesAccessibility: true, readApplication: { .focused("A") },
+                    readElement: { element }, isPanel: { _ in false }, checkingPanel: checking
+                )
+                XCTAssertEqual(session.authorization(for: "A", decision: decision, window: nil), .pendingFocus)
+            }
+        }
+    }
+
+    func testActivationCanPrecedeWorkspaceAndAXCanOutliveIt() {
+        XCTAssertTrue(FocusResolver.needsActivationCheck(announced: "B", previous: "A", current: "A"))
+        XCTAssertTrue(FocusResolver.needsActivationCheck(announced: "B", previous: "A", current: nil))
+        XCTAssertFalse(FocusResolver.needsActivationCheck(announced: "B", previous: "A", current: "B"))
+        XCTAssertFalse(FocusResolver.needsActivationCheck(announced: "B", previous: "A", current: "C"))
+        XCTAssertFalse(FocusResolver.needsActivationCheck(announced: nil, previous: "A", current: "A"))
+        guard case .pending = FocusResolver.revalidated(.confirmed("A"), initial: "A", current: "B"),
+              case .permissionLost = FocusResolver.revalidated(.permissionLost, initial: "A", current: "B"),
+              case .confirmed("panel") = FocusResolver.revalidated(.confirmed("panel"), initial: "A", current: "A")
+        else { return XCTFail("An AX read is valid only across a stable workspace") }
     }
 
     func testEmptyPanelAndFocusedHostRecoverPersistentNoValueAfterMenuDismissal() {
@@ -278,7 +496,7 @@ final class FocusRecoveryTests: XCTestCase {
                             self.actual = target
                             return .accepted
                         },
-                        cache: { _, _ in }, noChanges: false, system: false
+                        noChanges: false, system: false
                     )
                 }, sameContext: ==
             ).sink { _ in }.store(in: &tokens)
@@ -352,7 +570,7 @@ final class FocusRecoveryTests: XCTestCase {
                                hasAddressDefault: @escaping () -> Bool = { true })
         -> AnyPublisher<Page, Never> {
         let app = NSRunningApplication.current
-        return browser.pages(for: .init(pid: app.processIdentifier, browser: .Safari),
+        return browser.pages(for: .init(pid: app.processIdentifier, browser: .safari),
                              events: events.eraseToAnyPublisher(), retaining: app,
                              eligible: eligible, verifyOwner: verify, hasAddressDefault: hasAddressDefault,
                              lookup: { _ in .noMatch })
@@ -387,14 +605,14 @@ final class FocusRecoveryTests: XCTestCase {
             XCTAssertThrowsError(try browser.isBrowserAddress(read: { _ in throw AXError.cannotComplete }, isInPage: { true }))
             XCTAssertFalse(try browser.isBrowserAddress(read: { _ in throw AXError.noValue }, isInPage: { true }))
         }
-        XCTAssertTrue(try Browser.Safari.isBrowserAddress(read: { _ in "WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD" },
+        XCTAssertTrue(try Browser.safari.isBrowserAddress(read: { _ in "WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD" },
                                                           isInPage: { false }))
-        XCTAssertTrue(try Browser.Chrome.isBrowserAddress(read: { key in
+        XCTAssertTrue(try Browser.chrome.isBrowserAddress(read: { key in
             if key == "AXDOMClassList" { return ["OmniboxViewViews"] }
             if key == Attribute.title.rawValue { return "地址和搜索栏" }
             throw AXError.cannotComplete
         }, isInPage: { false }))
-        XCTAssertThrowsError(try Browser.Chrome.isBrowserAddress(read: { key in
+        XCTAssertThrowsError(try Browser.chrome.isBrowserAddress(read: { key in
             key == "AXDOMClassList" ? ["OmniboxViewViews"] : nil
         }, isInPage: { false }))
     }
@@ -449,7 +667,7 @@ final class FocusRecoveryTests: XCTestCase {
         ).sink { _ in selections += 1 }
         let app = NSRunningApplication.current
         let token = observer.pages(
-            for: .init(pid: app.processIdentifier, browser: .Safari), events: events.eraseToAnyPublisher(),
+            for: .init(pid: app.processIdentifier, browser: .safari), events: events.eraseToAnyPublisher(),
             retaining: app, eligible: { true }, verifyOwner: { .allowed },
             hasAddressDefault: { true }, lookup: { _ in .noMatch }
         ).sink { changes.send($0) }
@@ -535,7 +753,7 @@ final class FocusRecoveryTests: XCTestCase {
         XCTAssertFalse(browser.isReading)
     }
 
-    func testLeavingDuringAReadSamplesTheActualSourceBeforeReleasingOldHistory() async {
+    func testLeavingDuringAReadSamplesTheActualSourceBeforeFinishing() async {
         let waiting = expectation(description: "unverified page with no TIS event")
         let browser = BrowserObservation(read: { _ in .unknown }, schedule: { _, _ in
             waiting.fulfill()
@@ -544,9 +762,8 @@ final class FocusRecoveryTests: XCTestCase {
         let events = PassthroughSubject<BrowserEvent, Never>()
         var actual = "US"
         var observed = "US"
-        var previousHistory = "US"
         func sample() {
-            if observed != actual && !browser.isReading { previousHistory = actual }
+            XCTAssertTrue(browser.isReading)
             observed = actual
         }
         let checks = browser.willVerify.sink { phase in
@@ -560,12 +777,10 @@ final class FocusRecoveryTests: XCTestCase {
         token.cancel()
         XCTAssertEqual(observed, "Pinyin")
         XCTAssertFalse(browser.isReading)
-        sample()
-        XCTAssertEqual(previousHistory, "US")
         checks.cancel()
     }
 
-    func testLeavingAnUnverifiedPageWithNoSourceIDCannotDonateHistoryToThePreviousSite() async {
+    func testLeavingAnUnverifiedPageWithNoSourceIDCannotSelectForThePreviousSite() async {
         typealias Core = SourceReconciliationCore
         typealias Action = Core.Action<AppKind, String>
         let waiting = expectation(description: "pending second tab")
@@ -574,7 +789,6 @@ final class FocusRecoveryTests: XCTestCase {
             return AnyCancellable {}
         })
         var actual = "US"
-        var history: [String] = []
         var selections: [String] = []
         var missed = 0
         let read: () -> String? = {
@@ -597,8 +811,6 @@ final class FocusRecoveryTests: XCTestCase {
                         resolve: { target }, authorizeSelection: authorize, onSelectionAttempt: gate.recordSelectionAttempt,
                         select: { selections.append($0); actual = $0; return .accepted }
                     )
-                }, cache: { app, source in
-                    if !browser.hasUnverifiedPage, app.getBrowserInfo()?.url != nil, source != "US" { history.append(source) }
                 }, noChanges: false, system: false, gate: gate, now: { 0 }, selectionFocus: { _ in .allowed })
             }, sameContext: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) }
         ).sink { _ in }
@@ -614,7 +826,6 @@ final class FocusRecoveryTests: XCTestCase {
         contexts.receive(.normal(app: .current), focusRevision: 0)
         XCTAssertEqual(missed, 1)
         XCTAssertEqual(selections, ["US"])
-        XCTAssertEqual(history, [])
         XCTAssertFalse(gate.hasPendingContext)
     }
 
@@ -665,9 +876,9 @@ final class FocusRecoveryTests: XCTestCase {
             let events = PassthroughSubject<BrowserEvent, Never>()
             let previous = AppKind.browser(app: app, info: AppKind.makeBrowserInfo(
                 url: nil, rule: nil, isFocusedOnAddressBar: false, isRuleLookupComplete: false))
-            var choice = BrowserChoice<String>()
+            var choice = BrowserChoice()
             let token = browser.pages(
-                for: .init(pid: app.processIdentifier, browser: .Safari), events: events.eraseToAnyPublisher(),
+                for: .init(pid: app.processIdentifier, browser: .safari), events: events.eraseToAnyPublisher(),
                 retaining: app, eligible: { true }, verifyOwner: { .allowed },
                 hasAddressDefault: { true }, lookup: { _ in .noMatch }
             ).sink { context in
@@ -680,7 +891,7 @@ final class FocusRecoveryTests: XCTestCase {
             events.send((app, nil, true))
             await fulfillment(of: [waiting], timeout: 2)
             XCTAssertEqual(browser.confirmedPageFocus, first.hasKnownField)
-            choice.externalChange("Pinyin", in: previous, reading: browser.isReading,
+            choice.externalChange(in: previous, reading: browser.isReading,
                                   focusRevision: browser.focusRevision, confirmedPageFocus: browser.confirmedPageFocus)
             events.send((app, .focusedUIElementChanged, false))
             await fulfillment(of: [final], timeout: 2)
@@ -694,7 +905,7 @@ final class FocusRecoveryTests: XCTestCase {
         }
     }
 
-    func testManualChangeInsideRuleMatchDoesNotSwitchOrMutateOutgoingHistory() async {
+    func testManualChangeInsideRuleMatchCancelsTheStaleDefault() async {
         await checkManualChoice(event: nil, duringMatch: true)
     }
 
@@ -714,7 +925,6 @@ final class FocusRecoveryTests: XCTestCase {
         var pending: (() -> Void)?
         var actual = "US"
         var writes: [String] = []
-        var history: [String: String] = [:]
         let browser = BrowserObservation(read: { _ in pages.next() }, schedule: { _, action in
             pending = action
             waiting?.fulfill()
@@ -736,12 +946,9 @@ final class FocusRecoveryTests: XCTestCase {
                               resolve: { target }, authorizeSelection: authorize, onSelectionAttempt: gate.recordSelectionAttempt,
                               select: { writes.append($0); actual = $0; return .accepted }
                           )
-                      }, cache: { app, source in
-                          guard !browser.isReading, let host = app.getBrowserInfo()?.url?.host else { return }
-                          history[host] = source == "US" ? nil : source
                       }, noChanges: false, system: false, gate: gate,
-                      didObserveExternalChange: { source, app in
-                          contexts.externalChange(source, in: app, reading: browser.isReading,
+                      didObserveExternalChange: { _, app in
+                          contexts.externalChange(in: app, reading: browser.isReading,
                                                   focusRevision: browser.focusRevision)
                       }, now: { 0 }, enqueueLateCorrection: { actions.send(.resume($0)) },
                       selectionFocus: { _ in .allowed })
@@ -756,7 +963,7 @@ final class FocusRecoveryTests: XCTestCase {
             sameContext: { $0.isSameAppOrWebsite(with: $1, detectAddressBar: true) }
         ).sink { contexts.receive($0, focusRevision: browser.focusRevision) }
         let token = browser.pages(
-            for: .init(pid: owner.processIdentifier, browser: .Safari),
+            for: .init(pid: owner.processIdentifier, browser: .safari),
             events: events.eraseToAnyPublisher(), retaining: owner, eligible: { true },
             verifyOwner: { .allowed }, hasAddressDefault: { true }, lookup: { _ in
                 XCTAssertTrue(browser.isReading)
@@ -784,7 +991,6 @@ final class FocusRecoveryTests: XCTestCase {
         await fulfillment(of: [delivered], timeout: 1)
         XCTAssertEqual(actual, "Pinyin")
         XCTAssertTrue(writes.isEmpty)
-        XCTAssertTrue(history.isEmpty, "An ambiguous choice belongs to neither website")
         XCTAssertFalse(gate.hasPendingContext)
     }
 
@@ -801,7 +1007,7 @@ final class FocusRecoveryTests: XCTestCase {
             return AXObservationRetry.scheduleOnMain(after: 0, action: work)
         })
         let token = browser.pages(
-            for: .init(pid: owner.processIdentifier, browser: .Safari), events: events.eraseToAnyPublisher(),
+            for: .init(pid: owner.processIdentifier, browser: .safari), events: events.eraseToAnyPublisher(),
             retaining: owner, eligible: { true }, verifyOwner: { .allowed }, hasAddressDefault: { true },
             lookup: { _ in matches += 1; return matches == 1 ? .timedOut : .noMatch }
         ).sink { app in
@@ -831,7 +1037,7 @@ final class FocusRecoveryTests: XCTestCase {
         let exhausted = expectation(description: "first URL exhausted")
         let recovered = expectation(description: "second URL received")
         let token = browser.pages(
-            for: .init(pid: owner.processIdentifier, browser: .Safari), events: events.eraseToAnyPublisher(),
+            for: .init(pid: owner.processIdentifier, browser: .safari), events: events.eraseToAnyPublisher(),
             retaining: owner, eligible: { true }, verifyOwner: { .allowed }, hasAddressDefault: { false },
             lookup: { url in
                 if url == first.url { return .timedOut }
@@ -867,7 +1073,7 @@ final class FocusRecoveryTests: XCTestCase {
             let events = PassthroughSubject<BrowserEvent, Never>()
             let done = expectation(description: "lookup cap")
             let token = browser.pages(
-                for: .init(pid: owner.processIdentifier, browser: .Safari), events: events.eraseToAnyPublisher(),
+                for: .init(pid: owner.processIdentifier, browser: .safari), events: events.eraseToAnyPublisher(),
                 retaining: owner, eligible: { true }, verifyOwner: { .allowed },
                 hasAddressDefault: { true }, lookup: { _ in failure }
             ).sink { app in
@@ -1084,18 +1290,17 @@ final class FocusRecoveryTests: XCTestCase {
         let owner = NSRunningApplication.current
         let context = AppKind.browser(app: owner, info: AppKind.makeBrowserInfo(
             url: first.url, rule: nil, isFocusedOnAddressBar: false))
-        var choice = BrowserChoice<String>()
-        var history: [String] = []
+        var choice = BrowserChoice()
         var applied = false
         let token = browser.pages(
-            for: .init(pid: owner.processIdentifier, browser: .Safari), events: events.eraseToAnyPublisher(),
+            for: .init(pid: owner.processIdentifier, browser: .safari), events: events.eraseToAnyPublisher(),
             retaining: owner, eligible: { true }, verifyOwner: { .allowed },
             hasAddressDefault: { true }, lookup: { _ in .noMatch }
         ).sink { app in
             if !context.isSameAppOrWebsite(with: app, detectAddressBar: true) {
                 applied = choice.shouldApply(app, after: context, focusRevision: browser.focusRevision)
             }
-            if !browser.hasUnverifiedPage, let source = choice.verified(app) { history.append(source) }
+            if !browser.hasUnverifiedPage { choice.verified(app) }
             if app.getBrowserInfo()?.url == second.url { finished.fulfill() }
         }
         defer { token.cancel() }
@@ -1105,11 +1310,10 @@ final class FocusRecoveryTests: XCTestCase {
         firstRelease.signal()
         await fulfillment(of: [repeated], timeout: 2)
         events.send((owner, .titleChanged, false))
-        choice.externalChange("Pinyin", in: context, reading: browser.isReading, focusRevision: browser.focusRevision)
+        choice.externalChange(in: context, reading: browser.isReading, focusRevision: browser.focusRevision)
         secondRelease.signal()
         await fulfillment(of: [finished], timeout: 2)
         XCTAssertFalse(applied)
-        XCTAssertEqual(history, [])
         XCTAssertFalse(browser.isReading)
     }
 

@@ -17,9 +17,9 @@ extension Browser {
 
         do {
             switch self {
-            case .Safari:
+            case .safari:
                 return try value(Attribute.identifier.rawValue, as: String.self) == "WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD"
-            case .Chrome:
+            case .chrome:
                 let classes = try value("AXDOMClassList", as: [String].self) ?? []
                 guard classes.contains("OmniboxViewViews") else { return false }
                 // Either label can establish a positive match. A timeout on

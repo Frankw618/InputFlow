@@ -507,18 +507,6 @@ final class PanelExitTests: XCTestCase {
         XCTAssertTrue(f.tasks.isEmpty)
     }
 
-    func testTISCanPrecedeReentryWithoutChangingHostHistory() {
-        let f = Fixture()
-        f.enter()
-        f.fade()
-        f.advance(0.20)
-        f.monitor.sourceChanged()
-        XCTAssertFalse(f.monitor.allowsHistory(for: f.host, actualOwner: { .confirmed(f.panel) }))
-        XCTAssertFalse(f.monitor.allowsHistory(for: f.host, actualOwner: { .pending }))
-        XCTAssertFalse(f.monitor.allowsHistory(for: f.host, actualOwner: { .permissionLost }))
-        XCTAssertTrue(f.monitor.allowsHistory(for: f.host, actualOwner: { .confirmed(f.host) }))
-    }
-
     func testResizeDoesNotSupersedeARealFocusConfirmation() async {
         let source = PassthroughSubject<AXNotification?, Never>()
         var check: (() -> Void)?
@@ -545,7 +533,7 @@ final class PanelExitTests: XCTestCase {
     }
 
     func testResizeThroughPublicationGateAndNativeAuthorization() {
-        for scenario in ["restore", "delayedPage", "ruleEdit", "reopened", "manual", "missingSource"] {
+        for scenario in ["sourceAfterReturn", "delayedPage", "ruleEdit", "reopened", "manual", "missingSource"] {
             verifyPipeline(scenario)
         }
     }
@@ -560,7 +548,6 @@ final class PanelExitTests: XCTestCase {
         var owner: FocusResolver.Decision<String> = .confirmed(f.panel)
         var actual = "US"
         var target = scenario == "ruleEdit" ? "US" : "Pinyin"
-        var history = "Pinyin"
         var selected: [String] = []
         var waiting = ["delayedPage", "reopened", "manual"].contains(scenario)
         var deferred: (() -> Void)?
@@ -577,8 +564,6 @@ final class PanelExitTests: XCTestCase {
                     InputSourceSwitcher.selectResolvedInputSource(resolve: { value },
                         authorizeSelection: authorize, onSelectionAttempt: gate.recordSelectionAttempt,
                         select: { selected.append($0); actual = $0; f.source = actual; return .accepted })
-                }, cache: { app, value in
-                    if app == f.host, f.monitor.allowsHistory(for: app, actualOwner: { owner }) { history = value }
                 }, noChanges: false, system: false, gate: gate,
                 didObserveExternalChange: { _, _ in f.monitor.sourceChanged() }, now: { f.now },
                 selectionFocus: { app in
@@ -642,17 +627,16 @@ final class PanelExitTests: XCTestCase {
             owner = .confirmed(f.host)
             deferred?()
         }
-        if scenario == "restore" {
+        if scenario == "sourceAfterReturn" {
             actual = "US"
             f.source = actual
             relay.send(.inputSourceChanged(actual))
         }
-        XCTAssertEqual(history, "Pinyin", scenario)
         XCTAssertEqual(selected, ["manual", "reopened"].contains(scenario) ? [] : ["Pinyin"], scenario)
         XCTAssertFalse(gate.hasPendingContext, scenario)
     }
 
-    func testReadOnlyVerificationOfReentryDoesNotReleaseThePreviousHostsHistory() {
+    func testReadOnlyVerificationOfReentryReturnsThePanel() {
         for browser in [true, false] {
             let f = Fixture()
             f.enter()
@@ -660,7 +644,6 @@ final class PanelExitTests: XCTestCase {
             f.advance(0.2)
             f.focus = .init(panelWindow: 1, hostWindow: 2, frame: Self.frame, frontmost: true)
             XCTAssertEqual(f.owner(allowingWrite: !browser), f.panel)
-            XCTAssertFalse(f.monitor.allowsHistory(for: f.host, actualOwner: { .confirmed(f.panel) }))
         }
     }
 
@@ -748,15 +731,10 @@ final class PanelExitTests: XCTestCase {
         _ = session.accept(incoming, window: 1)
         f.monitor.cancel()
         f.monitor.enter(incoming, over: f.host)
-        var history = "Pinyin"
         let deps = Core.Dependencies<String, String, Bool>(
             readActual: { "US" }, rule: { _ in ("Pinyin", true) },
             select: { _, _, _, _ in XCTFail("Do not override the unreported choice"); return .revoked },
-            cache: { app, value in
-                if app == f.host, f.monitor.allowsHistory(for: app, actualOwner: { .confirmed(f.panel) }) {
-                    history = value
-                }
-            }, noChanges: false, system: false
+            noChanges: false, system: false
         )
         let initial = Core.Snapshot(appKind: f.host, inputSource: "Pinyin", inputSourceChangeReason: false)
         let interrupted = departure.takeInterruptedHost(entering: incoming)
@@ -766,6 +744,5 @@ final class PanelExitTests: XCTestCase {
                                 deps: deps, sameContext: ==)
         XCTAssertEqual(after.appKind, f.panel)
         XCTAssertEqual(after.actualSource, "US")
-        XCTAssertEqual(history, "Pinyin")
     }
 }

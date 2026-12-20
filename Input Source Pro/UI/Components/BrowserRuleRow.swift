@@ -3,9 +3,7 @@ import SwiftUI
 struct BrowserRuleRow: View {
     @EnvironmentObject var preferencesVM: PreferencesVM
     @State private var showModal = false
-    
-    var isSelected: Bool = false
-    
+
     @ObservedObject var rule: BrowserRule
     let sources: [InputSource]
 
@@ -30,23 +28,6 @@ struct BrowserRuleRow: View {
             }
 
             Spacer()
-
-            if let keyboardRestoreStrategy = rule.keyboardRestoreStrategy {
-                let symbolName = keyboardRestoreStrategy.systemImageName
-                let color: Color = {
-                    switch symbolName {
-                    case "d.circle.fill", "d.square.fill":
-                        return isSelected ? .primary.opacity(0.7) : .green
-                    case "arrow.uturn.left.circle.fill":
-                        return isSelected ? .primary.opacity(0.7) : .blue
-                    default:
-                        return .primary
-                    }
-                }()
-                Image(systemName: symbolName)
-                    .foregroundColor(color)
-                    .frame(width: imgSize, height: imgSize)
-            }
 
             if let forcedKeyboard = InputSource.resolvePersistedIdentifier(rule.inputSourceId ?? "", in: sources) {
                 SwiftUI.Image(nsImage: forcedKeyboard.icon ?? NSImage())

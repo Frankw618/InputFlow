@@ -49,7 +49,7 @@ extension SourceReconciliationCore {
 
         /// Call only after resolving a target different from the actual source.
         /// Returning true means the caller must publish the observed context
-        /// without selecting or remembering its outgoing source as a choice.
+        /// without selecting a keyboard until the gate reopens.
         func deferSelectionIfNeeded(_ context: Context, externalChangeDuringEvaluation: Bool = false) -> Bool {
             guard !isCancelled else { return true }
             let time = now()

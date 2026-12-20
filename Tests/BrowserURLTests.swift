@@ -27,13 +27,13 @@ final class BrowserURLTests: XCTestCase {
 
     func testChromeUsesTheWindowDocumentEvenWhenOmniboxSuggestionsArePresent() throws {
         let website = "https://example.com:8443/path?q=one%20two#editor"
-        let selected = try XCTUnwrap(Browser.chromeDocumentURL(website))
+        let selected = try XCTUnwrap(Browser.documentURL(website).map(Browser.normalizedTabURL))
         XCTAssertEqual(selected.absoluteString, website)
         XCTAssertTrue(BrowserRule.validate(type: .urlRegex, url: selected, value: #"\?q=one%20two#editor$"#))
-        XCTAssertEqual(Browser.chromeDocumentURL("chrome://settings/search")?.host, "settings")
-        XCTAssertEqual(Browser.chromeDocumentURL("chrome://newtab/"), .newtab)
+        XCTAssertEqual(Browser.documentURL("chrome://settings/search").map(Browser.normalizedTabURL)?.host, "settings")
+        XCTAssertEqual(Browser.documentURL("chrome://newtab/").map(Browser.normalizedTabURL), .newtab)
         for invalid in [nil, "", "relative", "not a URL", "chrome-extension://other/overlay"] {
-            XCTAssertNil(Browser.chromeDocumentURL(invalid))
+            XCTAssertNil(Browser.documentURL(invalid).map(Browser.normalizedTabURL))
         }
     }
 
